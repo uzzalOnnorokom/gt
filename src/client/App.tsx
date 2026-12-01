@@ -22,9 +22,10 @@ import { ProgressPage } from './pages/ProgressPage';
 import { UsersPage } from './pages/UsersPage';
 import { type Route, useRoute } from './router';
 
-type MenuItem = { key: string; label: TextKey; href: string; icon: string; adminOnly?: boolean };
+type MenuItem = { key: string; label: TextKey; href: string; icon: string };
 
-const MENU: { label: TextKey; items: MenuItem[] }[] = [
+// Admin-only groups are hidden from other users; the server refuses their requests anyway.
+const MENU: { label: TextKey; adminOnly?: boolean; items: MenuItem[] }[] = [
   {
     label: 'menuPractice',
     items: [
@@ -35,18 +36,20 @@ const MENU: { label: TextKey; items: MenuItem[] }[] = [
   },
   {
     label: 'menuBank',
+    adminOnly: true,
     items: [
       { key: 'questions', label: 'navQuestions', href: '#/bank/questions', icon: '❓' },
       { key: 'classes', label: 'navClassList', href: '#/bank/classes', icon: '🎓' },
       { key: 'subjects', label: 'navSubjectList', href: '#/bank/subjects', icon: '📚' },
       { key: 'topics', label: 'navBankTopics', href: '#/bank/topics', icon: '🏷️' },
       { key: 'sources', label: 'navSources', href: '#/bank/sources', icon: '🏛️' },
-      { key: 'imports', label: 'navImport', href: '#/bank/imports', icon: '📥', adminOnly: true },
+      { key: 'imports', label: 'navImport', href: '#/bank/imports', icon: '📥' },
     ],
   },
   {
     label: 'menuAdmin',
-    items: [{ key: 'users', label: 'navUsers', href: '#/admin/users', icon: '👥', adminOnly: true }],
+    adminOnly: true,
+    items: [{ key: 'users', label: 'navUsers', href: '#/admin/users', icon: '👥' }],
   },
 ];
 
@@ -59,7 +62,7 @@ function activeMenu([section, sub]: string[]) {
 
 function renderPage({ path, query }: Route, user: User) {
   const [section, a, b, c] = path;
-  if (section === 'bank') {
+  if (section === 'bank' && user.isAdmin) {
     if (a === 'classes') return <ClassesPage isAdmin={user.isAdmin} />;
     if (a === 'subjects') {
       return b ? <SubjectPage key={b} subjectId={Number(b)} isAdmin={user.isAdmin} /> : <SubjectsPage query={query} isAdmin={user.isAdmin} />;
@@ -130,10 +133,10 @@ export function App() {
           {t('appName')}
         </a>
         <nav className="menu">
-          {MENU.map((group) => (
+          {MENU.filter((group) => !group.adminOnly || user.isAdmin).map((group) => (
             <div key={group.label} className="menu-group">
               <span className="menu-label">{t(group.label)}</span>
-              {group.items.filter((item) => !item.adminOnly || user.isAdmin).map((item) => (
+              {group.items.map((item) => (
                 <a key={item.key} href={item.href} className={active === item.key ? 'active' : ''}>
                   <span className="menu-icon" aria-hidden="true">{item.icon}</span>
                   {t(item.label)}

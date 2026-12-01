@@ -18,11 +18,10 @@ import {
   routeId,
   text,
 } from './bank';
-import { type AppEnv, requireAdmin } from './session';
+import type { AppEnv } from './session';
 
-// Mounted under the bank router, whose middleware already requires a user and an admin for writes.
+// Mounted under the bank router, whose middleware already requires an admin.
 export const imports = new Hono<AppEnv>();
-imports.get('*', requireAdmin);
 
 const MAX_ROWS_PER_IMPORT = 500;
 // Small requests keep each one inside the Free plan's 10 ms of CPU.

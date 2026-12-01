@@ -45,7 +45,7 @@ Migration `0006` put the original 1,166 questions in "Govt IT Exam". It gave eac
 
 ## Question bank pages and admins
 
-The sidebar's Question bank section lists questions, topics and source exams. Every signed-in user can browse them. Questions can be filtered by text, type, topic, source exam or unknown source.
+The sidebar's Question bank section lists questions, classes, subjects, topics and source exams. Only admins see it, because it shows answers and explanations; the server refuses these requests from anyone else. The one exception is the class tree (names and counts only), which every signed-in user needs to create an exam. Questions can be filtered by text, class, subject, chapter, type, topic, source exam or unknown source.
 
 Admins can also add, edit and delete. List admin Google emails, separated by commas, in `ADMIN_EMAILS` in `wrangler.jsonc`, then restart `npm run dev` or redeploy. Only emails that Google has verified count.
 

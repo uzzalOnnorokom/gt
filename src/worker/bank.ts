@@ -11,12 +11,13 @@ import type {
 } from '../shared/types';
 import { type AppEnv, requireAdmin, requireUser } from './session';
 
-// Everyone signed in can browse the bank; only admins change it.
+// The bank shows answers, so only admins may read or change it. The one exception is reading
+// the class tree, which anyone signed in needs to build an exam; it holds names and counts only.
 // Questions are archived, never deleted, so past attempts keep them and a later
 // sync from the local bank (matched on question_hash) does not bring them back.
 export const bank = new Hono<AppEnv>();
 bank.use('*', requireUser);
-for (const method of ['POST', 'PUT', 'DELETE'] as const) bank.on(method, '*', requireAdmin);
+bank.use('*', (c, next) => (c.req.method === 'GET' && c.req.path.endsWith('/bank/classes') ? next() : requireAdmin(c, next)));
 
 const PAGE_SIZE = 20;
 

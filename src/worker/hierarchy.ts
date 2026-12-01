@@ -3,8 +3,8 @@ import type { ClassNode } from '../shared/types';
 import { constraintError, isInt, routeId, text } from './bank';
 import type { AppEnv } from './session';
 
-// Classes, their subjects and the subjects' chapters. Mounted under the bank router,
-// so reading needs a signed-in user and every change needs an admin.
+// Classes, their subjects and the subjects' chapters. Mounted under the bank router, which lets
+// any signed-in user read the tree (GET /classes) and requires an admin for everything else.
 export const hierarchy = new Hono<AppEnv>();
 
 const COUNTS = `count(q.id) AS question_count, count(q.id) FILTER (WHERE q.question_type = 'mcq') AS mcq_count`;
