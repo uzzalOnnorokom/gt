@@ -1,0 +1,31 @@
+{
+  "name": "govt-it-exam",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite build && vite preview",
+    "deploy": "vite build && wrangler deploy",
+    "typecheck": "wrangler types && tsc -b",
+    "db:migrate:local": "wrangler d1 migrations apply govt-it-exam --local",
+    "db:migrate:remote": "wrangler d1 migrations apply govt-it-exam --remote",
+    "db:sync:local": "node scripts/export-bank.mjs && wrangler d1 execute govt-it-exam --local --file build/bank-data.sql",
+    "db:sync:remote": "node scripts/export-bank.mjs && wrangler d1 execute govt-it-exam --remote --file build/bank-data.sql"
+  },
+  "dependencies": {
+    "hono": "^4.13.23",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.70.2",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.0",
+    "wrangler": "^4.169.1"
+  }
+}

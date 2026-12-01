@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "govt-it-exam",
+  "main": "./src/worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/auth/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "govt-it-exam",
+      // Replace with the id printed by `npx wrangler d1 create govt-it-exam` before deploying.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "GOOGLE_CLIENT_ID": "549351953862-8ago67ctiesihcl9bhgij3bobtmt3am8.apps.googleusercontent.com"
+  },
+  "observability": { "enabled": true }
+}

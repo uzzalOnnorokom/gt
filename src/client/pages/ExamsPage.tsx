@@ -1,0 +1,101 @@
+import { useState } from 'react';
+import type { ExamSummary } from '../../shared/types';
+import { api, ApiError } from '../api';
+import { LoadError, Loading, useLoad } from '../common';
+import { useI18n } from '../i18n';
+import { navigate } from '../router';
+
+export function ExamsPage() {
+  const { t } = useI18n();
+  const { data: exams, error, reload } = useLoad(api.exams);
+  const [message, setMessage] = useState<string | null>(null);
+
+  if (error) return <LoadError onRetry={reload} />;
+  if (!exams) return <Loading />;
+
+  const start = async (exam: ExamSummary) => {
+    setMessage(null);
+    try {
+      const { attemptId } = await api.startAttempt(exam.id);
+      navigate(`/attempt/${attemptId}`);
+    } catch (e) {
+      setMessage(e instanceof ApiError && e.code === 'attempt_limit' ? t('attemptLimit') : t('genericError'));
+    }
+  };
+
+  const archive = async (exam: ExamSummary) => {
+    if (!confirm(t('archiveConfirm', { title: exam.title }))) return;
+    await api.archiveExam(exam.id).catch(() => setMessage(t('genericError')));
+    reload();
+  };
+
+  return (
+    <section>
+      <div className="page-head">
+        <h1>{t('navExams')}</h1>
+        <a className="btn primary" href="#/new">+ {t('newExam')}</a>
+      </div>
+      {message && <div className="notice error">{message}</div>}
+      {exams.length === 0 ? (
+        <div className="empty">
+          <p>{t('noExams')}</p>
+          <a className="btn primary" href="#/new">{t('newExam')}</a>
+        </div>
+      ) : (
+        <ul className="cards">
+          {exams.map((exam) => <ExamCard key={exam.id} exam={exam} onStart={start} onArchive={archive} />)}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ExamCard({ exam, onStart, onArchive }: {
+  exam: ExamSummary;
+  onStart: (exam: ExamSummary) => void;
+  onArchive: (exam: ExamSummary) => void;
+}) {
+  const { t, num } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const filters = [...exam.topics, ...exam.sources];
+  const limitReached = exam.maxAttempts !== null && exam.attemptCount >= exam.maxAttempts && !exam.activeAttemptId;
+
+  return (
+    <li className="card exam-card">
+      <div className="exam-card-main">
+        <h2>{exam.title}</h2>
+        <div className="chips">
+          <span className="chip">{t('questionsN', { n: exam.questionCount })}</span>
+          <span className="chip">{t('minutesN', { n: exam.durationSeconds / 60 })}</span>
+          <span className="chip">
+            {exam.negativeMarks ? t('negativeN', { n: exam.negativeMarks }) : t('noNegative')}
+          </span>
+          <span className="chip">{t(exam.questionSetMode === 'fixed' ? 'modeFixed' : 'modePerAttempt')}</span>
+        </div>
+        <p className="muted small filters-line">{filters.length ? filters.join(' · ') : t('allQuestions')}</p>
+        <p className="muted small">
+          {exam.maxAttempts === null
+            ? t('attemptsN', { n: exam.attemptCount })
+            : t('attemptsOfN', { n: exam.attemptCount, max: num(exam.maxAttempts) })}
+        </p>
+      </div>
+      <div className="exam-card-actions">
+        <button
+          type="button"
+          className="btn primary"
+          disabled={busy || limitReached}
+          onClick={async () => {
+            setBusy(true);
+            await onStart(exam);
+            setBusy(false);
+          }}
+        >
+          {exam.activeAttemptId ? t('resume') : t('start')}
+        </button>
+        <button type="button" className="btn ghost small danger" onClick={() => onArchive(exam)}>
+          {t('archive')}
+        </button>
+      </div>
+    </li>
+  );
+}

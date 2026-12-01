@@ -1,0 +1,19 @@
+import { Hono } from 'hono';
+import { api } from './api';
+import { auth } from './auth';
+import type { AppEnv } from './session';
+
+// Static assets, including the React app, are served before the Worker runs;
+// only /api/* and /auth/* reach it (see run_worker_first in wrangler.jsonc).
+const app = new Hono<AppEnv>();
+
+app.route('/auth', auth);
+app.route('/api', api);
+
+app.notFound((c) => c.json({ error: 'not_found' }, 404));
+app.onError((error, c) => {
+  console.error(error);
+  return c.json({ error: 'server_error' }, 500);
+});
+
+export default app;

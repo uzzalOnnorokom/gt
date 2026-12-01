@@ -1,0 +1,460 @@
+import { Hono } from 'hono';
+import type {
+  AnswerChange,
+  Attempt,
+  AttemptResult,
+  AttemptStatus,
+  Catalog,
+  ExamSummary,
+  NewExam,
+  QuestionSetMode,
+  TopicPerformance,
+} from '../shared/types';
+import { type AppEnv, requireUser } from './session';
+
+export const api = new Hono<AppEnv>();
+api.use('*', requireUser);
+
+// D1 stores UTC as 'YYYY-MM-DD HH:MM:SS'.
+const toIso = (value: string) => `${value.replace(' ', 'T')}Z`;
+
+const isInt = (value: unknown, min: number, max: number): value is number =>
+  Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
+
+const idList = (value: unknown) =>
+  Array.isArray(value) && value.length <= 100 && value.every((x) => isInt(x, 1, Number.MAX_SAFE_INTEGER))
+    ? [...new Set(value as number[])]
+    : null;
+
+const routeId = (value: string) => (/^\d+$/.test(value) ? Number(value) : null);
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+function parseNewExam(body: any): NewExam | null {
+  const title = typeof body?.title === 'string' ? body.title.trim() : '';
+  const topicIds = idList(body?.topicIds ?? []);
+  const sourceIds = idList(body?.sourceIds ?? []);
+  const modes: QuestionSetMode[] = ['fixed', 'per_attempt'];
+  if (
+    title.length < 1 || title.length > 120
+    || !isInt(body.questionCount, 1, 200)
+    || !isInt(body.durationMinutes, 1, 240)
+    || !(typeof body.negativeMarks === 'number' && body.negativeMarks >= 0 && body.negativeMarks <= 1)
+    || !modes.includes(body.questionSetMode)
+    || !(body.maxAttempts === null || isInt(body.maxAttempts, 1, 100))
+    || !topicIds || !sourceIds
+  ) return null;
+  return { ...body, title, topicIds, sourceIds };
+}
+
+function parseAnswers(body: any): AnswerChange[] | null {
+  const answers = body?.answers ?? [];
+  if (!Array.isArray(answers) || answers.length > 200) return null;
+  const valid = answers.every((a: any) =>
+    isInt(a?.position, 1, 200)
+    && (a.selectedOption === null || typeof a.selectedOption === 'string')
+    && typeof a.markedForReview === 'boolean');
+  return valid ? answers : null;
+}
+
+type ResultRow = {
+  attempt_id: number; exam_id: number; exam_title: string; status: AttemptStatus;
+  started_at: string; ended_at: string | null; time_taken_seconds: number | null;
+  question_count: number; correct_count: number; wrong_count: number; skipped_count: number;
+  full_marks: number; score: number;
+};
+
+const toResult = (r: ResultRow): AttemptResult => ({
+  attemptId: r.attempt_id,
+  examId: r.exam_id,
+  examTitle: r.exam_title,
+  status: r.status,
+  startedAt: toIso(r.started_at),
+  endedAt: r.ended_at && toIso(r.ended_at),
+  timeTakenSeconds: r.time_taken_seconds,
+  questionCount: r.question_count,
+  correctCount: r.correct_count,
+  wrongCount: r.wrong_count,
+  skippedCount: r.skipped_count,
+  fullMarks: r.full_marks,
+  score: r.score,
+});
+
+const expireOverdue = (db: D1Database, userId: number) =>
+  db.prepare(
+    `UPDATE exam_attempt SET status = 'expired', ended_at = deadline_at
+     WHERE user_id = ?1 AND status = 'in_progress' AND deadline_at < datetime('now')`,
+  ).bind(userId).run();
+
+const answerStatement = (db: D1Database, attemptId: number, a: AnswerChange) =>
+  db.prepare(
+    `UPDATE attempt_question
+     SET selected_option = ?3,
+         answered_at = CASE WHEN ?3 IS NULL THEN NULL
+                            WHEN selected_option IS ?3 THEN answered_at
+                            ELSE datetime('now') END,
+         marked_for_review = ?4
+     WHERE attempt_id = ?1 AND position = ?2
+       AND (selected_option IS NOT ?3 OR marked_for_review <> ?4)`,
+  ).bind(attemptId, a.position, a.selectedOption, a.markedForReview ? 1 : 0);
+
+const finishStatement = (db: D1Database, attemptId: number) =>
+  db.prepare(
+    `UPDATE exam_attempt
+     SET status = CASE WHEN datetime('now') > deadline_at THEN 'expired' ELSE 'submitted' END,
+         ended_at = CASE WHEN datetime('now') > deadline_at THEN deadline_at ELSE datetime('now') END
+     WHERE id = ?1 AND status = 'in_progress'`,
+  ).bind(attemptId);
+
+async function openAttempt(db: D1Database, attemptId: number, userId: number) {
+  return db.prepare(`SELECT status FROM exam_attempt WHERE id = ?1 AND user_id = ?2`)
+    .bind(attemptId, userId).first<{ status: AttemptStatus }>();
+}
+
+api.get('/me', async (c) => {
+  const user = await c.env.DB.prepare('SELECT id, display_name, email FROM app_user WHERE id = ?1')
+    .bind(c.get('userId')).first<{ id: number; display_name: string; email: string | null }>();
+  if (!user) return c.json({ error: 'unauthorized' }, 401);
+  return c.json({ id: user.id, displayName: user.display_name, email: user.email });
+});
+
+api.get('/catalog', async (c) => {
+  const [topics, sources, presets] = await c.env.DB.batch<any>([
+    c.env.DB.prepare(
+      `SELECT t.id, t.slug, t.name, count(*) AS mcq_count
+       FROM topic AS t
+       JOIN question_topic AS qt ON qt.topic_id = t.id
+       JOIN question AS q ON q.id = qt.question_id AND q.question_type = 'mcq'
+       GROUP BY t.id ORDER BY t.name`,
+    ),
+    c.env.DB.prepare(
+      `SELECT e.id, e.exam_year, e.organization_name, e.exam_title, count(*) AS mcq_count
+       FROM exam_origin AS e
+       JOIN question_exam_origin AS m ON m.exam_origin_id = e.id
+       JOIN question AS q ON q.id = m.question_id AND q.question_type = 'mcq'
+       GROUP BY e.id ORDER BY e.exam_year DESC, e.organization_name, e.exam_title`,
+    ),
+    c.env.DB.prepare(
+      `SELECT slug, name, question_count, duration_seconds, is_default
+       FROM exam_time_preset ORDER BY question_count`,
+    ),
+  ]);
+  const catalog: Catalog = {
+    topics: topics.results.map((t) => ({ id: t.id, slug: t.slug, name: t.name, mcqCount: t.mcq_count })),
+    sources: sources.results.map((s) => ({
+      id: s.id, year: s.exam_year, organization: s.organization_name, title: s.exam_title, mcqCount: s.mcq_count,
+    })),
+    presets: presets.results.map((p) => ({
+      slug: p.slug, name: p.name, questionCount: p.question_count,
+      durationSeconds: p.duration_seconds, isDefault: p.is_default === 1,
+    })),
+  };
+  c.header('Cache-Control', 'private, max-age=300');
+  return c.json(catalog);
+});
+
+// Same filter rules as the exam_candidate_question view, for filters that are not saved yet.
+api.post('/candidates/count', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const topicIds = idList(body?.topicIds ?? []);
+  const sourceIds = idList(body?.sourceIds ?? []);
+  if (!topicIds || !sourceIds) return c.json({ error: 'invalid_filters' }, 400);
+  const row = await c.env.DB.prepare(
+    `SELECT count(*) AS n FROM question AS q
+     WHERE q.question_type = 'mcq'
+       AND (json_array_length(?1) = 0 OR EXISTS (
+            SELECT 1 FROM question_topic AS qt
+            WHERE qt.question_id = q.id AND qt.topic_id IN (SELECT value FROM json_each(?1))))
+       AND (json_array_length(?2) = 0 OR EXISTS (
+            SELECT 1 FROM question_exam_origin AS m
+            WHERE m.question_id = q.id AND m.exam_origin_id IN (SELECT value FROM json_each(?2))))`,
+  ).bind(JSON.stringify(topicIds), JSON.stringify(sourceIds)).first<{ n: number }>();
+  return c.json({ count: row!.n });
+});
+
+api.get('/exams', async (c) => {
+  const userId = c.get('userId');
+  await expireOverdue(c.env.DB, userId);
+  const { results } = await c.env.DB.prepare(
+    `SELECT e.id, e.title, e.question_count, e.duration_seconds, e.negative_marks_per_wrong,
+            e.question_set_mode, e.max_attempts, e.created_at,
+            (SELECT count(*) FROM exam_attempt AS a WHERE a.exam_id = e.id) AS attempt_count,
+            (SELECT a.id FROM exam_attempt AS a
+             WHERE a.exam_id = e.id AND a.status = 'in_progress') AS active_attempt_id,
+            (SELECT json_group_array(t.name) FROM exam_topic_filter AS f
+             JOIN topic AS t ON t.id = f.topic_id WHERE f.exam_id = e.id) AS topics_json,
+            (SELECT json_group_array(o.organization_name || ' ' || o.exam_year || ' ' || o.exam_title)
+             FROM exam_source_filter AS f
+             JOIN exam_origin AS o ON o.id = f.exam_origin_id WHERE f.exam_id = e.id) AS sources_json
+     FROM exam AS e
+     WHERE e.created_by_user_id = ?1 AND e.archived_at IS NULL
+     ORDER BY e.created_at DESC, e.id DESC`,
+  ).bind(userId).all<any>();
+  const exams: ExamSummary[] = results.map((e) => ({
+    id: e.id,
+    title: e.title,
+    questionCount: e.question_count,
+    durationSeconds: e.duration_seconds,
+    negativeMarks: e.negative_marks_per_wrong,
+    questionSetMode: e.question_set_mode,
+    maxAttempts: e.max_attempts,
+    createdAt: toIso(e.created_at),
+    attemptCount: e.attempt_count,
+    activeAttemptId: e.active_attempt_id,
+    topics: JSON.parse(e.topics_json),
+    sources: JSON.parse(e.sources_json),
+  }));
+  return c.json(exams);
+});
+
+api.post('/exams', async (c) => {
+  const userId = c.get('userId');
+  const exam = parseNewExam(await c.req.json().catch(() => null));
+  if (!exam) return c.json({ error: 'invalid_exam' }, 400);
+  const db = c.env.DB;
+
+  const created = await db.prepare(
+    `INSERT INTO exam (created_by_user_id, title, question_set_mode, question_count, duration_seconds,
+                       negative_marks_per_wrong, max_attempts)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id`,
+  ).bind(userId, exam.title, exam.questionSetMode, exam.questionCount, exam.durationMinutes * 60,
+    exam.negativeMarks, exam.maxAttempts).first<{ id: number }>();
+  const examId = created!.id;
+  const discard = () => db.prepare('DELETE FROM exam WHERE id = ?1').bind(examId).run();
+
+  const statements = [
+    db.prepare('INSERT INTO exam_topic_filter (exam_id, topic_id) SELECT ?1, value FROM json_each(?2)')
+      .bind(examId, JSON.stringify(exam.topicIds)),
+    db.prepare('INSERT INTO exam_source_filter (exam_id, exam_origin_id) SELECT ?1, value FROM json_each(?2)')
+      .bind(examId, JSON.stringify(exam.sourceIds)),
+  ];
+  if (exam.questionSetMode === 'fixed') {
+    statements.push(db.prepare(
+      `INSERT INTO exam_question (exam_id, position, question_id)
+       SELECT ?1, row_number() OVER (), question_id
+       FROM (SELECT question_id FROM exam_candidate_question
+             WHERE exam_id = ?1 ORDER BY random() LIMIT ?2)`,
+    ).bind(examId, exam.questionCount));
+  }
+  try {
+    await db.batch(statements);
+  } catch (error) {
+    console.warn('Exam filters rejected', errorText(error));
+    await discard();
+    return c.json({ error: 'invalid_filters' }, 400);
+  }
+
+  const available = await db.prepare(
+    exam.questionSetMode === 'fixed'
+      ? 'SELECT count(*) AS n FROM exam_question WHERE exam_id = ?1'
+      : 'SELECT count(*) AS n FROM exam_candidate_question WHERE exam_id = ?1',
+  ).bind(examId).first<{ n: number }>();
+  if (available!.n < exam.questionCount) {
+    await discard();
+    return c.json({ error: 'not_enough_questions', available: available!.n }, 422);
+  }
+  return c.json({ id: examId }, 201);
+});
+
+api.delete('/exams/:id', async (c) => {
+  const examId = routeId(c.req.param('id'));
+  if (examId === null) return c.json({ error: 'not_found' }, 404);
+  const { meta } = await c.env.DB.prepare(
+    `UPDATE exam SET archived_at = datetime('now')
+     WHERE id = ?1 AND created_by_user_id = ?2 AND archived_at IS NULL`,
+  ).bind(examId, c.get('userId')).run();
+  return meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
+});
+
+api.post('/exams/:id/attempts', async (c) => {
+  const examId = routeId(c.req.param('id'));
+  if (examId === null) return c.json({ error: 'not_found' }, 404);
+  const userId = c.get('userId');
+  const db = c.env.DB;
+  await expireOverdue(db, userId);
+
+  const activeAttempt = () => db.prepare(
+    `SELECT id FROM exam_attempt WHERE exam_id = ?1 AND user_id = ?2 AND status = 'in_progress'`,
+  ).bind(examId, userId).first<{ id: number }>();
+  const active = await activeAttempt();
+  if (active) return c.json({ attemptId: active.id });
+
+  const exam = await db.prepare(
+    `SELECT question_set_mode, question_count FROM exam
+     WHERE id = ?1 AND created_by_user_id = ?2 AND archived_at IS NULL`,
+  ).bind(examId, userId).first<{ question_set_mode: QuestionSetMode; question_count: number }>();
+  if (!exam) return c.json({ error: 'not_found' }, 404);
+
+  // The partial unique index allows one in-progress attempt per exam and user,
+  // so this subquery names the attempt the first statement inserts.
+  const attemptId = `(SELECT id FROM exam_attempt WHERE exam_id = ?1 AND user_id = ?2 AND status = 'in_progress')`;
+  const options = `CASE WHEN e.shuffle_options = 1
+      THEN (SELECT json_group_array(value) FROM (SELECT value FROM json_each(q.options_json) ORDER BY random()))
+      ELSE q.options_json END`;
+  const questions = exam.question_set_mode === 'fixed'
+    ? db.prepare(
+      `INSERT INTO attempt_question (attempt_id, position, question_id, option_order_json)
+       SELECT ${attemptId},
+              row_number() OVER (ORDER BY CASE WHEN e.shuffle_questions = 1 THEN random() ELSE x.position END),
+              x.question_id, ${options}
+       FROM exam_question AS x
+       JOIN exam AS e ON e.id = x.exam_id
+       JOIN question AS q ON q.id = x.question_id
+       WHERE x.exam_id = ?1`,
+    ).bind(examId, userId)
+    : db.prepare(
+      `INSERT INTO attempt_question (attempt_id, position, question_id, option_order_json)
+       SELECT ${attemptId}, row_number() OVER (ORDER BY random()), x.question_id, ${options}
+       FROM (SELECT question_id FROM exam_candidate_question
+             WHERE exam_id = ?1 ORDER BY random() LIMIT ?3) AS x
+       JOIN exam AS e ON e.id = ?1
+       JOIN question AS q ON q.id = x.question_id`,
+    ).bind(examId, userId, exam.question_count);
+
+  try {
+    await db.batch([
+      db.prepare(
+        `INSERT INTO exam_attempt (exam_id, user_id, deadline_at, marks_per_correct, negative_marks_per_wrong)
+         SELECT id, ?2, datetime('now', '+' || duration_seconds || ' seconds'),
+                marks_per_correct, negative_marks_per_wrong
+         FROM exam WHERE id = ?1`,
+      ).bind(examId, userId),
+      questions,
+    ]);
+  } catch (error) {
+    const message = errorText(error);
+    if (message.includes('attempt limit reached')) return c.json({ error: 'attempt_limit' }, 409);
+    // A second request may have started the attempt between the check and the insert.
+    const raced = await activeAttempt();
+    if (raced) return c.json({ attemptId: raced.id });
+    throw error;
+  }
+  return c.json({ attemptId: (await activeAttempt())!.id }, 201);
+});
+
+api.get('/attempts', async (c) => {
+  const userId = c.get('userId');
+  await expireOverdue(c.env.DB, userId);
+  const { results } = await c.env.DB.prepare(
+    `SELECT * FROM exam_attempt_result WHERE user_id = ?1
+     ORDER BY started_at DESC, attempt_id DESC LIMIT 200`,
+  ).bind(userId).all<ResultRow>();
+  return c.json(results.map(toResult));
+});
+
+api.get('/attempts/:id', async (c) => {
+  const attemptId = routeId(c.req.param('id'));
+  if (attemptId === null) return c.json({ error: 'not_found' }, 404);
+  const userId = c.get('userId');
+  const db = c.env.DB;
+  await expireOverdue(db, userId);
+
+  const attempt = await db.prepare(
+    `SELECT a.id, a.exam_id, e.title, a.status, a.started_at, a.deadline_at,
+            a.marks_per_correct, a.negative_marks_per_wrong, datetime('now') AS now
+     FROM exam_attempt AS a JOIN exam AS e ON e.id = a.exam_id
+     WHERE a.id = ?1 AND a.user_id = ?2`,
+  ).bind(attemptId, userId).first<any>();
+  if (!attempt) return c.json({ error: 'not_found' }, 404);
+  const finished = attempt.status !== 'in_progress';
+
+  const [questions, result] = await db.batch<any>([
+    db.prepare(
+      `SELECT aq.position, q.prompt, aq.option_order_json, aq.selected_option, aq.marked_for_review,
+              q.answer, q.explanation
+       FROM attempt_question AS aq JOIN question AS q ON q.id = aq.question_id
+       WHERE aq.attempt_id = ?1 ORDER BY aq.position`,
+    ).bind(attemptId),
+    db.prepare('SELECT * FROM exam_attempt_result WHERE attempt_id = ?1').bind(attemptId),
+  ]);
+
+  const body: Attempt = {
+    id: attempt.id,
+    examId: attempt.exam_id,
+    examTitle: attempt.title,
+    status: attempt.status,
+    startedAt: toIso(attempt.started_at),
+    deadlineAt: toIso(attempt.deadline_at),
+    serverNow: toIso(attempt.now),
+    marksPerCorrect: attempt.marks_per_correct,
+    negativeMarks: attempt.negative_marks_per_wrong,
+    questions: questions.results.map((q) => ({
+      position: q.position,
+      prompt: q.prompt,
+      options: JSON.parse(q.option_order_json),
+      selectedOption: q.selected_option,
+      markedForReview: q.marked_for_review === 1,
+      ...(finished ? { answer: q.answer, explanation: q.explanation } : {}),
+    })),
+    result: finished ? toResult(result.results[0]) : null,
+  };
+  return c.json(body);
+});
+
+api.put('/attempts/:id/answers', async (c) => {
+  const attemptId = routeId(c.req.param('id'));
+  if (attemptId === null) return c.json({ error: 'not_found' }, 404);
+  const answers = parseAnswers(await c.req.json().catch(() => null));
+  if (!answers) return c.json({ error: 'invalid_answers' }, 400);
+  const db = c.env.DB;
+
+  const attempt = await openAttempt(db, attemptId, c.get('userId'));
+  if (!attempt) return c.json({ error: 'not_found' }, 404);
+  if (attempt.status !== 'in_progress') return c.json({ error: 'attempt_closed' }, 409);
+  if (answers.length === 0) return c.body(null, 204);
+
+  try {
+    await db.batch(answers.map((a) => answerStatement(db, attemptId, a)));
+  } catch (error) {
+    const message = errorText(error);
+    if (message.includes('time is up')) {
+      await finishStatement(db, attemptId).run();
+      return c.json({ error: 'time_up' }, 409);
+    }
+    if (message.includes('selected_option must be')) return c.json({ error: 'invalid_answers' }, 400);
+    throw error;
+  }
+  return c.body(null, 204);
+});
+
+api.post('/attempts/:id/submit', async (c) => {
+  const attemptId = routeId(c.req.param('id'));
+  if (attemptId === null) return c.json({ error: 'not_found' }, 404);
+  const answers = parseAnswers(await c.req.json().catch(() => ({})));
+  if (!answers) return c.json({ error: 'invalid_answers' }, 400);
+  const db = c.env.DB;
+
+  const attempt = await openAttempt(db, attemptId, c.get('userId'));
+  if (!attempt) return c.json({ error: 'not_found' }, 404);
+  if (attempt.status === 'in_progress') {
+    try {
+      await db.batch([...answers.map((a) => answerStatement(db, attemptId, a)), finishStatement(db, attemptId)]);
+    } catch (error) {
+      // Answers sent after the deadline are dropped; the attempt still closes.
+      if (!errorText(error).includes('time is up')) throw error;
+      await finishStatement(db, attemptId).run();
+    }
+  }
+  const result = await db.prepare('SELECT * FROM exam_attempt_result WHERE attempt_id = ?1')
+    .bind(attemptId).first<ResultRow>();
+  return c.json(toResult(result!));
+});
+
+api.get('/stats/topics', async (c) => {
+  const userId = c.get('userId');
+  await expireOverdue(c.env.DB, userId);
+  const { results } = await c.env.DB.prepare(
+    `SELECT slug, name, question_count, answered_count, correct_count, accuracy_percent
+     FROM user_topic_performance WHERE user_id = ?1
+     ORDER BY accuracy_percent IS NULL, accuracy_percent, question_count DESC`,
+  ).bind(userId).all<any>();
+  const stats: TopicPerformance[] = results.map((t) => ({
+    slug: t.slug,
+    name: t.name,
+    questionCount: t.question_count,
+    answeredCount: t.answered_count,
+    correctCount: t.correct_count,
+    accuracyPercent: t.accuracy_percent,
+  }));
+  return c.json(stats);
+});
