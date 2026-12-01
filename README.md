@@ -53,6 +53,10 @@ Admins can also add, edit and delete. List admin Google emails, separated by com
 - **Topics:** the slug is fixed after creation; the name can change. A topic used by an exam cannot be deleted. Deleting a topic removes its tag from questions.
 - **Source exams:** a source exam that still has questions, or is used by an exam, cannot be deleted. Its `exam_key` is fixed after creation.
 
+## Add questions from pasted text
+
+[docs/adding-questions.md](docs/adding-questions.md) is the step-by-step procedure, written for an AI model or a person. The model writes a JSON file; `node scripts/add-questions.mjs <file.json>` checks it and writes insert-only SQL, which is run locally and then against the live database. [docs/examples/class11-finance.json](docs/examples/class11-finance.json) is a full example.
+
 ## Import questions from Excel
 
 Admins see **Excel import** under Question bank. The page lists the columns a file needs and has a downloadable template. Row 1 holds the column titles and each later row is one question, up to 500 per file.
