@@ -1,5 +1,58 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { ClassNode } from '../shared/types';
 import { useI18n } from './i18n';
+
+export type Placement = { classId: number | null; subjectId: number | null; chapterId: number | null };
+
+/**
+ * Class → subject → chapter dropdowns. Picking a class clears the subject and chapter,
+ * and picking a subject clears the chapter, so the three always agree.
+ * classRequired drops the empty class option.
+ */
+export function PlacementSelect({ classes, value, onChange, classRequired = true, disabled = false }: {
+  classes: ClassNode[];
+  value: Placement;
+  onChange: (value: Placement) => void;
+  classRequired?: boolean;
+  disabled?: boolean;
+}) {
+  const { t } = useI18n();
+  const klass = classes.find((k) => k.id === value.classId);
+  const subject = klass?.subjects.find((s) => s.id === value.subjectId);
+  const toId = (v: string) => (v ? Number(v) : null);
+
+  return (
+    <div className="row placement">
+      <label className="field">
+        <span>{t('className')}</span>
+        <select required={classRequired} disabled={disabled} value={value.classId ?? ''}
+          onChange={(e) => onChange({ classId: toId(e.target.value), subjectId: null, chapterId: null })}>
+          <option value="" disabled={classRequired}>{classRequired ? t('chooseClass') : t('allClasses')}</option>
+          {classes.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+        </select>
+      </label>
+      <label className="field">
+        <span>{t('subjectName')}</span>
+        <select disabled={disabled || !klass} value={value.subjectId ?? ''}
+          onChange={(e) => onChange({ ...value, subjectId: toId(e.target.value), chapterId: null })}>
+          <option value="">{t('noneOption')}</option>
+          {klass?.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+      </label>
+      <label className="field">
+        <span>{t('chapterName')}</span>
+        <select disabled={disabled || !subject} value={value.chapterId ?? ''}
+          onChange={(e) => onChange({ ...value, chapterId: toId(e.target.value) })}>
+          <option value="">{t('noneOption')}</option>
+          {subject?.chapters.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+/** "Class › Subject › Chapter", leaving out the levels that are empty. */
+export const placementText = (...names: (string | null | undefined)[]) => names.filter(Boolean).join(' › ');
 
 export function Modal({ title, onClose, children, wide = false }: {
   title: string;

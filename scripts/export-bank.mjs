@@ -2,13 +2,17 @@
 // Once a topic, source exam or question is in D1 the website owns it, so edits and archiving
 // made there are never overwritten. Rows match on natural keys (topic slug, exam_key,
 // question_hash), never on local ids. Links are added only for a new question, topic or exam.
-//   node scripts/export-bank.mjs --local|--remote [path/to/govt-it-questions.sqlite]
+// New questions go into the class named by --class (default "Govt IT Exam"), which must exist in D1.
+//   node scripts/export-bank.mjs --local|--remote [--class "Govt IT Exam"] [path/to/govt-it-questions.sqlite]
 import { execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
-const target = process.argv.includes('--remote') ? '--remote' : '--local';
-const source = process.argv.slice(2).find((arg) => !arg.startsWith('--'))
+const args = process.argv.slice(2);
+const target = args.includes('--remote') ? '--remote' : '--local';
+const classFlag = args.indexOf('--class');
+const className = classFlag >= 0 ? args[classFlag + 1] : 'Govt IT Exam';
+const source = args.find((arg, i) => !arg.startsWith('--') && args[i - 1] !== '--class')
     ?? new URL('../../govt-it-question-bank/govt-it-questions.sqlite', import.meta.url);
 const db = new DatabaseSync(source, { readOnly: true });
 
@@ -31,6 +35,8 @@ const sql = (value) => {
     return `'${String(value).replaceAll("'", "''")}'`;
 };
 const values = (...items) => items.map(sql).join(', ');
+// A subquery, so the SQL works whatever id the class has in each database.
+const CLASS_ID = `(SELECT id FROM class WHERE name = ${sql(className)})`;
 const lines = [];
 const added = { topics: 0, exams: 0, questions: 0, links: 0 };
 
@@ -51,8 +57,8 @@ ON CONFLICT DO NOTHING;`);
 for (const q of db.prepare('SELECT * FROM question ORDER BY id').all()) {
     if (knownQuestions.has(q.question_hash)) continue;
     added.questions++;
-    lines.push(`INSERT INTO question (question_hash, question_type, prompt, options_json, answer, explanation, answer_origin, answer_source_url)
-VALUES (${values(q.question_hash, q.question_type, q.prompt, q.options_json, q.answer, q.explanation, q.answer_origin, q.answer_source_url)})
+    lines.push(`INSERT INTO question (question_hash, question_type, prompt, options_json, answer, explanation, answer_origin, answer_source_url, class_id)
+VALUES (${values(q.question_hash, q.question_type, q.prompt, q.options_json, q.answer, q.explanation, q.answer_origin, q.answer_source_url)}, ${CLASS_ID})
 ON CONFLICT DO NOTHING;`);
 }
 
@@ -112,6 +118,18 @@ for (const t of tags) {
 SELECT q.id, t.id FROM question AS q, topic AS t
 WHERE q.question_hash = ${sql(t.question_hash)} AND t.slug = ${sql(t.slug)}
 ON CONFLICT DO NOTHING;`);
+}
+
+// A new question takes the subject most questions sharing its topic tags already have in that class.
+if (added.questions) {
+    lines.push(`UPDATE question SET subject_id = (
+    SELECT other.subject_id
+    FROM question_topic AS mine
+    JOIN question_topic AS theirs ON theirs.topic_id = mine.topic_id AND theirs.question_id <> mine.question_id
+    JOIN question AS other ON other.id = theirs.question_id
+    WHERE mine.question_id = question.id AND other.subject_id IS NOT NULL AND other.class_id = question.class_id
+    GROUP BY other.subject_id ORDER BY count(*) DESC LIMIT 1)
+WHERE subject_id IS NULL AND class_id = ${CLASS_ID};`);
 }
 
 // wrangler rejects an empty file.

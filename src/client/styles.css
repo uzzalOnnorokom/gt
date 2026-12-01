@@ -689,6 +689,40 @@ textarea { width: 100%; resize: vertical; line-height: 1.5; }
 }
 .chip.tag button:hover { background: var(--bad-soft); color: var(--bad); }
 .key-line { display: block; }
+
+.classes { display: grid; gap: 1rem; }
+.classes .page-head { margin-bottom: 0; }
+.class-card { padding: 0.9rem 1.1rem; }
+.tree { list-style: none; margin: 0.4rem 0 0; padding: 0 0 0 0.5rem; display: grid; gap: 0.15rem; }
+.tree.chapters { padding-left: 2.2rem; border-left: 2px solid var(--border); margin-left: 0.85rem; }
+.tree-row { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; padding: 0.3rem 0.4rem; border-radius: 8px; }
+.tree-row:hover { background: var(--surface-2); }
+.class-row { padding: 0.2rem 0 0.5rem; border-bottom: 1px solid var(--border); }
+.class-row .tree-name { font-size: 1.05rem; }
+.tree-name { font-weight: 600; color: var(--text); }
+.tree-name:hover { color: var(--primary); }
+.tree-toggle {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+.tree-toggle:disabled { cursor: default; }
+.tree-actions { margin-left: auto; display: flex; gap: 0.15rem; }
+.tree-empty { padding: 0.5rem 0.4rem 0; }
+.breadcrumb { flex-basis: 100%; color: var(--muted); }
+.breadcrumb a { color: var(--primary); }
+.placement-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
+.class-chip { background: var(--primary-soft); color: var(--primary); }
+.placement { gap: 0.75rem; }
+.placement > .field { flex: 1 1 180px; }
+.question-rows li.selectable { display: flex; align-items: flex-start; gap: 0.6rem; }
+.question-rows li.selectable > .card { flex: 1; min-width: 0; }
+.row-check { margin-top: 1.05rem; width: 17px; height: 17px; accent-color: var(--primary); flex: none; }
+.toolbar.filters select, .toolbar.filters .multiselect { flex: 1 1 170px; }
 .users { display: grid; gap: 1rem; }
 .users .page-head, .users .toolbar { margin-bottom: 0; }
 .users .row-title { display: inline; margin-right: 0.4rem; }

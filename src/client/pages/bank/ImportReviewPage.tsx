@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import type { BankSource, BankTopic, ImportDetail, ImportRow } from '../../../shared/types';
+import type { BankSource, BankTopic, ClassNode, ImportDetail, ImportRow } from '../../../shared/types';
 import { api } from '../../api';
 import { LoadError, Loading, OPTION_LABELS, useLoad } from '../../common';
-import { Modal } from '../../components';
+import { Modal, placementText } from '../../components';
 import { useI18n, type TextKey } from '../../i18n';
 import { navigate } from '../../router';
 import { QuestionForm } from './QuestionFormPage';
@@ -26,16 +26,17 @@ const TABS: { key: Tab; label: TextKey; match: (row: ImportRow) => boolean }[] =
 
 export function ImportReviewPage({ importId }: { importId: number }) {
   const { data, error, reload } = useLoad(
-    () => Promise.all([api.imports.get(importId), api.bank.topics(), api.bank.sources()]),
+    () => Promise.all([api.imports.get(importId), api.bank.topics(), api.bank.sources(), api.bank.classes()]),
     [importId],
   );
   if (error) return <LoadError onRetry={reload} />;
   if (!data) return <Loading />;
-  const [detail, topics, sources] = data;
-  return <Review detail={detail} topics={topics} sources={sources} reload={reload} />;
+  const [detail, topics, sources, classes] = data;
+  return <Review detail={detail} topics={topics} sources={sources} classes={classes} reload={reload} />;
 }
 
-function Review({ detail, topics, sources, reload }: {
+function Review({ detail, topics, sources, classes, reload }: {
+  classes: ClassNode[];
   detail: ImportDetail;
   topics: BankTopic[];
   sources: BankSource[];
@@ -53,6 +54,14 @@ function Review({ detail, topics, sources, reload }: {
   const ready = rows.filter(isReady);
   const topicName = useMemo(() => new Map(topics.map((x) => [x.id, x.name])), [topics]);
   const sourceById = useMemo(() => new Map(sources.map((x) => [x.id, x])), [sources]);
+  // Every class, subject and chapter id → its name, for showing where a draft will go.
+  const placeName = useMemo(() => new Map(classes.flatMap((k) => [
+    [`class:${k.id}`, k.name] as const,
+    ...k.subjects.flatMap((s) => [
+      [`subject:${s.id}`, s.name] as const,
+      ...s.chapters.map((h) => [`chapter:${h.id}`, h.name] as const),
+    ]),
+  ])), [classes]);
 
   const act = async (work: () => Promise<string | null>) => {
     setBusy(true);
@@ -157,6 +166,7 @@ function Review({ detail, topics, sources, reload }: {
               busy={busy}
               topicName={topicName}
               sourceById={sourceById}
+              placeName={placeName}
               onToggle={() => toggle(row.id)}
               onApprove={() => approve([row.id])}
               onReject={() => reject([row.id])}
@@ -170,6 +180,7 @@ function Review({ detail, topics, sources, reload }: {
       {editing && (
         <Modal title={t('editRow', { n: editing.rowNumber })} onClose={() => setEditing(null)} wide>
           <QuestionForm
+            classes={classes}
             topics={topics}
             sources={sources}
             initial={editing.data}
@@ -186,7 +197,8 @@ function Review({ detail, topics, sources, reload }: {
   );
 }
 
-function ImportRowCard({ row, selected, busy, topicName, sourceById, onToggle, onApprove, onReject, onReopen, onEdit }: {
+function ImportRowCard({ row, selected, busy, topicName, sourceById, placeName, onToggle, onApprove, onReject, onReopen, onEdit }: {
+  placeName: Map<string, string>;
   row: ImportRow;
   selected: boolean;
   busy: boolean;
@@ -258,6 +270,11 @@ function ImportRowCard({ row, selected, busy, topicName, sourceById, onToggle, o
         <div className="explanation"><strong>{t('explanation')}</strong><p>{q.explanation}</p></div>
       )}
       <div className="row-meta muted small">
+        <span>📚 {placementText(
+          placeName.get(`class:${q.classId}`),
+          q.subjectId ? placeName.get(`subject:${q.subjectId}`) : null,
+          q.chapterId ? placeName.get(`chapter:${q.chapterId}`) : null,
+        )}</span>
         {q.topicIds.length > 0 && <span>🏷️ {q.topicIds.map((id) => topicName.get(id) ?? `#${id}`).join(', ')}</span>}
         {q.sources.map((s) => {
           const source = sourceById.get(s.examOriginId);

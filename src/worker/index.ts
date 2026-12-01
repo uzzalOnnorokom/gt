@@ -3,6 +3,7 @@ import { access } from './access';
 import { api } from './api';
 import { auth } from './auth';
 import { bank } from './bank';
+import { hierarchy } from './hierarchy';
 import { imports } from './imports';
 import type { AppEnv } from './session';
 
@@ -13,6 +14,7 @@ const app = new Hono<AppEnv>();
 app.route('/auth', auth);
 app.route('/api/admin', access);
 bank.route('/imports', imports);
+bank.route('/', hierarchy);
 app.route('/api/bank', bank);
 app.route('/api', api);
 

@@ -34,9 +34,12 @@ function parseNewExam(body: any): NewExam | null {
   const title = typeof body?.title === 'string' ? body.title.trim() : '';
   const topicIds = idList(body?.topicIds ?? []);
   const sourceIds = idList(body?.sourceIds ?? []);
+  const subjectIds = idList(body?.subjectIds ?? []);
+  const chapterIds = idList(body?.chapterIds ?? []);
   const modes: QuestionSetMode[] = ['fixed', 'per_attempt'];
   if (
     title.length < 1 || title.length > 120
+    || !isInt(body.classId, 1, Number.MAX_SAFE_INTEGER) || !subjectIds || !chapterIds
     || !isInt(body.questionCount, 1, 200)
     || !isInt(body.durationMinutes, 1, 240)
     || !(typeof body.negativeMarks === 'number' && body.negativeMarks >= 0 && body.negativeMarks <= 1)
@@ -44,7 +47,7 @@ function parseNewExam(body: any): NewExam | null {
     || !(body.maxAttempts === null || isInt(body.maxAttempts, 1, 100))
     || !topicIds || !sourceIds
   ) return null;
-  return { ...body, title, topicIds, sourceIds };
+  return { ...body, title, topicIds, sourceIds, subjectIds, chapterIds };
 }
 
 function parseAnswers(body: any): AnswerChange[] | null {
@@ -123,22 +126,26 @@ api.get('/me', async (c) => {
   });
 });
 
+// Topics and source exams that have MCQs, counted within one class when ?class= is given.
 api.get('/catalog', async (c) => {
+  const classId = Number.parseInt(c.req.query('class') ?? '0', 10) || 0;
   const [topics, sources, presets] = await c.env.DB.batch<any>([
     c.env.DB.prepare(
       `SELECT t.id, t.slug, t.name, count(*) AS mcq_count
        FROM topic AS t
        JOIN question_topic AS qt ON qt.topic_id = t.id
        JOIN question AS q ON q.id = qt.question_id AND q.question_type = 'mcq' AND q.archived_at IS NULL
+                          AND (?1 = 0 OR q.class_id = ?1)
        GROUP BY t.id ORDER BY t.name`,
-    ),
+    ).bind(classId),
     c.env.DB.prepare(
       `SELECT e.id, e.exam_year, e.organization_name, e.exam_title, count(*) AS mcq_count
        FROM exam_origin AS e
        JOIN question_exam_origin AS m ON m.exam_origin_id = e.id
        JOIN question AS q ON q.id = m.question_id AND q.question_type = 'mcq' AND q.archived_at IS NULL
+                          AND (?1 = 0 OR q.class_id = ?1)
        GROUP BY e.id ORDER BY e.exam_year DESC, e.organization_name, e.exam_title`,
-    ),
+    ).bind(classId),
     c.env.DB.prepare(
       `SELECT slug, name, question_count, duration_seconds, is_default
        FROM exam_time_preset ORDER BY question_count`,
@@ -163,17 +170,24 @@ api.post('/candidates/count', async (c) => {
   const body = await c.req.json().catch(() => null);
   const topicIds = idList(body?.topicIds ?? []);
   const sourceIds = idList(body?.sourceIds ?? []);
-  if (!topicIds || !sourceIds) return c.json({ error: 'invalid_filters' }, 400);
+  const subjectIds = idList(body?.subjectIds ?? []);
+  const chapterIds = idList(body?.chapterIds ?? []);
+  if (!topicIds || !sourceIds || !subjectIds || !chapterIds || !isInt(body.classId, 1, Number.MAX_SAFE_INTEGER)) {
+    return c.json({ error: 'invalid_filters' }, 400);
+  }
   const row = await c.env.DB.prepare(
     `SELECT count(*) AS n FROM question AS q
-     WHERE q.question_type = 'mcq' AND q.archived_at IS NULL
+     WHERE q.question_type = 'mcq' AND q.archived_at IS NULL AND q.class_id = ?3
+       AND (json_array_length(?4) = 0 OR q.subject_id IN (SELECT value FROM json_each(?4)))
+       AND (json_array_length(?5) = 0 OR q.chapter_id IN (SELECT value FROM json_each(?5)))
        AND (json_array_length(?1) = 0 OR EXISTS (
             SELECT 1 FROM question_topic AS qt
             WHERE qt.question_id = q.id AND qt.topic_id IN (SELECT value FROM json_each(?1))))
        AND (json_array_length(?2) = 0 OR EXISTS (
             SELECT 1 FROM question_exam_origin AS m
             WHERE m.question_id = q.id AND m.exam_origin_id IN (SELECT value FROM json_each(?2))))`,
-  ).bind(JSON.stringify(topicIds), JSON.stringify(sourceIds)).first<{ n: number }>();
+  ).bind(JSON.stringify(topicIds), JSON.stringify(sourceIds), body.classId,
+    JSON.stringify(subjectIds), JSON.stringify(chapterIds)).first<{ n: number }>();
   return c.json({ count: row!.n });
 });
 
@@ -186,6 +200,11 @@ api.get('/exams', async (c) => {
             (SELECT count(*) FROM exam_attempt AS a WHERE a.exam_id = e.id) AS attempt_count,
             (SELECT a.id FROM exam_attempt AS a
              WHERE a.exam_id = e.id AND a.status = 'in_progress') AS active_attempt_id,
+            (SELECT name FROM class WHERE id = e.class_id) AS class_name,
+            (SELECT json_group_array(s.name) FROM exam_subject_filter AS f
+             JOIN subject AS s ON s.id = f.subject_id WHERE f.exam_id = e.id) AS subjects_json,
+            (SELECT json_group_array(h.name) FROM exam_chapter_filter AS f
+             JOIN chapter AS h ON h.id = f.chapter_id WHERE f.exam_id = e.id) AS chapters_json,
             (SELECT json_group_array(t.name) FROM exam_topic_filter AS f
              JOIN topic AS t ON t.id = f.topic_id WHERE f.exam_id = e.id) AS topics_json,
             (SELECT json_group_array(o.organization_name || ' ' || o.exam_year || ' ' || o.exam_title)
@@ -206,6 +225,9 @@ api.get('/exams', async (c) => {
     createdAt: toIso(e.created_at),
     attemptCount: e.attempt_count,
     activeAttemptId: e.active_attempt_id,
+    className: e.class_name,
+    subjects: JSON.parse(e.subjects_json),
+    chapters: JSON.parse(e.chapters_json),
     topics: JSON.parse(e.topics_json),
     sources: JSON.parse(e.sources_json),
   }));
@@ -218,16 +240,22 @@ api.post('/exams', async (c) => {
   if (!exam) return c.json({ error: 'invalid_exam' }, 400);
   const db = c.env.DB;
 
+  // Selecting from class makes an unknown class insert nothing instead of failing its foreign key.
   const created = await db.prepare(
     `INSERT INTO exam (created_by_user_id, title, question_set_mode, question_count, duration_seconds,
-                       negative_marks_per_wrong, max_attempts)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id`,
+                       negative_marks_per_wrong, max_attempts, class_id)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, id FROM class WHERE id = ?8 RETURNING id`,
   ).bind(userId, exam.title, exam.questionSetMode, exam.questionCount, exam.durationMinutes * 60,
-    exam.negativeMarks, exam.maxAttempts).first<{ id: number }>();
-  const examId = created!.id;
+    exam.negativeMarks, exam.maxAttempts, exam.classId).first<{ id: number }>();
+  if (!created) return c.json({ error: 'invalid_filters' }, 400);
+  const examId = created.id;
   const discard = () => db.prepare('DELETE FROM exam WHERE id = ?1').bind(examId).run();
 
   const statements = [
+    db.prepare('INSERT INTO exam_subject_filter (exam_id, subject_id) SELECT ?1, value FROM json_each(?2)')
+      .bind(examId, JSON.stringify(exam.subjectIds)),
+    db.prepare('INSERT INTO exam_chapter_filter (exam_id, chapter_id) SELECT ?1, value FROM json_each(?2)')
+      .bind(examId, JSON.stringify(exam.chapterIds)),
     db.prepare('INSERT INTO exam_topic_filter (exam_id, topic_id) SELECT ?1, value FROM json_each(?2)')
       .bind(examId, JSON.stringify(exam.topicIds)),
     db.prepare('INSERT INTO exam_source_filter (exam_id, exam_origin_id) SELECT ?1, value FROM json_each(?2)')

@@ -57,6 +57,10 @@ export function constraintError(error: unknown) {
   if (message.includes('CHECK constraint failed') || message.includes('FOREIGN KEY constraint failed')) {
     return { error: 'invalid', status: 400 as const };
   }
+  // Raised by trg_question_placement_*: a subject outside the class, or a chapter outside the subject.
+  if (message.includes("question's class") || message.includes("question's subject") || message.includes('needs a class')) {
+    return { error: 'invalid_placement', status: 400 as const };
+  }
   throw error;
 }
 
@@ -244,8 +248,19 @@ bank.get('/questions', async (c) => {
   const sources = sourceIds.filter((n) => n > 0);
   const unknownSource = sourceIds.includes(-1) ? 1 : 0;
   const archived = query.status === 'archived' ? 1 : 0;
+  // class=1, subject=2,3,-1 and chapter=4,-1: -1 means questions without a subject or chapter.
+  const classId = Number.parseInt(query.class ?? '0', 10) || 0;
+  const subjectIds = ids(query.subject);
+  const chapterIds = ids(query.chapter);
   const where = `
     WHERE (?1 = '' OR instr(lower(q.prompt), lower(?1)) > 0)
+      AND (?7 = 0 OR q.class_id = ?7)
+      AND (json_array_length(?8) = 0
+           OR q.subject_id IN (SELECT value FROM json_each(?8))
+           OR (-1 IN (SELECT value FROM json_each(?8)) AND q.subject_id IS NULL))
+      AND (json_array_length(?9) = 0
+           OR q.chapter_id IN (SELECT value FROM json_each(?9))
+           OR (-1 IN (SELECT value FROM json_each(?9)) AND q.chapter_id IS NULL))
       AND (?2 = '' OR q.question_type = ?2)
       AND (json_array_length(?3) = 0 OR EXISTS (
            SELECT 1 FROM question_topic AS qt
@@ -255,15 +270,23 @@ bank.get('/questions', async (c) => {
            OR EXISTS (SELECT 1 FROM question_exam_origin AS m
                       WHERE m.question_id = q.id AND m.exam_origin_id IN (SELECT value FROM json_each(?4))))
       AND (q.archived_at IS NOT NULL) = ?6`;
-  const params = [search, type, JSON.stringify(topics), JSON.stringify(sources), unknownSource, archived];
+  const params = [
+    search, type, JSON.stringify(topics), JSON.stringify(sources), unknownSource, archived,
+    classId, JSON.stringify(subjectIds), JSON.stringify(chapterIds),
+  ];
   const [rows, count] = await c.env.DB.batch<any>([
     c.env.DB.prepare(
       `SELECT q.id, q.question_type, q.prompt, q.archived_at,
+              k.name AS class_name, s.name AS subject_name, h.name AS chapter_name,
               (SELECT json_group_array(t.name) FROM question_topic AS qt
                JOIN topic AS t ON t.id = qt.topic_id WHERE qt.question_id = q.id) AS topics_json,
               (SELECT count(*) FROM question_exam_origin AS m WHERE m.question_id = q.id) AS source_count
-       FROM question AS q ${where}
-       ORDER BY q.id DESC LIMIT ?7 OFFSET ?8`,
+       FROM question AS q
+       JOIN class AS k ON k.id = q.class_id
+       LEFT JOIN subject AS s ON s.id = q.subject_id
+       LEFT JOIN chapter AS h ON h.id = q.chapter_id
+       ${where}
+       ORDER BY q.id DESC LIMIT ?10 OFFSET ?11`,
     ).bind(...params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
     c.env.DB.prepare(`SELECT count(*) AS n FROM question AS q ${where}`).bind(...params),
   ]);
@@ -272,6 +295,9 @@ bank.get('/questions', async (c) => {
       id: q.id,
       type: q.question_type,
       prompt: q.prompt,
+      className: q.class_name,
+      subjectName: q.subject_name,
+      chapterName: q.chapter_name,
       topics: JSON.parse(q.topics_json),
       sourceCount: q.source_count,
       archived: q.archived_at !== null,
@@ -289,9 +315,14 @@ bank.get('/questions/:id', async (c) => {
   const db = c.env.DB;
   const [question, topics, sources, others] = await db.batch<any>([
     db.prepare(
-      `SELECT q.*, EXISTS (SELECT 1 FROM attempt_question WHERE question_id = q.id)
-                   OR EXISTS (SELECT 1 FROM exam_question WHERE question_id = q.id) AS in_use
-       FROM question AS q WHERE q.id = ?1`,
+      `SELECT q.*, k.name AS class_name, s.name AS subject_name, h.name AS chapter_name,
+              EXISTS (SELECT 1 FROM attempt_question WHERE question_id = q.id)
+              OR EXISTS (SELECT 1 FROM exam_question WHERE question_id = q.id) AS in_use
+       FROM question AS q
+       JOIN class AS k ON k.id = q.class_id
+       LEFT JOIN subject AS s ON s.id = q.subject_id
+       LEFT JOIN chapter AS h ON h.id = q.chapter_id
+       WHERE q.id = ?1`,
     ).bind(id),
     db.prepare(
       `SELECT t.id, t.slug, t.name FROM question_topic AS qt JOIN topic AS t ON t.id = qt.topic_id
@@ -318,6 +349,12 @@ bank.get('/questions/:id', async (c) => {
   if (!q) return c.json({ error: 'not_found' }, 404);
   const detail: QuestionDetail = {
     id: q.id,
+    classId: q.class_id,
+    subjectId: q.subject_id,
+    chapterId: q.chapter_id,
+    className: q.class_name,
+    subjectName: q.subject_name,
+    chapterName: q.chapter_name,
     type: q.question_type,
     prompt: q.prompt,
     options: q.options_json ? JSON.parse(q.options_json) : null,
@@ -353,6 +390,16 @@ export function checkQuestion(body: any): { input: QuestionInput; problems: [] }
   const prompt = text(body?.prompt, 5000);
   const answer = text(body?.answer, 2000);
   const explanation = text(body?.explanation, 5000);
+  const optionalId = (value: unknown) =>
+    value === null || value === undefined ? null : isInt(value, 1, Number.MAX_SAFE_INTEGER) ? value : NaN;
+  const classId = body?.classId;
+  const subjectId = optionalId(body?.subjectId);
+  const chapterId = optionalId(body?.chapterId);
+  // Whether the subject belongs to the class is checked by the database (trg_question_placement_*).
+  if (!isInt(classId, 1, Number.MAX_SAFE_INTEGER)) problems.push('class');
+  if (Number.isNaN(subjectId) || Number.isNaN(chapterId) || (chapterId !== null && subjectId === null)) {
+    problems.push('chapter');
+  }
   if (type !== 'mcq' && type !== 'written') problems.push('type');
   if (!prompt) problems.push('prompt');
   if (!explanation) problems.push('explanation');
@@ -389,7 +436,12 @@ export function checkQuestion(body: any): { input: QuestionInput; problems: [] }
 
   if (problems.length) return { input: null, problems };
   return {
-    input: { type, prompt: prompt!, options, answer: answer!, explanation: explanation!, answerOrigin, answerSourceUrl, topicIds: topicIds!, sources },
+    input: {
+      classId,
+      subjectId: subjectId as number | null,
+      chapterId: chapterId as number | null,
+      type,
+      prompt: prompt!, options, answer: answer!, explanation: explanation!, answerOrigin, answerSourceUrl, topicIds: topicIds!, sources },
     problems: [],
   };
 }
@@ -401,10 +453,10 @@ export function insertQuestionStatements(db: D1Database, q: QuestionInput, hash:
   return [
     db.prepare(
       `INSERT INTO question (question_hash, question_type, prompt, options_json, answer, explanation,
-                             answer_origin, answer_source_url)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+                             answer_origin, answer_source_url, class_id, subject_id, chapter_id)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
     ).bind(hash, q.type, q.prompt, q.options && JSON.stringify(q.options), q.answer, q.explanation,
-      q.answerOrigin, q.answerSourceUrl),
+      q.answerOrigin, q.answerSourceUrl, q.classId, q.subjectId, q.chapterId),
     ...linkStatements(db, '(SELECT id FROM question WHERE question_hash = ?1)', q, hash),
   ];
 }
@@ -483,10 +535,11 @@ bank.put('/questions/:id', async (c) => {
     await db.batch([
       db.prepare(
         `UPDATE question SET question_type = ?2, prompt = ?3, options_json = ?4, answer = ?5, explanation = ?6,
-                             answer_origin = ?7, answer_source_url = ?8
+                             answer_origin = ?7, answer_source_url = ?8,
+                             class_id = ?9, subject_id = ?10, chapter_id = ?11
          WHERE id = ?1`,
       ).bind(id, q.type, q.prompt, current.in_use ? current.options_json : optionsJson, q.answer, q.explanation,
-        q.answerOrigin, q.answerSourceUrl),
+        q.answerOrigin, q.answerSourceUrl, q.classId, q.subjectId, q.chapterId),
       ...linkStatements(db, '?1', q, id),
     ]);
   } catch (error) {
@@ -494,6 +547,28 @@ bank.put('/questions/:id', async (c) => {
     return c.json({ error: failure.error }, failure.status);
   }
   return c.body(null, 204);
+});
+
+// Moves up to 100 questions to one class, subject and chapter, e.g. to sort imported questions into chapters.
+bank.post('/questions/placement', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const questionIds = Array.isArray(body?.questionIds) && body.questionIds.length <= 100
+    && body.questionIds.every((x: unknown) => isInt(x, 1, Number.MAX_SAFE_INTEGER))
+    ? [...new Set<number>(body.questionIds)] : null;
+  const optional = (value: unknown) => value === null || isInt(value, 1, Number.MAX_SAFE_INTEGER);
+  if (!questionIds?.length || !isInt(body.classId, 1, Number.MAX_SAFE_INTEGER)
+    || !optional(body.subjectId) || !optional(body.chapterId)
+    || (body.chapterId !== null && body.subjectId === null)) return c.json({ error: 'invalid' }, 400);
+  try {
+    const { meta } = await c.env.DB.prepare(
+      `UPDATE question SET class_id = ?2, subject_id = ?3, chapter_id = ?4
+       WHERE id IN (SELECT value FROM json_each(?1))`,
+    ).bind(JSON.stringify(questionIds), body.classId, body.subjectId, body.chapterId).run();
+    return c.json({ moved: meta.changes });
+  } catch (error) {
+    const failure = constraintError(error);
+    return c.json({ error: failure.error }, failure.status);
+  }
 });
 
 // Replaces a question's topic tags, so tags can be added and removed without editing the rest.

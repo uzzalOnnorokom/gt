@@ -57,7 +57,7 @@ function ExamCard({ exam, onStart, onArchive }: {
 }) {
   const { t, num } = useI18n();
   const [busy, setBusy] = useState(false);
-  const filters = [...exam.topics, ...exam.sources];
+  const filters = [...exam.subjects, ...exam.chapters, ...exam.topics, ...exam.sources];
   const limitReached = exam.maxAttempts !== null && exam.attemptCount >= exam.maxAttempts && !exam.activeAttemptId;
 
   return (
@@ -65,6 +65,7 @@ function ExamCard({ exam, onStart, onArchive }: {
       <div className="exam-card-main">
         <h2>{exam.title}</h2>
         <div className="chips">
+          <span className="chip class-chip">📚 {exam.className}</span>
           <span className="chip">{t('questionsN', { n: exam.questionCount })}</span>
           <span className="chip">{t('minutesN', { n: exam.durationSeconds / 60 })}</span>
           <span className="chip">

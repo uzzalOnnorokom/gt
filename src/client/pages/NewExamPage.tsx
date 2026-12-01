@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { Catalog, QuestionSetMode } from '../../shared/types';
+import type { Catalog, ClassNode, QuestionSetMode } from '../../shared/types';
 import { api, ApiError } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
 import { Picker } from '../components';
@@ -8,17 +8,76 @@ import { navigate } from '../router';
 
 const NEGATIVE_OPTIONS = [0, 0.25, 0.5];
 const ATTEMPT_OPTIONS = [null, 1, 3, 5];
+const CLASS_KEY = 'examClass';
 
-export function NewExamPage() {
-  const { data: catalog, error, reload } = useLoad(api.catalog);
-  if (error) return <LoadError onRetry={reload} />;
-  if (!catalog) return <Loading />;
-  return <NewExamForm catalog={catalog} />;
+/** The class picked last time, if it still exists, else the first class. */
+function startingClass(classes: ClassNode[]) {
+  let saved = 0;
+  try {
+    saved = Number(localStorage.getItem(CLASS_KEY));
+  } catch {
+    // Storage can be unavailable; fall back to the first class.
+  }
+  return classes.find((k) => k.id === saved)?.id ?? classes[0]?.id ?? null;
 }
 
-function NewExamForm({ catalog }: { catalog: Catalog }) {
+export function NewExamPage() {
+  const { t } = useI18n();
+  const { data, error, reload } = useLoad(async () => {
+    const classes = await api.bank.classes();
+    const classId = startingClass(classes);
+    return { classes, classId, catalog: classId ? await api.catalog(classId) : null };
+  });
+  if (error) return <LoadError onRetry={reload} />;
+  if (!data) return <Loading />;
+  if (!data.classId || !data.catalog) return <div className="empty"><p>{t('noClasses')}</p></div>;
+  return <NewExamForm classes={data.classes} startClassId={data.classId} startCatalog={data.catalog} />;
+}
+
+function NewExamForm({ classes, startClassId, startCatalog }: {
+  classes: ClassNode[];
+  startClassId: number;
+  startCatalog: Catalog;
+}) {
   const { t, num } = useI18n();
-  const defaultPreset = catalog.presets.find((p) => p.isDefault) ?? catalog.presets[0];
+  const defaultPreset = startCatalog.presets.find((p) => p.isDefault) ?? startCatalog.presets[0];
+
+  const [classId, setClassId] = useState(startClassId);
+  const [subjectIds, setSubjectIds] = useState<number[]>([]);
+  const [chapterIds, setChapterIds] = useState<number[]>([]);
+  // Topic and source counts are per class; the previous class's list shows until the new one loads.
+  const { data: classCatalog } = useLoad(
+    () => (classId === startClassId ? Promise.resolve(startCatalog) : api.catalog(classId)),
+    [classId],
+  );
+  const catalog = classCatalog ?? startCatalog;
+  const klass = classes.find((k) => k.id === classId)!;
+  // Chapters of the chosen subjects, or of every subject in the class when none is chosen.
+  const chapterSubjects = subjectIds.length ? klass.subjects.filter((s) => subjectIds.includes(s.id)) : klass.subjects;
+  const chapterItems = chapterSubjects.flatMap((s) => s.chapters.map((h) => ({
+    id: h.id,
+    label: chapterSubjects.length > 1 ? `${s.name} › ${h.name}` : h.name,
+    count: h.mcqCount,
+  })));
+
+  const chooseClass = (id: number) => {
+    setClassId(id);
+    setSubjectIds([]);
+    setChapterIds([]);
+    setTopicIds([]);
+    setSourceIds([]);
+    try {
+      localStorage.setItem(CLASS_KEY, String(id));
+    } catch {
+      // The choice still applies to this exam.
+    }
+  };
+  const chooseSubjects = (ids: number[]) => {
+    setSubjectIds(ids);
+    const kept = new Set((ids.length ? klass.subjects.filter((s) => ids.includes(s.id)) : klass.subjects)
+      .flatMap((s) => s.chapters.map((h) => h.id)));
+    setChapterIds(chapterIds.filter((id) => kept.has(id)));
+  };
 
   const [title, setTitle] = useState('');
   const [presetSlug, setPresetSlug] = useState<string>(defaultPreset?.slug ?? 'custom');
@@ -36,7 +95,7 @@ function NewExamForm({ catalog }: { catalog: Catalog }) {
   useEffect(() => {
     let live = true;
     const timer = setTimeout(() => {
-      api.candidateCount(topicIds, sourceIds).then(
+      api.candidateCount({ classId, subjectIds, chapterIds, topicIds, sourceIds }).then(
         ({ count }) => live && setAvailable(count),
         () => live && setAvailable(null),
       );
@@ -45,7 +104,7 @@ function NewExamForm({ catalog }: { catalog: Catalog }) {
       live = false;
       clearTimeout(timer);
     };
-  }, [topicIds, sourceIds]);
+  }, [classId, subjectIds, chapterIds, topicIds, sourceIds]);
 
   const choosePreset = (slug: string) => {
     setPresetSlug(slug);
@@ -72,6 +131,9 @@ function NewExamForm({ catalog }: { catalog: Catalog }) {
         negativeMarks,
         questionSetMode,
         maxAttempts,
+        classId,
+        subjectIds,
+        chapterIds,
         topicIds,
         sourceIds,
       });
@@ -88,6 +150,40 @@ function NewExamForm({ catalog }: { catalog: Catalog }) {
     <form className="new-exam" onSubmit={submit}>
       <div className="page-head">
         <h1>{t('newExam')}</h1>
+      </div>
+
+      <div className="card form-card">
+        <fieldset className="field">
+          <legend>{t('className')} <span className="badge wrong">{t('reqRequired')}</span></legend>
+          <div className="segmented wrap">
+            {classes.map((k) => (
+              <button key={k.id} type="button" className={classId === k.id ? 'on' : ''} onClick={() => chooseClass(k.id)}>
+                <strong>{k.name}</strong>
+                <small>MCQ {num(k.mcqCount)}</small>
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        {klass.subjects.length > 0 && (
+          <div className="pickers">
+            <Picker
+              label={`${t('subjectName')} (${t('reqOptional')})`}
+              searchLabel={t('search')}
+              items={klass.subjects.map((s) => ({ id: s.id, label: s.name, count: s.mcqCount }))}
+              selected={subjectIds}
+              onChange={chooseSubjects}
+            />
+            {chapterItems.length > 0 && (
+              <Picker
+                label={`${t('chapterName')} (${t('reqOptional')})`}
+                searchLabel={t('search')}
+                items={chapterItems}
+                selected={chapterIds}
+                onChange={setChapterIds}
+              />
+            )}
+          </div>
+        )}
       </div>
 
       <div className="card form-card">

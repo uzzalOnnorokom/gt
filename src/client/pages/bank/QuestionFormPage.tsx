@@ -3,13 +3,14 @@ import type {
   AnswerOrigin,
   BankSource,
   BankTopic,
+  ClassNode,
   QuestionInput,
   QuestionOccurrence,
   QuestionType,
 } from '../../../shared/types';
 import { api, ApiError } from '../../api';
 import { LoadError, Loading, OPTION_LABELS, useLoad } from '../../common';
-import { Picker } from '../../components';
+import { Picker, PlacementSelect, type Placement } from '../../components';
 import { useI18n } from '../../i18n';
 import { navigate } from '../../router';
 import { sourceName } from './SourcesPage';
@@ -21,6 +22,7 @@ export function QuestionFormPage({ questionId }: { questionId?: number }) {
   const { t } = useI18n();
   const { data, error, reload } = useLoad(
     () => Promise.all([
+      api.bank.classes(),
       api.bank.topics(),
       api.bank.sources(),
       questionId === undefined ? Promise.resolve(null) : api.bank.question(questionId),
@@ -29,7 +31,7 @@ export function QuestionFormPage({ questionId }: { questionId?: number }) {
   );
   if (error) return <LoadError onRetry={reload} />;
   if (!data) return <Loading />;
-  const [topics, sources, question] = data;
+  const [classes, topics, sources, question] = data;
   const back = question ? `#/bank/questions/${question.id}` : '#/bank/questions';
 
   return (
@@ -39,6 +41,7 @@ export function QuestionFormPage({ questionId }: { questionId?: number }) {
         <h1>{question ? t('editQuestion') : t('newQuestion')}</h1>
       </div>
       <QuestionForm
+        classes={classes}
         topics={topics}
         sources={sources}
         initial={question}
@@ -64,7 +67,8 @@ type Occurrence = QuestionOccurrence & { key: number };
  * The question editor. onSave may throw an ApiError; its code becomes the message shown.
  * locked keeps the type and options fixed, for a question that has appeared in exams.
  */
-export function QuestionForm({ topics, sources, initial, locked = false, onSave, cancelHref, onCancel }: {
+export function QuestionForm({ classes, topics, sources, initial, locked = false, onSave, cancelHref, onCancel }: {
+  classes: ClassNode[];
   topics: BankTopic[];
   sources: BankSource[];
   initial: QuestionInput | null;
@@ -75,6 +79,11 @@ export function QuestionForm({ topics, sources, initial, locked = false, onSave,
 }) {
   const { t, lang } = useI18n();
 
+  const [placement, setPlacement] = useState<Placement>({
+    classId: initial?.classId ?? classes[0]?.id ?? null,
+    subjectId: initial?.subjectId ?? null,
+    chapterId: initial?.chapterId ?? null,
+  });
   const [type, setType] = useState<QuestionType>(initial?.type ?? 'mcq');
   const [prompt, setPrompt] = useState(initial?.prompt ?? '');
   const [options, setOptions] = useState<string[]>(initial?.options?.length ? initial.options : ['', '', '', '']);
@@ -114,6 +123,9 @@ export function QuestionForm({ topics, sources, initial, locked = false, onSave,
     setMessage(null);
     try {
       await onSave({
+        classId: placement.classId!,
+        subjectId: placement.subjectId,
+        chapterId: placement.chapterId,
         type,
         prompt,
         options: type === 'mcq' ? options.map((o) => o.trim()) : null,
@@ -128,6 +140,8 @@ export function QuestionForm({ topics, sources, initial, locked = false, onSave,
     } catch (e) {
       if (e instanceof ApiError && e.code === 'duplicate' && typeof e.body.id === 'number') {
         setMessage({ text: t('duplicateQuestion'), existingId: e.body.id });
+      } else if (e instanceof ApiError && e.code === 'invalid_placement') {
+        setMessage({ text: t('invalidPlacement') });
       } else if (e instanceof ApiError && e.code === 'question_in_use') {
         setMessage({ text: t('questionInUse') });
       } else {
@@ -142,6 +156,8 @@ export function QuestionForm({ topics, sources, initial, locked = false, onSave,
       {locked && <div className="notice info">{t('inUseNote')}</div>}
 
       <div className="card form-card">
+        <PlacementSelect classes={classes} value={placement} onChange={setPlacement} />
+
         <fieldset className="field">
           <legend>{t('questionType')}</legend>
           <div className="segmented">

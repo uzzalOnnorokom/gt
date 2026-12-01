@@ -12,6 +12,12 @@ export type AllowedEmail = {
   userName: string | null;
 };
 
+// Class → subject → chapter. Every question has a class; subject and chapter are optional.
+
+export type ChapterNode = { id: number; name: string; questionCount: number; mcqCount: number };
+export type SubjectNode = { id: number; name: string; questionCount: number; mcqCount: number; chapters: ChapterNode[] };
+export type ClassNode = { id: number; name: string; questionCount: number; mcqCount: number; subjects: SubjectNode[] };
+
 export type Topic = { id: number; slug: string; name: string; mcqCount: number };
 
 export type Source = {
@@ -35,6 +41,9 @@ export type NewExam = {
   negativeMarks: number;
   questionSetMode: QuestionSetMode;
   maxAttempts: number | null;
+  classId: number;
+  subjectIds: number[];
+  chapterIds: number[];
   topicIds: number[];
   sourceIds: number[];
 };
@@ -50,6 +59,9 @@ export type ExamSummary = {
   createdAt: string;
   attemptCount: number;
   activeAttemptId: number | null;
+  className: string;
+  subjects: string[];
+  chapters: string[];
   topics: string[];
   sources: string[];
 };
@@ -151,6 +163,9 @@ export type QuestionListItem = {
   id: number;
   type: QuestionType;
   prompt: string;
+  className: string;
+  subjectName: string | null;
+  chapterName: string | null;
   topics: string[];
   sourceCount: number;
   archived: boolean;
@@ -161,6 +176,9 @@ export type QuestionPage = { items: QuestionListItem[]; total: number; page: num
 export type QuestionOccurrence = { examOriginId: number; sourceUrl: string; locator: string };
 
 export type QuestionInput = {
+  classId: number;
+  subjectId: number | null;
+  chapterId: number | null;
   type: QuestionType;
   prompt: string;
   options: string[] | null;
@@ -174,7 +192,7 @@ export type QuestionInput = {
 
 /** Why a question draft cannot be saved yet. */
 export type QuestionProblem =
-  | 'type' | 'prompt' | 'explanation' | 'answer' | 'options' | 'options_duplicate' | 'answer_not_option'
+  | 'class' | 'chapter' | 'type' | 'prompt' | 'explanation' | 'answer' | 'options' | 'options_duplicate' | 'answer_not_option'
   | 'answer_origin' | 'answer_source_url' | 'answer_source_missing' | 'topics' | 'sources';
 
 // Excel import: rows wait for review and become questions only when approved.
@@ -182,9 +200,18 @@ export type QuestionProblem =
 export type ImportRowStatus = 'pending' | 'approved' | 'rejected';
 
 /** A spreadsheet value the import could not match; the row can still be approved. */
-export type ImportNote = { code: 'unknown_topic' | 'unknown_source' | 'unknown_type'; value: string };
+export type ImportNote = {
+  code: 'unknown_topic' | 'unknown_source' | 'unknown_type' | 'unknown_class' | 'unknown_subject' | 'unknown_chapter';
+  value: string;
+};
 
-export type NewImport = { fileName: string; defaultExamOriginId: number | null; defaultSourceUrl: string | null };
+export type NewImport = {
+  fileName: string;
+  defaultClassId: number;
+  defaultSubjectId: number | null;
+  defaultExamOriginId: number | null;
+  defaultSourceUrl: string | null;
+};
 
 /** One spreadsheet row: column title → cell text. */
 export type ImportSheetRow = { rowNumber: number; cells: Record<string, string> };
@@ -194,6 +221,7 @@ export type ImportSummary = {
   fileName: string;
   createdAt: string;
   createdBy: string;
+  defaultPlacement: string | null;
   defaultSource: string | null;
   total: number;
   pending: number;
@@ -217,8 +245,14 @@ export type ImportDetail = ImportSummary & { rows: ImportRow[] };
 
 export type ApproveResult = { approved: number[]; skipped: { id: number; reason: 'problems' | 'duplicate' | 'not_pending' }[] };
 
+/** Moves many questions to one class, subject and chapter at once. */
+export type PlacementChange = { questionIds: number[]; classId: number; subjectId: number | null; chapterId: number | null };
+
 export type QuestionDetail = QuestionInput & {
   id: number;
+  className: string;
+  subjectName: string | null;
+  chapterName: string | null;
   archivedAt: string | null;
   inUse: boolean;
   topics: { id: number; slug: string; name: string }[];

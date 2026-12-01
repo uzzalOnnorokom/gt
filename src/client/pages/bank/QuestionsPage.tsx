@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import { api } from '../../api';
+import { useEffect, useState, type FormEvent } from 'react';
+import type { ClassNode } from '../../../shared/types';
+import { api, ApiError } from '../../api';
 import { LoadError, Loading, useLoad } from '../../common';
-import { MultiSelect, Pagination } from '../../components';
+import { Modal, MultiSelect, Pagination, PlacementSelect, placementText, type Placement } from '../../components';
 import { useI18n } from '../../i18n';
 import { navigate } from '../../router';
 import { sourceName } from './SourcesPage';
@@ -12,26 +13,51 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
   const { t, num } = useI18n();
   const queryKey = query.toString();
   const { data: page, error, reload } = useLoad(() => api.bank.questions(query), [queryKey]);
+  const { data: classes, reload: reloadClasses } = useLoad(api.bank.classes);
   const { data: topics } = useLoad(api.bank.topics);
   const { data: sources } = useLoad(api.bank.sources);
   const [search, setSearch] = useState(query.get('search') ?? '');
+  const [selected, setSelected] = useState<number[]>([]);
+  const [moving, setMoving] = useState(false);
 
-  const setFilter = (key: string, value: string | number | null) =>
-    navigate('/bank/questions', { ...Object.fromEntries(query), [key]: value, page: null });
+  useEffect(() => setSelected([]), [queryKey]);
+
+  const setFilters = (change: Record<string, string | number | null>) =>
+    navigate('/bank/questions', { ...Object.fromEntries(query), ...change, page: null });
+  const setFilter = (key: string, value: string | number | null) => setFilters({ [key]: value });
   const idsOf = (key: string) => (query.get(key) ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n !== 0);
+  const setIds = (key: string, ids: number[]) => setFilter(key, ids.join(','));
   const topicIds = idsOf('topic');
   const sourceIds = idsOf('source');
-  const setIds = (key: string, ids: number[]) => setFilter(key, ids.join(','));
+  const subjectIds = idsOf('subject');
+  const chapterIds = idsOf('chapter');
+  const classId = Number(query.get('class')) || null;
 
+  // Subjects of the chosen class, or of every class (named with their class) when none is chosen.
+  const shownClasses = (classes ?? []).filter((k) => !classId || k.id === classId);
+  const subjects = shownClasses.flatMap((k) => k.subjects.map((s) => ({ ...s, className: k.name })));
+  const subjectItems = [
+    { id: -1, label: t('noSubject') },
+    ...subjects.map((s) => ({ id: s.id, label: classId ? s.name : `${s.className} › ${s.name}`, count: s.questionCount })),
+  ];
+  const chapterSubjects = subjectIds.some((id) => id > 0) ? subjects.filter((s) => subjectIds.includes(s.id)) : subjects;
+  const chapterItems = [
+    { id: -1, label: t('noChapter') },
+    ...chapterSubjects.flatMap((s) => s.chapters.map((h) => ({ id: h.id, label: `${s.name} › ${h.name}`, count: h.questionCount }))),
+  ];
   const topicItems = (topics ?? []).map((x) => ({ id: x.id, label: x.name, count: x.questionCount }));
   const sourceItems = [
     { id: -1, label: t('unknownSource') },
     ...(sources ?? []).map((x) => ({ id: x.id, label: sourceName(x), count: x.questionCount })),
   ];
+  const chip = (key: string, ids: number[], items: { id: number; label: string }[]) =>
+    ids.map((id) => ({ key, ids, id, label: items.find((x) => x.id === id)?.label }));
   const chips = [
-    ...topicIds.map((id) => ({ key: 'topic', ids: topicIds, id, label: topicItems.find((x) => x.id === id)?.label })),
-    ...sourceIds.map((id) => ({ key: 'source', ids: sourceIds, id, label: sourceItems.find((x) => x.id === id)?.label })),
-  ].filter((chip) => chip.label);
+    ...chip('subject', subjectIds, subjectItems),
+    ...chip('chapter', chapterIds, chapterItems),
+    ...chip('topic', topicIds, topicItems),
+    ...chip('source', sourceIds, sourceItems),
+  ].filter((c) => c.label);
 
   useEffect(() => {
     if (search === (query.get('search') ?? '')) return;
@@ -39,6 +65,9 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
+
+  const pageIds = page?.items.map((q) => q.id) ?? [];
+  const toggle = (id: number) => setSelected(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
 
   return (
     <section>
@@ -52,6 +81,26 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
 
       <div className="toolbar filters">
         <input type="search" placeholder={t('search')} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <select value={classId ?? ''} onChange={(e) => setFilters({ class: e.target.value, subject: null, chapter: null })}>
+          <option value="">{t('allClasses')}</option>
+          {classes?.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+        </select>
+        <MultiSelect
+          label={t('subjectName')}
+          allLabel={t('allSubjects')}
+          searchLabel={t('search')}
+          items={subjectItems}
+          selected={subjectIds}
+          onChange={(ids) => setFilters({ subject: ids.join(','), chapter: null })}
+        />
+        <MultiSelect
+          label={t('chapterName')}
+          allLabel={t('allChapters')}
+          searchLabel={t('search')}
+          items={chapterItems}
+          selected={chapterIds}
+          onChange={(ids) => setIds('chapter', ids)}
+        />
         <select value={query.get('type') ?? ''} onChange={(e) => setFilter('type', e.target.value)}>
           <option value="">{t('allTypes')}</option>
           <option value="mcq">{t('typeMcq')}</option>
@@ -82,20 +131,36 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
       </div>
       {chips.length > 0 && (
         <div className="filter-chips">
-          {chips.map((chip) => (
+          {chips.map((c) => (
             <button
-              key={`${chip.key}-${chip.id}`}
+              key={`${c.key}-${c.id}`}
               type="button"
               className="chip removable"
-              onClick={() => setIds(chip.key, chip.ids.filter((x) => x !== chip.id))}
+              onClick={() => setIds(c.key, c.ids.filter((x) => x !== c.id))}
             >
-              {chip.label} <span aria-hidden="true">✕</span>
+              {c.label} <span aria-hidden="true">✕</span>
             </button>
           ))}
           <button type="button" className="link small" onClick={() => navigate('/bank/questions', {
-            search: query.get('search'), type: query.get('type'), status: query.get('status'),
+            search: query.get('search'), type: query.get('type'), status: query.get('status'), class: query.get('class'),
           })}>
             {t('clearFilters')}
+          </button>
+        </div>
+      )}
+
+      {isAdmin && page && page.items.length > 0 && (
+        <div className="bulk-bar card">
+          <label>
+            <input
+              type="checkbox"
+              checked={pageIds.length > 0 && pageIds.every((id) => selected.includes(id))}
+              onChange={(e) => setSelected(e.target.checked ? pageIds : [])}
+            />
+            {t('selectedN', { n: selected.length })}
+          </label>
+          <button type="button" className="btn primary small" disabled={!selected.length} onClick={() => setMoving(true)}>
+            {t('moveQuestions')}
           </button>
         </div>
       )}
@@ -106,12 +171,17 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
         <>
           <ul className="question-rows">
             {page.items.map((q) => (
-              <li key={q.id}>
+              <li key={q.id} className={isAdmin ? 'selectable' : undefined}>
+                {isAdmin && (
+                  <input type="checkbox" className="row-check" aria-label={`#${q.id}`}
+                    checked={selected.includes(q.id)} onChange={() => toggle(q.id)} />
+                )}
                 <a className="card question-row" href={`#/bank/questions/${q.id}`}>
                   <div className="question-row-head">
                     <span className="muted small mono">#{q.id}</span>
                     <span className={`badge type-${q.type}`}>{t(q.type === 'mcq' ? 'typeMcq' : 'typeWritten')}</span>
                     {q.archived && <span className="badge expired">{t('statusArchived')}</span>}
+                    <span className="muted small placement-line">{placementText(q.className, q.subjectName, q.chapterName)}</span>
                     <span className="muted small push-right">{t('sourcesN', { n: q.sourceCount })}</span>
                   </div>
                   <p className="question-row-prompt">{q.prompt}</p>
@@ -128,6 +198,64 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
           <Pagination page={page.page} pageSize={page.pageSize} total={page.total} onPage={(p) => setFilter('page', p)} />
         </>
       )}
+
+      {moving && classes && (
+        <MoveDialog
+          classes={classes}
+          questionIds={selected}
+          startClassId={classId ?? classes[0]?.id ?? null}
+          onClose={() => setMoving(false)}
+          onMoved={() => {
+            setMoving(false);
+            setSelected([]);
+            reload();
+            reloadClasses();
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+function MoveDialog({ classes, questionIds, startClassId, onClose, onMoved }: {
+  classes: ClassNode[];
+  questionIds: number[];
+  startClassId: number | null;
+  onClose: () => void;
+  onMoved: () => void;
+}) {
+  const { t } = useI18n();
+  const [placement, setPlacement] = useState<Placement>({ classId: startClassId, subjectId: null, chapterId: null });
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!placement.classId) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      await api.bank.moveQuestions({ questionIds, classId: placement.classId, subjectId: placement.subjectId, chapterId: placement.chapterId });
+      onMoved();
+    } catch (e) {
+      setMessage(e instanceof ApiError && e.code === 'invalid_placement' ? t('invalidPlacement') : t('genericError'));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal title={t('moveTitle', { n: questionIds.length })} onClose={onClose} wide>
+      <form className="modal-form" onSubmit={submit}>
+        <p className="muted small">{t('moveHint')}</p>
+        <PlacementSelect classes={classes} value={placement} onChange={setPlacement} />
+        {message && <div className="notice error">{message}</div>}
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>{t('cancel')}</button>
+          <button type="submit" className="btn primary" disabled={saving || !placement.classId}>
+            {saving ? t('saving') : t('moveQuestions')}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }

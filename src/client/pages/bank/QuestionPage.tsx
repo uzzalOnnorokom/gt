@@ -94,6 +94,11 @@ export function QuestionPage({ questionId, isAdmin }: { questionId: number; isAd
           <h1>{t('questionNo', { n: q.id })}</h1>
           <span className={`badge type-${q.type}`}>{t(q.type === 'mcq' ? 'typeMcq' : 'typeWritten')}</span>
           {q.archivedAt && <span className="badge expired">{t('statusArchived')}</span>}
+          <nav className="breadcrumb small" aria-label={t('className')}>
+            <a href={href('/bank/questions', { class: q.classId })}>{q.className}</a>
+            {q.subjectId && <> › <a href={href('/bank/questions', { class: q.classId, subject: q.subjectId })}>{q.subjectName}</a></>}
+            {q.chapterId && <> › <a href={href('/bank/questions', { class: q.classId, subject: q.subjectId, chapter: q.chapterId })}>{q.chapterName}</a></>}
+          </nav>
         </div>
         {isAdmin && (
           <div className="actions">

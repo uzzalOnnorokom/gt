@@ -4,6 +4,7 @@ import { api, ApiError } from '../../api';
 import { LoadError, Loading, useLoad } from '../../common';
 import { useI18n, type TextKey } from '../../i18n';
 import { navigate } from '../../router';
+import { PlacementSelect, type Placement } from '../../components';
 import { sourceName } from './SourcesPage';
 
 const MAX_ROWS = 500;
@@ -11,6 +12,9 @@ const ROWS_PER_REQUEST = 50;
 
 /** The spreadsheet columns, in template order. The Worker maps them in imports.ts. */
 const GUIDE: { column: string; need: TextKey; what: TextKey; example: string }[] = [
+  { column: 'class', need: 'reqOptional', what: 'guideClass', example: 'Class 11' },
+  { column: 'subject', need: 'reqOptional', what: 'guideSubject', example: 'Accounting' },
+  { column: 'chapter', need: 'reqOptional', what: 'guideChapter', example: 'Chapter 1' },
   { column: 'type', need: 'reqOptional', what: 'guideType', example: 'mcq' },
   { column: 'question', need: 'reqRequired', what: 'guideQuestion', example: 'OSI মডেলের কোন স্তর routing করে?' },
   { column: 'option_a … option_h', need: 'reqMcq', what: 'guideOptions', example: 'Physical | Network | …' },
@@ -25,13 +29,13 @@ const GUIDE: { column: string; need: TextKey; what: TextKey; example: string }[]
 ];
 
 const TEMPLATE_HEADERS = [
-  'type', 'question', 'option_a', 'option_b', 'option_c', 'option_d', 'answer', 'explanation',
+  'class', 'subject', 'chapter', 'type', 'question', 'option_a', 'option_b', 'option_c', 'option_d', 'answer', 'explanation',
   'topics', 'source_exam', 'source_url', 'locator', 'answer_origin', 'answer_source_url',
 ];
 const TEMPLATE_ROWS = [
-  ['mcq', 'OSI মডেলের কোন স্তর routing করে?', 'Physical', 'Network', 'Transport', 'Session', 'B',
+  ['', 'Computer Networks', '', 'mcq', 'OSI মডেলের কোন স্তর routing করে?', 'Physical', 'Network', 'Transport', 'Session', 'B',
     'Routing নেটওয়ার্ক স্তরের কাজ।', 'computer-network, network-layer', '', '', 'MCQ 1', 'worked', ''],
-  ['written', 'Deadlock-এর চারটি শর্ত লেখো।', '', '', '', '', 'Mutual exclusion, hold and wait, no preemption, circular wait.',
+  ['', 'Operating Systems', '', 'written', 'Deadlock-এর চারটি শর্ত লেখো।', '', '', '', '', 'Mutual exclusion, hold and wait, no preemption, circular wait.',
     'চারটি শর্ত একসাথে থাকলেই deadlock হতে পারে।', 'deadlock', '', '', 'Written 1', 'worked', ''],
 ];
 
@@ -72,6 +76,8 @@ export function ImportsPage() {
   const { t, num, date } = useI18n();
   const { data: imports, error, reload } = useLoad(api.imports.list);
   const { data: sources } = useLoad(api.bank.sources);
+  const { data: classes } = useLoad(api.bank.classes);
+  const [placement, setPlacement] = useState<Placement>({ classId: null, subjectId: null, chapterId: null });
   const [file, setFile] = useState<File | null>(null);
   const [defaultSource, setDefaultSource] = useState('');
   const [defaultUrl, setDefaultUrl] = useState('');
@@ -80,7 +86,7 @@ export function ImportsPage() {
 
   const upload = async (event: FormEvent) => {
     event.preventDefault();
-    if (!file) return;
+    if (!file || !placement.classId) return;
     setMessage(null);
     let rows: ImportSheetRow[];
     try {
@@ -97,6 +103,8 @@ export function ImportsPage() {
     try {
       const { id } = await api.imports.create({
         fileName: file.name,
+        defaultClassId: placement.classId,
+        defaultSubjectId: placement.subjectId,
         defaultExamOriginId: defaultSource ? Number(defaultSource) : null,
         defaultSourceUrl: defaultUrl.trim() || null,
       });
@@ -147,6 +155,12 @@ export function ImportsPage() {
 
       <form className="card form-card" onSubmit={upload}>
         <h2>{t('uploadTitle')}</h2>
+        {classes && (
+          <div className="field">
+            <PlacementSelect classes={classes} value={placement} onChange={(p) => setPlacement({ ...p, chapterId: null })} />
+            <small className="muted">{t('defaultPlacementHint')}</small>
+          </div>
+        )}
         <label className="field">
           <span>{t('chooseFile')}</span>
           <input type="file" required accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -168,7 +182,7 @@ export function ImportsPage() {
         </div>
         {message && <div className="notice error">{message}</div>}
         <div className="actions">
-          <button type="submit" className="btn primary" disabled={!file || progress !== null}>
+          <button type="submit" className="btn primary" disabled={!file || !placement.classId || progress !== null}>
             {progress ? t('uploading', { done: progress.done, n: progress.total }) : t('upload')}
           </button>
         </div>
@@ -184,7 +198,7 @@ export function ImportsPage() {
               <a className="card history-row" href={`#/bank/imports/${im.id}`}>
                 <div className="history-main">
                   <strong>{im.fileName}</strong>
-                  <span className="muted small">{im.createdBy} · {date(im.createdAt)}{im.defaultSource ? ` · ${im.defaultSource}` : ''}</span>
+                  <span className="muted small">{im.createdBy} · {date(im.createdAt)}{im.defaultPlacement ? ` · ${im.defaultPlacement}` : ''}{im.defaultSource ? ` · ${im.defaultSource}` : ''}</span>
                 </div>
                 <div className="history-score">
                   <strong>{t('importCounts', { n: im.total, p: im.pending, a: im.approved, r: im.rejected })}</strong>

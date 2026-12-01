@@ -48,6 +48,9 @@ const COLUMNS: Record<string, string> = {
   source_exam: 'sourceExam', exam_key: 'sourceExam',
   source_url: 'sourceUrl',
   locator: 'locator', question_no: 'locator', no: 'locator',
+  class: 'className', 'শ্রেণি': 'className',
+  subject: 'subjectName', 'বিষয়': 'subjectName',
+  chapter: 'chapterName', 'অধ্যায়': 'chapterName',
 };
 
 const columnKey = (title: string) => title.normalize('NFC').trim().toLowerCase().replace(/[\s-]+/g, '_');
@@ -61,6 +64,12 @@ function optionIndex(key: string) {
 }
 
 type Lookups = {
+  // Keyed by lower-case name; subjects by `${classId}:${name}`, chapters by `${subjectId}:${name}`.
+  classByName: Map<string, number>;
+  subjectByName: Map<string, number>;
+  chapterByName: Map<string, number>;
+  defaultClassId: number;
+  defaultSubject: { id: number; classId: number } | null;
   topicBySlug: Map<string, number>;
   topicByName: Map<string, number>;
   examByKey: Map<string, { id: number; url: string }>;
@@ -102,6 +111,25 @@ function draftFromRow(row: ImportSheetRow, lookups: Lookups): { draft: QuestionI
     if (index >= 0 && index < optionList.length) answer = optionList[index];
   }
 
+  // The row's class, subject and chapter columns win over the defaults chosen at upload.
+  // The default subject applies only to rows of its class that name no subject.
+  let classId = lookups.defaultClassId;
+  if (fields.className) {
+    const id = lookups.classByName.get(fields.className.toLowerCase());
+    if (id) classId = id;
+    else notes.push({ code: 'unknown_class', value: fields.className });
+  }
+  let subjectId = lookups.defaultSubject?.classId === classId ? lookups.defaultSubject.id : null;
+  if (fields.subjectName) {
+    subjectId = lookups.subjectByName.get(`${classId}:${fields.subjectName.toLowerCase()}`) ?? null;
+    if (!subjectId) notes.push({ code: 'unknown_subject', value: fields.subjectName });
+  }
+  let chapterId: number | null = null;
+  if (fields.chapterName) {
+    chapterId = subjectId ? lookups.chapterByName.get(`${subjectId}:${fields.chapterName.toLowerCase()}`) ?? null : null;
+    if (!chapterId) notes.push({ code: 'unknown_chapter', value: fields.chapterName });
+  }
+
   const topicIds: number[] = [];
   for (const name of (fields.topics ?? '').split(/[,;|\n]/).map((x) => x.trim()).filter(Boolean)) {
     const id = lookups.topicBySlug.get(name.toLowerCase()) ?? lookups.topicByName.get(name.toLowerCase());
@@ -126,6 +154,9 @@ function draftFromRow(row: ImportSheetRow, lookups: Lookups): { draft: QuestionI
   const origin = (fields.answerOrigin ?? '').toLowerCase();
   return {
     draft: {
+      classId,
+      subjectId,
+      chapterId,
       type,
       prompt: fields.prompt ?? '',
       options: type === 'mcq' ? optionList : null,
@@ -147,6 +178,7 @@ async function hashesOf(draft: QuestionInput) {
 
 const SUMMARY_SELECT = `
   SELECT i.id, i.file_name, i.created_at, u.display_name,
+         k.name || coalesce(' › ' || s.name, '') AS default_placement,
          CASE WHEN e.id IS NULL THEN NULL ELSE e.organization_name || ' ' || e.exam_year || ' — ' || e.exam_title END AS default_source,
          count(r.id) AS total,
          count(r.id) FILTER (WHERE r.status = 'pending') AS pending,
@@ -154,6 +186,8 @@ const SUMMARY_SELECT = `
          count(r.id) FILTER (WHERE r.status = 'rejected') AS rejected
   FROM question_import AS i
   JOIN app_user AS u ON u.id = i.created_by_user_id
+  LEFT JOIN class AS k ON k.id = i.default_class_id
+  LEFT JOIN subject AS s ON s.id = i.default_subject_id
   LEFT JOIN exam_origin AS e ON e.id = i.default_exam_origin_id
   LEFT JOIN question_import_row AS r ON r.import_id = i.id`;
 
@@ -162,6 +196,7 @@ const toSummary = (r: any): ImportSummary => ({
   fileName: r.file_name,
   createdAt: toIso(r.created_at),
   createdBy: r.display_name,
+  defaultPlacement: r.default_placement,
   defaultSource: r.default_source,
   total: r.total,
   pending: r.pending,
@@ -179,16 +214,22 @@ imports.get('/', async (c) => {
 imports.post('/', async (c) => {
   const body = await c.req.json().catch(() => null);
   const fileName = text(body?.fileName, 200);
-  const defaultExamOriginId = body?.defaultExamOriginId ?? null;
+  const optionalId = (value: unknown) => value === null || value === undefined || isInt(value, 1, Number.MAX_SAFE_INTEGER);
   const defaultSourceUrl = body?.defaultSourceUrl ? String(body.defaultSourceUrl).trim() : null;
-  if (!fileName || !(defaultExamOriginId === null || isInt(defaultExamOriginId, 1, Number.MAX_SAFE_INTEGER))
+  if (!fileName || !isInt(body.defaultClassId, 1, Number.MAX_SAFE_INTEGER)
+    || !optionalId(body.defaultSubjectId) || !optionalId(body.defaultExamOriginId)
     || (defaultSourceUrl !== null && !isUrl(defaultSourceUrl))) return c.json({ error: 'invalid' }, 400);
   try {
+    // Inserts nothing unless the class exists and the default subject (if any) belongs to it.
     const row = await c.env.DB.prepare(
-      `INSERT INTO question_import (created_by_user_id, file_name, default_exam_origin_id, default_source_url)
-       VALUES (?1, ?2, ?3, ?4) RETURNING id`,
-    ).bind(c.get('userId'), fileName, defaultExamOriginId, defaultSourceUrl).first<{ id: number }>();
-    return c.json({ id: row!.id }, 201);
+      `INSERT INTO question_import (created_by_user_id, file_name, default_exam_origin_id, default_source_url,
+                                    default_class_id, default_subject_id)
+       SELECT ?1, ?2, ?3, ?4, id, ?6 FROM class
+       WHERE id = ?5 AND (?6 IS NULL OR EXISTS (SELECT 1 FROM subject WHERE id = ?6 AND class_id = ?5))
+       RETURNING id`,
+    ).bind(c.get('userId'), fileName, body.defaultExamOriginId ?? null, defaultSourceUrl,
+      body.defaultClassId, body.defaultSubjectId ?? null).first<{ id: number }>();
+    return row ? c.json({ id: row.id }, 201) : c.json({ error: 'invalid' }, 400);
   } catch {
     return c.json({ error: 'invalid' }, 400);
   }
@@ -204,23 +245,34 @@ imports.post('/:id/rows', async (c) => {
   if (!rows) return c.json({ error: 'invalid' }, 400);
   const db = c.env.DB;
 
-  const [batchInfo, topics, exams] = await db.batch<any>([
+  const [batchInfo, topics, exams, classes, subjects, chapters] = await db.batch<any>([
     db.prepare(
-      `SELECT i.default_exam_origin_id, i.default_source_url,
+      `SELECT i.default_exam_origin_id, i.default_source_url, i.default_class_id, i.default_subject_id,
+              (SELECT class_id FROM subject WHERE id = i.default_subject_id) AS default_subject_class_id,
               (SELECT count(*) FROM question_import_row WHERE import_id = i.id) AS row_count
        FROM question_import AS i WHERE i.id = ?1`,
     ).bind(id),
     db.prepare('SELECT id, slug, name FROM topic'),
     db.prepare('SELECT id, exam_key, source_url FROM exam_origin'),
+    db.prepare('SELECT id, name FROM class'),
+    db.prepare('SELECT id, class_id, name FROM subject'),
+    db.prepare('SELECT id, subject_id, name FROM chapter'),
   ]);
   const info = batchInfo.results[0];
   if (!info) return c.json({ error: 'not_found' }, 404);
+  // An import whose default class was deleted can take no more rows.
+  if (!info.default_class_id) return c.json({ error: 'invalid' }, 400);
   if (info.row_count + rows.length > MAX_ROWS_PER_IMPORT) return c.json({ error: 'too_many_rows' }, 413);
 
   const examById = new Map<number, { id: number; url: string }>(
     exams.results.map((e) => [e.id, { id: e.id, url: e.source_url }]),
   );
   const lookups: Lookups = {
+    classByName: new Map(classes.results.map((k) => [k.name.toLowerCase(), k.id])),
+    subjectByName: new Map(subjects.results.map((s) => [`${s.class_id}:${s.name.toLowerCase()}`, s.id])),
+    chapterByName: new Map(chapters.results.map((h) => [`${h.subject_id}:${h.name.toLowerCase()}`, h.id])),
+    defaultClassId: info.default_class_id,
+    defaultSubject: info.default_subject_id ? { id: info.default_subject_id, classId: info.default_subject_class_id } : null,
     topicBySlug: new Map(topics.results.map((t) => [t.slug.toLowerCase(), t.id])),
     topicByName: new Map(topics.results.map((t) => [t.name.toLowerCase(), t.id])),
     examByKey: new Map(exams.results.map((e) => [e.exam_key.toLowerCase(), { id: e.id, url: e.source_url }])),

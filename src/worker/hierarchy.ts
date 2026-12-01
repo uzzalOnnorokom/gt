@@ -1,0 +1,161 @@
+import { Hono, type Context } from 'hono';
+import type { ClassNode } from '../shared/types';
+import { constraintError, isInt, routeId, text } from './bank';
+import type { AppEnv } from './session';
+
+// Classes, their subjects and the subjects' chapters. Mounted under the bank router,
+// so reading needs a signed-in user and every change needs an admin.
+export const hierarchy = new Hono<AppEnv>();
+
+const COUNTS = `count(q.id) AS question_count, count(q.id) FILTER (WHERE q.question_type = 'mcq') AS mcq_count`;
+
+hierarchy.get('/classes', async (c) => {
+  const db = c.env.DB;
+  const [classes, subjects, chapters] = await db.batch<any>([
+    db.prepare(
+      `SELECT k.id, k.name, ${COUNTS} FROM class AS k
+       LEFT JOIN question AS q ON q.class_id = k.id AND q.archived_at IS NULL
+       GROUP BY k.id ORDER BY k.position, k.name`,
+    ),
+    db.prepare(
+      `SELECT s.id, s.class_id, s.name, ${COUNTS} FROM subject AS s
+       LEFT JOIN question AS q ON q.subject_id = s.id AND q.archived_at IS NULL
+       GROUP BY s.id ORDER BY s.position, s.name`,
+    ),
+    db.prepare(
+      `SELECT h.id, h.subject_id, h.name, ${COUNTS} FROM chapter AS h
+       LEFT JOIN question AS q ON q.chapter_id = h.id AND q.archived_at IS NULL
+       GROUP BY h.id ORDER BY h.position, h.name`,
+    ),
+  ]);
+  const counts = (r: any) => ({ questionCount: r.question_count, mcqCount: r.mcq_count });
+  const tree: ClassNode[] = classes.results.map((k) => ({
+    id: k.id,
+    name: k.name,
+    ...counts(k),
+    subjects: subjects.results.filter((s) => s.class_id === k.id).map((s) => ({
+      id: s.id,
+      name: s.name,
+      ...counts(s),
+      chapters: chapters.results.filter((h) => h.subject_id === s.id).map((h) => ({ id: h.id, name: h.name, ...counts(h) })),
+    })),
+  }));
+  return c.json(tree);
+});
+
+/**
+ * Adds a row named body.name, placed after its siblings. parentKey names the body field
+ * holding the parent's id; the SQL binds the name as ?1 and that id as ?2.
+ */
+async function create(c: Context<AppEnv>, sql: string, parentKey?: 'classId' | 'subjectId') {
+  const body = await c.req.json().catch(() => null);
+  const name = text(body?.name, 120);
+  const parentId = parentKey ? body?.[parentKey] : null;
+  if (!name || (parentKey && !isInt(parentId, 1, Number.MAX_SAFE_INTEGER))) return c.json({ error: 'invalid' }, 400);
+  try {
+    const statement = c.env.DB.prepare(sql);
+    const row = await (parentKey ? statement.bind(name, parentId) : statement.bind(name)).first<{ id: number }>();
+    return row ? c.json({ id: row.id }, 201) : c.json({ error: 'not_found' }, 404);
+  } catch (error) {
+    const failure = constraintError(error);
+    return c.json({ error: failure.error }, failure.status);
+  }
+}
+
+async function rename(c: Context<AppEnv>, table: 'class' | 'subject' | 'chapter') {
+  const id = routeId(c.req.param('id') ?? '');
+  const body = await c.req.json().catch(() => null);
+  const name = text(body?.name, 120);
+  if (id === null) return c.json({ error: 'not_found' }, 404);
+  if (!name) return c.json({ error: 'invalid' }, 400);
+  try {
+    const { meta } = await c.env.DB.prepare(`UPDATE ${table} SET name = ?2 WHERE id = ?1`).bind(id, name).run();
+    return meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
+  } catch (error) {
+    const failure = constraintError(error);
+    return c.json({ error: failure.error }, failure.status);
+  }
+}
+
+hierarchy.post('/classes', (c) => create(c,
+  `INSERT INTO class (name, position) VALUES (?1, coalesce((SELECT max(position) FROM class), 0) + 1) RETURNING id`));
+
+hierarchy.post('/subjects', (c) => create(c,
+  `INSERT INTO subject (class_id, name, position)
+   SELECT id, ?1, coalesce((SELECT max(position) FROM subject WHERE class_id = ?2), 0) + 1 FROM class WHERE id = ?2
+   RETURNING id`, 'classId'));
+
+hierarchy.post('/chapters', (c) => create(c,
+  `INSERT INTO chapter (subject_id, name, position)
+   SELECT id, ?1, coalesce((SELECT max(position) FROM chapter WHERE subject_id = ?2), 0) + 1 FROM subject WHERE id = ?2
+   RETURNING id`, 'subjectId'));
+
+hierarchy.put('/classes/:id', (c) => rename(c, 'class'));
+hierarchy.put('/subjects/:id', (c) => rename(c, 'subject'));
+hierarchy.put('/chapters/:id', (c) => rename(c, 'chapter'));
+
+// Deleting needs an empty node: move its questions (and remove its children) first.
+// Exam filters on a deleted exam are dropped; a live exam that uses the node blocks the delete.
+
+hierarchy.delete('/classes/:id', async (c) => {
+  const id = routeId(c.req.param('id'));
+  if (id === null) return c.json({ error: 'not_found' }, 404);
+  const usage = await c.env.DB.prepare(
+    `SELECT (SELECT count(*) FROM class WHERE id = ?1) AS found,
+            (SELECT count(*) FROM subject WHERE class_id = ?1) AS subjects,
+            (SELECT count(*) FROM question WHERE class_id = ?1) AS questions,
+            (SELECT count(*) FROM exam WHERE class_id = ?1) AS exams,
+            (SELECT count(*) FROM question_import WHERE default_class_id = ?1) AS imports`,
+  ).bind(id).first<any>();
+  if (!usage.found) return c.json({ error: 'not_found' }, 404);
+  if (usage.subjects) return c.json({ error: 'has_children', count: usage.subjects }, 409);
+  if (usage.questions) return c.json({ error: 'has_questions', count: usage.questions }, 409);
+  if (usage.exams) return c.json({ error: 'in_use', count: usage.exams }, 409);
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE question_import SET default_class_id = NULL WHERE default_class_id = ?1').bind(id),
+    c.env.DB.prepare('DELETE FROM class WHERE id = ?1').bind(id),
+  ]);
+  return c.body(null, 204);
+});
+
+hierarchy.delete('/subjects/:id', async (c) => {
+  const id = routeId(c.req.param('id'));
+  if (id === null) return c.json({ error: 'not_found' }, 404);
+  const db = c.env.DB;
+  const usage = await db.prepare(
+    `SELECT (SELECT count(*) FROM subject WHERE id = ?1) AS found,
+            (SELECT count(*) FROM chapter WHERE subject_id = ?1) AS chapters,
+            (SELECT count(*) FROM question WHERE subject_id = ?1) AS questions,
+            (SELECT count(*) FROM exam_subject_filter AS f JOIN exam AS e ON e.id = f.exam_id
+             WHERE f.subject_id = ?1 AND e.archived_at IS NULL) AS exams`,
+  ).bind(id).first<any>();
+  if (!usage.found) return c.json({ error: 'not_found' }, 404);
+  if (usage.chapters) return c.json({ error: 'has_children', count: usage.chapters }, 409);
+  if (usage.questions) return c.json({ error: 'has_questions', count: usage.questions }, 409);
+  if (usage.exams) return c.json({ error: 'in_use', count: usage.exams }, 409);
+  await db.batch([
+    db.prepare('DELETE FROM exam_subject_filter WHERE subject_id = ?1').bind(id),
+    db.prepare('DELETE FROM subject WHERE id = ?1').bind(id),
+  ]);
+  return c.body(null, 204);
+});
+
+hierarchy.delete('/chapters/:id', async (c) => {
+  const id = routeId(c.req.param('id'));
+  if (id === null) return c.json({ error: 'not_found' }, 404);
+  const db = c.env.DB;
+  const usage = await db.prepare(
+    `SELECT (SELECT count(*) FROM chapter WHERE id = ?1) AS found,
+            (SELECT count(*) FROM question WHERE chapter_id = ?1) AS questions,
+            (SELECT count(*) FROM exam_chapter_filter AS f JOIN exam AS e ON e.id = f.exam_id
+             WHERE f.chapter_id = ?1 AND e.archived_at IS NULL) AS exams`,
+  ).bind(id).first<any>();
+  if (!usage.found) return c.json({ error: 'not_found' }, 404);
+  if (usage.questions) return c.json({ error: 'has_questions', count: usage.questions }, 409);
+  if (usage.exams) return c.json({ error: 'in_use', count: usage.exams }, 409);
+  await db.batch([
+    db.prepare('DELETE FROM exam_chapter_filter WHERE chapter_id = ?1').bind(id),
+    db.prepare('DELETE FROM chapter WHERE id = ?1').bind(id),
+  ]);
+  return c.body(null, 204);
+});

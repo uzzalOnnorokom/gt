@@ -11,7 +11,9 @@ import type {
   BankSource,
   BankTopic,
   Catalog,
+  ClassNode,
   ExamSummary,
+  PlacementChange,
   NewExam,
   QuestionDetail,
   QuestionInput,
@@ -29,6 +31,9 @@ export class ApiError extends Error {
 }
 
 // Called with 'unauthorized', or 'not_allowed' when the user's email was taken off the allowed list.
+/** The API path segment for each level of the class → subject → chapter tree. */
+export type PlacementLevel = 'classes' | 'subjects' | 'chapters';
+
 let onUnauthorized: (code: string) => void = () => {};
 export const setUnauthorizedHandler = (handler: (code: string) => void) => {
   onUnauthorized = handler;
@@ -55,9 +60,9 @@ async function request<T>(method: string, path: string, body?: unknown, keepaliv
 export const api = {
   me: () => request<User>('GET', '/api/me'),
   logout: () => request<void>('POST', '/auth/logout'),
-  catalog: () => request<Catalog>('GET', '/api/catalog'),
-  candidateCount: (topicIds: number[], sourceIds: number[]) =>
-    request<{ count: number }>('POST', '/api/candidates/count', { topicIds, sourceIds }),
+  catalog: (classId: number) => request<Catalog>('GET', `/api/catalog?class=${classId}`),
+  candidateCount: (filters: Pick<NewExam, 'classId' | 'subjectIds' | 'chapterIds' | 'topicIds' | 'sourceIds'>) =>
+    request<{ count: number }>('POST', '/api/candidates/count', filters),
   exams: () => request<ExamSummary[]>('GET', '/api/exams'),
   createExam: (exam: NewExam) => request<{ id: number }>('POST', '/api/exams', exam),
   archiveExam: (id: number) => request<void>('DELETE', `/api/exams/${id}`),
@@ -71,6 +76,17 @@ export const api = {
   topicStats: () => request<TopicPerformance[]>('GET', '/api/stats/topics'),
 
   bank: {
+    classes: () => request<ClassNode[]>('GET', '/api/bank/classes'),
+    createClass: (name: string) => request<{ id: number }>('POST', '/api/bank/classes', { name }),
+    createSubject: (classId: number, name: string) => request<{ id: number }>('POST', '/api/bank/subjects', { classId, name }),
+    createChapter: (subjectId: number, name: string) =>
+      request<{ id: number }>('POST', '/api/bank/chapters', { subjectId, name }),
+    renameNode: (kind: PlacementLevel, id: number, name: string) =>
+      request<void>('PUT', `/api/bank/${kind}/${id}`, { name }),
+    deleteNode: (kind: PlacementLevel, id: number) => request<void>('DELETE', `/api/bank/${kind}/${id}`),
+    moveQuestions: (change: PlacementChange) =>
+      request<{ moved: number }>('POST', '/api/bank/questions/placement', change),
+
     topics: () => request<BankTopic[]>('GET', '/api/bank/topics'),
     createTopic: (topic: TopicInput) => request<{ id: number }>('POST', '/api/bank/topics', topic),
     updateTopic: (id: number, topic: TopicInput) => request<void>('PUT', `/api/bank/topics/${id}`, topic),

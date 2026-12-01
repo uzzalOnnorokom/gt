@@ -27,6 +27,16 @@ Only admins and the emails on the allowed list can sign in. Admins are the email
 
 Admins manage the allowed list under **Admin → Users**: add emails in bulk, see who has signed in, or remove someone. A removed user is signed out on their next request. Their exams and results are kept. Only emails Google has verified count, both for the list and for admins.
 
+## Classes, subjects and chapters
+
+Every question belongs to one class, such as "Govt IT Exam" or "Class 11". It can also belong to one subject of that class and one chapter of that subject. Topic tags and source exams work across all classes. Database triggers keep these levels consistent: a question needs a class, its subject must be in that class, and its chapter must be in that subject.
+
+Admins manage the tree under **Question bank → Classes and subjects**. A class, subject or chapter can only be deleted when it is empty and no live exam uses it. On the Questions page, admins can tick questions and use **Move** to give them a new class, subject and chapter, up to 100 at a time.
+
+Creating an exam requires a class. Subjects, chapters, topics and sources are optional filters. The Excel import also reads `class`, `subject` and `chapter` columns, and the upload form sets the default class and subject.
+
+Migration `0006` put the original 1,166 questions in "Govt IT Exam". It gave each one of 16 subjects based on its topic tags, and left chapters empty. The local-bank sync adds new questions to "Govt IT Exam" (or the class given with `--class`). Each new question gets the subject that most questions with the same tags already have.
+
 ## Question bank pages and admins
 
 The sidebar's Question bank section lists questions, topics and source exams. Every signed-in user can browse them. Questions can be filtered by text, type, topic, source exam or unknown source.
