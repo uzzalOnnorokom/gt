@@ -59,6 +59,10 @@ A topic or source exam deleted on the website comes back on the next sync if the
 
 ## Deploy
 
+The app is live at https://govt-it-exam.govt-it-exam.workers.dev. Every push to `main` deploys it through `.github/workflows/deploy.yml`. The workflow type-checks, applies new D1 migrations, builds and deploys. It needs the repository secret `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with **Workers Scripts: Edit** and **D1: Edit**. To deploy without pushing, use **Actions → Deploy to Cloudflare → Run workflow**.
+
+The first deployment was set up by hand with these steps:
+
 1. `npx wrangler login`
 2. `npx wrangler d1 create govt-it-exam`, then copy the printed `database_id` into `wrangler.jsonc`.
 3. Create the tables and load the questions:
