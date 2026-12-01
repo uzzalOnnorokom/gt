@@ -1,10 +1,23 @@
 import type {
+  AllowedEmail,
+  ApproveResult,
+  ImportDetail,
+  ImportSheetRow,
+  ImportSummary,
+  NewImport,
   AnswerChange,
   Attempt,
   AttemptResult,
+  BankSource,
+  BankTopic,
   Catalog,
   ExamSummary,
   NewExam,
+  QuestionDetail,
+  QuestionInput,
+  QuestionPage,
+  SourceInput,
+  TopicInput,
   TopicPerformance,
   User,
 } from '../shared/types';
@@ -15,8 +28,9 @@ export class ApiError extends Error {
   }
 }
 
-let onUnauthorized: () => void = () => {};
-export const setUnauthorizedHandler = (handler: () => void) => {
+// Called with 'unauthorized', or 'not_allowed' when the user's email was taken off the allowed list.
+let onUnauthorized: (code: string) => void = () => {};
+export const setUnauthorizedHandler = (handler: (code: string) => void) => {
   onUnauthorized = handler;
 };
 
@@ -31,8 +45,9 @@ async function request<T>(method: string, path: string, body?: unknown, keepaliv
   if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    if (response.status === 401) onUnauthorized();
-    throw new ApiError(response.status, data.error ?? 'server_error', data);
+    const code = data.error ?? 'server_error';
+    if (response.status === 401) onUnauthorized(code);
+    throw new ApiError(response.status, code, data);
   }
   return data as T;
 }
@@ -54,4 +69,47 @@ export const api = {
     request<AttemptResult>('POST', `/api/attempts/${id}/submit`, { answers }),
   history: () => request<AttemptResult[]>('GET', '/api/attempts'),
   topicStats: () => request<TopicPerformance[]>('GET', '/api/stats/topics'),
+
+  bank: {
+    topics: () => request<BankTopic[]>('GET', '/api/bank/topics'),
+    createTopic: (topic: TopicInput) => request<{ id: number }>('POST', '/api/bank/topics', topic),
+    updateTopic: (id: number, topic: TopicInput) => request<void>('PUT', `/api/bank/topics/${id}`, topic),
+    deleteTopic: (id: number) => request<void>('DELETE', `/api/bank/topics/${id}`),
+
+    sources: () => request<BankSource[]>('GET', '/api/bank/sources'),
+    createSource: (source: SourceInput) => request<{ id: number }>('POST', '/api/bank/sources', source),
+    updateSource: (id: number, source: SourceInput) => request<void>('PUT', `/api/bank/sources/${id}`, source),
+    deleteSource: (id: number) => request<void>('DELETE', `/api/bank/sources/${id}`),
+
+    questions: (query: URLSearchParams) => request<QuestionPage>('GET', `/api/bank/questions?${query}`),
+    question: (id: number) => request<QuestionDetail>('GET', `/api/bank/questions/${id}`),
+    createQuestion: (question: QuestionInput) => request<{ id: number }>('POST', '/api/bank/questions', question),
+    updateQuestion: (id: number, question: QuestionInput) =>
+      request<void>('PUT', `/api/bank/questions/${id}`, question),
+    setQuestionTopics: (id: number, topicIds: number[]) =>
+      request<void>('PUT', `/api/bank/questions/${id}/topics`, { topicIds }),
+    archiveQuestion: (id: number) => request<void>('DELETE', `/api/bank/questions/${id}`),
+    restoreQuestion: (id: number) => request<void>('POST', `/api/bank/questions/${id}/restore`),
+  },
+
+  admin: {
+    allowedEmails: () => request<AllowedEmail[]>('GET', '/api/admin/allowed-emails'),
+    addAllowedEmails: (emails: string[]) =>
+      request<{ added: number; invalid: string[] }>('POST', '/api/admin/allowed-emails', { emails }),
+    removeAllowedEmail: (email: string) =>
+      request<void>('DELETE', `/api/admin/allowed-emails/${encodeURIComponent(email)}`),
+  },
+
+  imports: {
+    list: () => request<ImportSummary[]>('GET', '/api/bank/imports'),
+    create: (input: NewImport) => request<{ id: number }>('POST', '/api/bank/imports', input),
+    addRows: (id: number, rows: ImportSheetRow[]) => request<void>('POST', `/api/bank/imports/${id}/rows`, { rows }),
+    get: (id: number) => request<ImportDetail>('GET', `/api/bank/imports/${id}`),
+    updateRow: (id: number, rowId: number, data: QuestionInput) =>
+      request<void>('PUT', `/api/bank/imports/${id}/rows/${rowId}`, { data }),
+    approve: (id: number, rowIds: number[]) => request<ApproveResult>('POST', `/api/bank/imports/${id}/approve`, { rowIds }),
+    reject: (id: number, rowIds: number[]) => request<void>('POST', `/api/bank/imports/${id}/reject`, { rowIds }),
+    reopen: (id: number, rowIds: number[]) => request<void>('POST', `/api/bank/imports/${id}/reopen`, { rowIds }),
+    remove: (id: number) => request<void>('DELETE', `/api/bank/imports/${id}`),
+  },
 };

@@ -1,0 +1,197 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useI18n } from './i18n';
+
+export function Modal({ title, onClose, children, wide = false }: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  wide?: boolean;
+}) {
+  const { t } = useI18n();
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={wide ? 'modal wide card' : 'modal card'} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="modal-head">
+          <h2>{title}</h2>
+          <button type="button" className="btn ghost small" onClick={onClose} aria-label={t('close')}>✕</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function Pagination({ page, pageSize, total, onPage }: {
+  page: number;
+  pageSize: number;
+  total: number;
+  onPage: (page: number) => void;
+}) {
+  const { t } = useI18n();
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  if (pages <= 1) return null;
+  return (
+    <nav className="pagination" aria-label="pagination">
+      <button type="button" className="btn ghost small" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+        ← {t('prev')}
+      </button>
+      <span className="muted small">{t('pageOf', { p: page, n: pages })}</span>
+      <button type="button" className="btn ghost small" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+        {t('next')} →
+      </button>
+    </nav>
+  );
+}
+
+export type PickerItem = { id: number; label: string; count?: number };
+
+/**
+ * A dropdown whose panel lists searchable checkboxes. With onCreate, a search that matches
+ * nothing offers to create that item and select it.
+ */
+export function MultiSelect({ label, allLabel, searchLabel, items, selected, onChange, buttonLabel, onCreate }: {
+  label: string;
+  allLabel: string;
+  searchLabel: string;
+  items: PickerItem[];
+  selected: number[];
+  onChange: (ids: number[]) => void;
+  buttonLabel?: string;
+  onCreate?: (name: string) => Promise<number>;
+}) {
+  const { t, num } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [creating, setCreating] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: MouseEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q ? items.filter((x) => x.label.toLowerCase().includes(q)) : items;
+  }, [items, query]);
+
+  const buttonText = buttonLabel ?? (selected.length === 0
+    ? allLabel
+    : selected.length === 1
+      ? items.find((x) => x.id === selected[0])?.label ?? allLabel
+      : `${label} (${num(selected.length)})`);
+  const toggle = (id: number) =>
+    onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
+  const newName = query.trim();
+  const canCreate = onCreate && newName && !items.some((x) => x.label.toLowerCase() === newName.toLowerCase());
+  const create = async () => {
+    setCreating(true);
+    try {
+      const id = await onCreate!(newName);
+      setQuery('');
+      onChange([...selected, id]);
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  return (
+    <div className="multiselect" ref={root}>
+      <button
+        type="button"
+        className={selected.length && !buttonLabel ? 'multiselect-button active' : 'multiselect-button'}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="multiselect-text">{buttonText}</span>
+        <span aria-hidden="true">▾</span>
+      </button>
+      {open && (
+        <div className="multiselect-panel card">
+          <div className="multiselect-head">
+            <input type="search" autoFocus placeholder={searchLabel} value={query} onChange={(e) => setQuery(e.target.value)} />
+            {selected.length > 0 && (
+              <button type="button" className="link small" onClick={() => onChange([])}>{t('clearSelection')}</button>
+            )}
+          </div>
+          <ul className="picker-list">
+            {visible.map((item) => (
+              <li key={item.id}>
+                <label className={selected.includes(item.id) ? 'on' : ''}>
+                  <input type="checkbox" checked={selected.includes(item.id)} onChange={() => toggle(item.id)} />
+                  <span className="picker-label">{item.label}</span>
+                  {item.count !== undefined && <span className="count">{num(item.count)}</span>}
+                </label>
+              </li>
+            ))}
+          </ul>
+          {canCreate && (
+            <button type="button" className="btn ghost small create-option" disabled={creating} onClick={create}>
+              + {t('createTopicNamed', { name: newName })}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Picker({ label, searchLabel, items, selected, onChange }: {
+  label: string;
+  searchLabel: string;
+  items: PickerItem[];
+  selected: number[];
+  onChange: (ids: number[]) => void;
+}) {
+  const { t, num } = useI18n();
+  const [query, setQuery] = useState('');
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q ? items.filter((x) => x.label.toLowerCase().includes(q)) : items;
+  }, [items, query]);
+
+  const toggle = (id: number) =>
+    onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
+
+  return (
+    <div className="picker">
+      <div className="picker-head">
+        <strong>{label}</strong>
+        {selected.length > 0 && (
+          <span className="muted small">
+            {t('selectedN', { n: selected.length })}
+            {' · '}
+            <button type="button" className="link" onClick={() => onChange([])}>{t('clearSelection')}</button>
+          </span>
+        )}
+      </div>
+      <input type="search" placeholder={searchLabel} value={query} onChange={(e) => setQuery(e.target.value)} />
+      <ul className="picker-list">
+        {visible.map((item) => (
+          <li key={item.id}>
+            <label className={selected.includes(item.id) ? 'on' : ''}>
+              <input type="checkbox" checked={selected.includes(item.id)} onChange={() => toggle(item.id)} />
+              <span className="picker-label">{item.label}</span>
+              {item.count !== undefined && <span className="count">{num(item.count)}</span>}
+            </label>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

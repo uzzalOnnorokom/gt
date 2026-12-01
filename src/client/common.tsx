@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useI18n } from './i18n';
+import { useI18n, type Lang } from './i18n';
+
+export const OPTION_LABELS: Record<Lang, string[]> = {
+  bn: ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ', 'ছ', 'জ'],
+  en: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'],
+};
 
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);

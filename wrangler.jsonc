@@ -11,13 +11,14 @@
     {
       "binding": "DB",
       "database_name": "govt-it-exam",
-      // Replace with the id printed by `npx wrangler d1 create govt-it-exam` before deploying.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "c5eab4a9-67a8-4a3d-bdaa-598c7197c01a",
       "migrations_dir": "migrations"
     }
   ],
   "vars": {
-    "GOOGLE_CLIENT_ID": "549351953862-8ago67ctiesihcl9bhgij3bobtmt3am8.apps.googleusercontent.com"
+    "GOOGLE_CLIENT_ID": "549351953862-8ago67ctiesihcl9bhgij3bobtmt3am8.apps.googleusercontent.com",
+    // Comma-separated Google emails that may add, edit and archive questions, topics and source exams.
+    "ADMIN_EMAILS": "safiqulislam2908@gmail.com"
   },
   "observability": { "enabled": true }
 }

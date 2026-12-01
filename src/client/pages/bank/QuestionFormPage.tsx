@@ -1,0 +1,276 @@
+import { useState, type FormEvent } from 'react';
+import type {
+  AnswerOrigin,
+  BankSource,
+  BankTopic,
+  QuestionInput,
+  QuestionOccurrence,
+  QuestionType,
+} from '../../../shared/types';
+import { api, ApiError } from '../../api';
+import { LoadError, Loading, OPTION_LABELS, useLoad } from '../../common';
+import { Picker } from '../../components';
+import { useI18n } from '../../i18n';
+import { navigate } from '../../router';
+import { sourceName } from './SourcesPage';
+
+const MAX_OPTIONS = 8;
+
+/** Create a question, or edit one when questionId is given. Admins only. */
+export function QuestionFormPage({ questionId }: { questionId?: number }) {
+  const { t } = useI18n();
+  const { data, error, reload } = useLoad(
+    () => Promise.all([
+      api.bank.topics(),
+      api.bank.sources(),
+      questionId === undefined ? Promise.resolve(null) : api.bank.question(questionId),
+    ]),
+    [questionId],
+  );
+  if (error) return <LoadError onRetry={reload} />;
+  if (!data) return <Loading />;
+  const [topics, sources, question] = data;
+  const back = question ? `#/bank/questions/${question.id}` : '#/bank/questions';
+
+  return (
+    <section className="question-form-page">
+      <a className="back-link" href={back}>← {t('backToList')}</a>
+      <div className="page-head">
+        <h1>{question ? t('editQuestion') : t('newQuestion')}</h1>
+      </div>
+      <QuestionForm
+        topics={topics}
+        sources={sources}
+        initial={question}
+        locked={question?.inUse ?? false}
+        cancelHref={back}
+        onSave={async (input) => {
+          if (question) {
+            await api.bank.updateQuestion(question.id, input);
+            navigate(`/bank/questions/${question.id}`);
+          } else {
+            const { id } = await api.bank.createQuestion(input);
+            navigate(`/bank/questions/${id}`);
+          }
+        }}
+      />
+    </section>
+  );
+}
+
+type Occurrence = QuestionOccurrence & { key: number };
+
+/**
+ * The question editor. onSave may throw an ApiError; its code becomes the message shown.
+ * locked keeps the type and options fixed, for a question that has appeared in exams.
+ */
+export function QuestionForm({ topics, sources, initial, locked = false, onSave, cancelHref, onCancel }: {
+  topics: BankTopic[];
+  sources: BankSource[];
+  initial: QuestionInput | null;
+  locked?: boolean;
+  onSave: (input: QuestionInput) => Promise<void>;
+  cancelHref?: string;
+  onCancel?: () => void;
+}) {
+  const { t, lang } = useI18n();
+
+  const [type, setType] = useState<QuestionType>(initial?.type ?? 'mcq');
+  const [prompt, setPrompt] = useState(initial?.prompt ?? '');
+  const [options, setOptions] = useState<string[]>(initial?.options?.length ? initial.options : ['', '', '', '']);
+  const [answerIndex, setAnswerIndex] = useState(initial?.options ? initial.options.indexOf(initial.answer) : -1);
+  const [writtenAnswer, setWrittenAnswer] = useState(initial?.type === 'written' ? initial.answer : '');
+  const [explanation, setExplanation] = useState(initial?.explanation ?? '');
+  const [answerOrigin, setAnswerOrigin] = useState<AnswerOrigin>(initial?.answerOrigin ?? 'worked');
+  const [answerSourceUrl, setAnswerSourceUrl] = useState(initial?.answerSourceUrl ?? '');
+  const [topicIds, setTopicIds] = useState<number[]>(initial?.topicIds ?? []);
+  const [occurrences, setOccurrences] = useState<Occurrence[]>(
+    (initial?.sources ?? []).map((s, key) => ({ ...s, key })),
+  );
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<{ text: string; existingId?: number } | null>(null);
+
+  const setOption = (i: number, value: string) => setOptions(options.map((o, j) => (j === i ? value : o)));
+  const removeOption = (i: number) => {
+    setOptions(options.filter((_, j) => j !== i));
+    if (answerIndex === i) setAnswerIndex(-1);
+    else if (answerIndex > i) setAnswerIndex(answerIndex - 1);
+  };
+  const updateOccurrence = (key: number, change: Partial<QuestionOccurrence>) =>
+    setOccurrences(occurrences.map((o) => (o.key === key ? { ...o, ...change } : o)));
+  const usedSources = new Set(occurrences.map((o) => o.examOriginId));
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (type === 'mcq' && answerIndex < 0) {
+      setMessage({ text: t('pickCorrectOption') });
+      return;
+    }
+    if (answerOrigin === 'published' && !answerSourceUrl.trim()) {
+      setMessage({ text: t('answerSourceRequired') });
+      return;
+    }
+    setSaving(true);
+    setMessage(null);
+    try {
+      await onSave({
+        type,
+        prompt,
+        options: type === 'mcq' ? options.map((o) => o.trim()) : null,
+        answer: type === 'mcq' ? options[answerIndex].trim() : writtenAnswer,
+        explanation,
+        answerOrigin,
+        answerSourceUrl: answerSourceUrl.trim() || null,
+        topicIds,
+        sources: occurrences.filter((o) => o.examOriginId > 0)
+          .map(({ examOriginId, sourceUrl, locator }) => ({ examOriginId, sourceUrl, locator })),
+      });
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'duplicate' && typeof e.body.id === 'number') {
+        setMessage({ text: t('duplicateQuestion'), existingId: e.body.id });
+      } else if (e instanceof ApiError && e.code === 'question_in_use') {
+        setMessage({ text: t('questionInUse') });
+      } else {
+        setMessage({ text: t('invalidForm') });
+      }
+    }
+    setSaving(false);
+  };
+
+  return (
+    <form className="question-form" onSubmit={submit}>
+      {locked && <div className="notice info">{t('inUseNote')}</div>}
+
+      <div className="card form-card">
+        <fieldset className="field">
+          <legend>{t('questionType')}</legend>
+          <div className="segmented">
+            {(['mcq', 'written'] as const).map((value) => (
+              <button key={value} type="button" disabled={locked} className={type === value ? 'on' : ''} onClick={() => setType(value)}>
+                {t(value === 'mcq' ? 'typeMcq' : 'typeWritten')}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        <label className="field">
+          <span>{t('promptLabel')}</span>
+          <textarea required rows={4} maxLength={5000} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+        </label>
+
+        {type === 'mcq' ? (
+          <fieldset className="field">
+            <legend>{t('optionsLabel')}</legend>
+            <div className="option-editor">
+              {options.map((option, i) => (
+                <div key={i} className={answerIndex === i ? 'option-edit correct' : 'option-edit'}>
+                  <input
+                    type="radio"
+                    name="answer"
+                    aria-label={`${t('answer')} ${OPTION_LABELS[lang][i]}`}
+                    checked={answerIndex === i}
+                    onChange={() => setAnswerIndex(i)}
+                  />
+                  <span className="option-label">{OPTION_LABELS[lang][i]}</span>
+                  <input type="text" required maxLength={1000} value={option} readOnly={locked}
+                    onChange={(e) => setOption(i, e.target.value)} />
+                  {!locked && options.length > 2 && (
+                    <button type="button" className="btn ghost small" onClick={() => removeOption(i)}>{t('remove')}</button>
+                  )}
+                </div>
+              ))}
+            </div>
+            {!locked && options.length < MAX_OPTIONS && (
+              <button type="button" className="link" onClick={() => setOptions([...options, ''])}>{t('addOption')}</button>
+            )}
+          </fieldset>
+        ) : (
+          <label className="field">
+            <span>{t('answer')}</span>
+            <textarea required rows={5} maxLength={2000} value={writtenAnswer} onChange={(e) => setWrittenAnswer(e.target.value)} />
+          </label>
+        )}
+
+        <label className="field">
+          <span>{t('explanation')}</span>
+          <textarea required rows={4} maxLength={5000} value={explanation} onChange={(e) => setExplanation(e.target.value)} />
+        </label>
+
+        <div className="row">
+          <fieldset className="field">
+            <legend>{t('answerOrigin')}</legend>
+            <div className="segmented">
+              {(['worked', 'published'] as const).map((value) => (
+                <button key={value} type="button" className={answerOrigin === value ? 'on' : ''} onClick={() => setAnswerOrigin(value)}>
+                  {t(value === 'worked' ? 'originWorked' : 'originPublished')}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <label className="field">
+            <span>{t('answerSourceUrl')}</span>
+            <input type="url" pattern="https?://.+" required={answerOrigin === 'published'} value={answerSourceUrl}
+              onChange={(e) => setAnswerSourceUrl(e.target.value)} />
+          </label>
+        </div>
+      </div>
+
+      <div className="card form-card">
+        <Picker
+          label={t('navBankTopics')}
+          searchLabel={t('searchTopics')}
+          items={topics.map((x) => ({ id: x.id, label: x.name }))}
+          selected={topicIds}
+          onChange={setTopicIds}
+        />
+      </div>
+
+      <div className="card form-card">
+        <h2>{t('appearsIn')}</h2>
+        {occurrences.map((o) => (
+          <div key={o.key} className="occurrence">
+            <select required value={o.examOriginId || ''} onChange={(e) => updateOccurrence(o.key, { examOriginId: Number(e.target.value) })}>
+              <option value="">{t('chooseSource')}</option>
+              {sources.map((s) => (
+                <option key={s.id} value={s.id} disabled={s.id !== o.examOriginId && usedSources.has(s.id)}>
+                  {sourceName(s)}
+                </option>
+              ))}
+            </select>
+            <input type="url" required pattern="https?://.+" placeholder={t('sourceLink')} value={o.sourceUrl}
+              onChange={(e) => updateOccurrence(o.key, { sourceUrl: e.target.value })} />
+            <input type="text" required maxLength={200} placeholder={t('locator')} value={o.locator}
+              onChange={(e) => updateOccurrence(o.key, { locator: e.target.value })} />
+            <button type="button" className="btn ghost small" onClick={() => setOccurrences(occurrences.filter((x) => x.key !== o.key))}>
+              {t('remove')}
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="link"
+          onClick={() => setOccurrences([...occurrences, { key: Date.now(), examOriginId: 0, sourceUrl: '', locator: '' }])}
+        >
+          {t('addSource')}
+        </button>
+      </div>
+
+      <div className="form-footer">
+        <span>
+          {message && (
+            <span className="availability bad">
+              {message.text}
+              {message.existingId && <> · <a href={`#/bank/questions/${message.existingId}`}>{t('openExisting')}</a></>}
+            </span>
+          )}
+        </span>
+        <div className="actions">
+          {onCancel
+            ? <button type="button" className="btn ghost" onClick={onCancel}>{t('cancel')}</button>
+            : <a className="btn ghost" href={cancelHref}>{t('cancel')}</a>}
+          <button type="submit" className="btn primary" disabled={saving}>{saving ? t('saving') : t('save')}</button>
+        </div>
+      </div>
+    </form>
+  );
+}

@@ -2,24 +2,100 @@ import { useEffect, useState } from 'react';
 import type { User } from '../shared/types';
 import { api, setUnauthorizedHandler } from './api';
 import { Loading } from './common';
-import { useI18n } from './i18n';
+import { useI18n, type TextKey } from './i18n';
 import { AttemptPage } from './pages/AttemptPage';
+import { ImportReviewPage } from './pages/bank/ImportReviewPage';
+import { ImportsPage } from './pages/bank/ImportsPage';
+import { QuestionFormPage } from './pages/bank/QuestionFormPage';
+import { QuestionPage } from './pages/bank/QuestionPage';
+import { QuestionsPage } from './pages/bank/QuestionsPage';
+import { SourcesPage } from './pages/bank/SourcesPage';
+import { TopicsPage } from './pages/bank/TopicsPage';
 import { ExamsPage } from './pages/ExamsPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { LoginPage } from './pages/LoginPage';
 import { NewExamPage } from './pages/NewExamPage';
-import { TopicsPage } from './pages/TopicsPage';
-import { useRoute } from './router';
+import { ProgressPage } from './pages/ProgressPage';
+import { UsersPage } from './pages/UsersPage';
+import { type Route, useRoute } from './router';
+
+type MenuItem = { key: string; label: TextKey; href: string; icon: string; adminOnly?: boolean };
+
+const MENU: { label: TextKey; items: MenuItem[] }[] = [
+  {
+    label: 'menuPractice',
+    items: [
+      { key: 'exams', label: 'navExams', href: '#/', icon: '📝' },
+      { key: 'history', label: 'navHistory', href: '#/history', icon: '🕘' },
+      { key: 'progress', label: 'navProgress', href: '#/progress', icon: '📊' },
+    ],
+  },
+  {
+    label: 'menuBank',
+    items: [
+      { key: 'questions', label: 'navQuestions', href: '#/bank/questions', icon: '❓' },
+      { key: 'topics', label: 'navBankTopics', href: '#/bank/topics', icon: '🏷️' },
+      { key: 'sources', label: 'navSources', href: '#/bank/sources', icon: '🏛️' },
+      { key: 'imports', label: 'navImport', href: '#/bank/imports', icon: '📥', adminOnly: true },
+    ],
+  },
+  {
+    label: 'menuAdmin',
+    items: [{ key: 'users', label: 'navUsers', href: '#/admin/users', icon: '👥', adminOnly: true }],
+  },
+];
+
+function activeMenu([section, sub]: string[]) {
+  if (section === 'bank') return sub ?? 'questions';
+  if (section === 'admin') return sub;
+  if (section === 'history' || section === 'progress') return section;
+  return 'exams';
+}
+
+function renderPage({ path, query }: Route, user: User) {
+  const [section, a, b, c] = path;
+  if (section === 'bank') {
+    if (a === 'topics') return <TopicsPage isAdmin={user.isAdmin} />;
+    if (a === 'sources') return <SourcesPage isAdmin={user.isAdmin} />;
+    if (a === 'imports' && user.isAdmin) {
+      return b ? <ImportReviewPage key={b} importId={Number(b)} /> : <ImportsPage />;
+    }
+    if (b === 'new' && user.isAdmin) return <QuestionFormPage key="new" />;
+    if (b && c === 'edit' && user.isAdmin) return <QuestionFormPage key={b} questionId={Number(b)} />;
+    if (b) return <QuestionPage key={b} questionId={Number(b)} isAdmin={user.isAdmin} />;
+    return <QuestionsPage query={query} isAdmin={user.isAdmin} />;
+  }
+  if (section === 'admin' && a === 'users' && user.isAdmin) return <UsersPage />;
+  switch (section) {
+    case 'new':
+      return <NewExamPage />;
+    case 'attempt':
+      return <AttemptPage key={a} attemptId={Number(a)} />;
+    case 'history':
+      return <HistoryPage />;
+    case 'progress':
+      return <ProgressPage />;
+    default:
+      return <ExamsPage />;
+  }
+}
 
 export function App() {
   const { t, lang, setLang } = useI18n();
   const [user, setUser] = useState<User | null | undefined>(undefined);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [notAllowed, setNotAllowed] = useState(false);
   const route = useRoute();
 
   useEffect(() => {
-    setUnauthorizedHandler(() => setUser(null));
+    setUnauthorizedHandler((code) => {
+      setNotAllowed(code === 'not_allowed');
+      setUser(null);
+    });
     api.me().then(setUser, () => setUser(null));
   }, []);
+
+  useEffect(() => setMenuOpen(false), [route]);
 
   const languageToggle = (
     <button type="button" className="btn ghost small" onClick={() => setLang(lang === 'bn' ? 'en' : 'bn')}>
@@ -28,25 +104,9 @@ export function App() {
   );
 
   if (user === undefined) return <Loading />;
-  if (user === null) return <LoginPage languageToggle={languageToggle} />;
+  if (user === null) return <LoginPage languageToggle={languageToggle} notAllowed={notAllowed} />;
 
-  const [section, id] = route;
-  const page = (() => {
-    switch (section) {
-      case 'new':
-        return <NewExamPage />;
-      case 'attempt':
-        return <AttemptPage key={id} attemptId={Number(id)} />;
-      case 'history':
-        return <HistoryPage />;
-      case 'topics':
-        return <TopicsPage />;
-      default:
-        return <ExamsPage />;
-    }
-  })();
-  const active = section === 'history' || section === 'topics' ? section : 'exams';
-
+  const active = activeMenu(route.path);
   const signOut = async () => {
     await api.logout().catch(() => {});
     setUser(null);
@@ -55,20 +115,44 @@ export function App() {
 
   return (
     <div className="shell">
-      <header className="topbar">
-        <a className="brand" href="#/">{t('appName')}</a>
-        <nav className="nav">
-          <a className={active === 'exams' ? 'active' : ''} href="#/">{t('navExams')}</a>
-          <a className={active === 'history' ? 'active' : ''} href="#/history">{t('navHistory')}</a>
-          <a className={active === 'topics' ? 'active' : ''} href="#/topics">{t('navTopics')}</a>
+      <aside className={menuOpen ? 'sidebar open' : 'sidebar'}>
+        <a className="brand" href="#/">
+          <span className="brand-mark" aria-hidden="true">✓</span>
+          {t('appName')}
+        </a>
+        <nav className="menu">
+          {MENU.map((group) => (
+            <div key={group.label} className="menu-group">
+              <span className="menu-label">{t(group.label)}</span>
+              {group.items.filter((item) => !item.adminOnly || user.isAdmin).map((item) => (
+                <a key={item.key} href={item.href} className={active === item.key ? 'active' : ''}>
+                  <span className="menu-icon" aria-hidden="true">{item.icon}</span>
+                  {t(item.label)}
+                </a>
+              ))}
+            </div>
+          ))}
         </nav>
-        <div className="account">
-          {languageToggle}
-          <span className="user-name" title={user.email ?? undefined}>{user.displayName}</span>
-          <button type="button" className="btn ghost small" onClick={signOut}>{t('signOut')}</button>
+        <div className="sidebar-foot">
+          <div className="user-line">
+            <strong title={user.email ?? undefined}>{user.displayName}</strong>
+            {user.isAdmin && <span className="badge">admin</span>}
+          </div>
+          <div className="actions">
+            {languageToggle}
+            <button type="button" className="btn ghost small" onClick={signOut}>{t('signOut')}</button>
+          </div>
         </div>
-      </header>
-      <main className="content">{page}</main>
+      </aside>
+      {menuOpen && <div className="sidebar-backdrop" onClick={() => setMenuOpen(false)} />}
+
+      <div className="main">
+        <header className="mobilebar">
+          <button type="button" className="btn ghost small" aria-label={t('menu')} onClick={() => setMenuOpen(true)}>☰</button>
+          <a className="brand" href="#/">{t('appName')}</a>
+        </header>
+        <main className="content">{renderPage(route, user)}</main>
+      </div>
     </div>
   );
 }

@@ -115,7 +115,12 @@ api.get('/me', async (c) => {
   const user = await c.env.DB.prepare('SELECT id, display_name, email FROM app_user WHERE id = ?1')
     .bind(c.get('userId')).first<{ id: number; display_name: string; email: string | null }>();
   if (!user) return c.json({ error: 'unauthorized' }, 401);
-  return c.json({ id: user.id, displayName: user.display_name, email: user.email });
+  return c.json({
+    id: user.id,
+    displayName: user.display_name,
+    email: user.email,
+    isAdmin: c.get('isAdmin'),
+  });
 });
 
 api.get('/catalog', async (c) => {
@@ -124,14 +129,14 @@ api.get('/catalog', async (c) => {
       `SELECT t.id, t.slug, t.name, count(*) AS mcq_count
        FROM topic AS t
        JOIN question_topic AS qt ON qt.topic_id = t.id
-       JOIN question AS q ON q.id = qt.question_id AND q.question_type = 'mcq'
+       JOIN question AS q ON q.id = qt.question_id AND q.question_type = 'mcq' AND q.archived_at IS NULL
        GROUP BY t.id ORDER BY t.name`,
     ),
     c.env.DB.prepare(
       `SELECT e.id, e.exam_year, e.organization_name, e.exam_title, count(*) AS mcq_count
        FROM exam_origin AS e
        JOIN question_exam_origin AS m ON m.exam_origin_id = e.id
-       JOIN question AS q ON q.id = m.question_id AND q.question_type = 'mcq'
+       JOIN question AS q ON q.id = m.question_id AND q.question_type = 'mcq' AND q.archived_at IS NULL
        GROUP BY e.id ORDER BY e.exam_year DESC, e.organization_name, e.exam_title`,
     ),
     c.env.DB.prepare(
@@ -161,7 +166,7 @@ api.post('/candidates/count', async (c) => {
   if (!topicIds || !sourceIds) return c.json({ error: 'invalid_filters' }, 400);
   const row = await c.env.DB.prepare(
     `SELECT count(*) AS n FROM question AS q
-     WHERE q.question_type = 'mcq'
+     WHERE q.question_type = 'mcq' AND q.archived_at IS NULL
        AND (json_array_length(?1) = 0 OR EXISTS (
             SELECT 1 FROM question_topic AS qt
             WHERE qt.question_id = q.id AND qt.topic_id IN (SELECT value FROM json_each(?1))))

@@ -21,9 +21,41 @@ Needs Node.js 22.19 or newer.
 
 The Google client must list `http://localhost:8787/auth/google/callback` as an authorized redirect URI. While the Google app is in Testing, only its test users can sign in.
 
-## Add or correct questions
+## Who can sign in
 
-Import into the question bank as its README describes, then run `npm run db:sync:local` or `npm run db:sync:remote`. The sync upserts by topic slug, `exam_key`, and `question_hash`. A corrected answer re-scores past attempts. Questions removed from the bank stay in D1. A question whose prompt or options change gets a new hash, so it is added as a new question and the old one stays.
+Only admins and the emails on the allowed list can sign in. Admins are the emails in `ADMIN_EMAILS`. They are always allowed and cannot be removed from the website.
+
+Admins manage the allowed list under **Admin → Users**: add emails in bulk, see who has signed in, or remove someone. A removed user is signed out on their next request. Their exams and results are kept. Only emails Google has verified count, both for the list and for admins.
+
+## Question bank pages and admins
+
+The sidebar's Question bank section lists questions, topics and source exams. Every signed-in user can browse them. Questions can be filtered by text, type, topic, source exam or unknown source.
+
+Admins can also add, edit and delete. List admin Google emails, separated by commas, in `ADMIN_EMAILS` in `wrangler.jsonc`, then restart `npm run dev` or redeploy. Only emails that Google has verified count.
+
+- **Questions:** deleting a question archives it. Archived questions are not drawn into new exams, but past results keep them, and they can be restored. After a question has appeared in an exam, its type and options are locked. Its wording, answer, explanation, topics and sources can still change, and a changed answer re-scores past attempts.
+- **Topics:** the slug is fixed after creation; the name can change. A topic used by an exam cannot be deleted. Deleting a topic removes its tag from questions.
+- **Source exams:** a source exam that still has questions, or is used by an exam, cannot be deleted. Its `exam_key` is fixed after creation.
+
+## Import questions from Excel
+
+Admins see **Excel import** under Question bank. The page lists the columns a file needs and has a downloadable template. Row 1 holds the column titles and each later row is one question, up to 500 per file.
+
+The browser reads the `.xlsx` file and sends its rows in batches of 50. Rows wait in `question_import_row`, outside the question bank, until an admin reviews them. The review page flags these rows:
+
+- **Problems**, such as an answer that matches no option. These must be fixed with Edit first.
+- **Duplicates** of a bank question or of an earlier row.
+- **Unknown values**, such as an unknown topic, which are left out.
+
+Approving a row adds it to the bank. Approval goes 25 rows per request, to stay within the Free plan's 10 ms of CPU per request. Rejected rows can be reopened. Deleting an import removes its waiting rows, and approved questions stay.
+
+Question tags can also be changed on a question's page without opening the full editor.
+
+## Add questions from the local bank
+
+Import into the question bank as its README describes, then run `npm run db:sync:local` or `npm run db:sync:remote`. The sync adds only what D1 lacks, matched by topic slug, `exam_key` and `question_hash`. It also adds links for new questions, topics and source exams. Anything already in D1 belongs to the website, so the sync never overwrites edits or archiving made there. To correct an existing question, use the website.
+
+A topic or source exam deleted on the website comes back on the next sync if the local bank still has it, so delete it there too.
 
 ## Deploy
 

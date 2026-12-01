@@ -1,6 +1,9 @@
 import { Hono } from 'hono';
+import { access } from './access';
 import { api } from './api';
 import { auth } from './auth';
+import { bank } from './bank';
+import { imports } from './imports';
 import type { AppEnv } from './session';
 
 // Static assets, including the React app, are served before the Worker runs;
@@ -8,6 +11,9 @@ import type { AppEnv } from './session';
 const app = new Hono<AppEnv>();
 
 app.route('/auth', auth);
+app.route('/api/admin', access);
+bank.route('/imports', imports);
+app.route('/api/bank', bank);
 app.route('/api', api);
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));

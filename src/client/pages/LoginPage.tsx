@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 import { useI18n } from '../i18n';
 
-export function LoginPage({ languageToggle }: { languageToggle: ReactNode }) {
+export function LoginPage({ languageToggle, notAllowed }: { languageToggle: ReactNode; notAllowed: boolean }) {
   const { t } = useI18n();
-  const failed = new URLSearchParams(location.search).get('login') === 'failed';
+  const login = new URLSearchParams(location.search).get('login');
+  const failed = login === 'failed';
+  const blocked = notAllowed || login === 'not_allowed';
 
   return (
     <div className="login">
@@ -13,6 +15,7 @@ export function LoginPage({ languageToggle }: { languageToggle: ReactNode }) {
         <h1>{t('appName')}</h1>
         <p className="muted">{t('tagline')}</p>
         {failed && <div className="notice error">{t('loginFailed')}</div>}
+        {blocked && <div className="notice error">{t('loginNotAllowed')}</div>}
         <a className="btn primary google" href="/auth/google/login">
           <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true">
             <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/>

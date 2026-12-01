@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AnswerChange, Attempt, AttemptQuestion } from '../../shared/types';
 import { api, ApiError } from '../api';
-import { formatDuration, LoadError, Loading, useLoad } from '../common';
-import { useI18n, type Lang } from '../i18n';
+import { formatDuration, LoadError, Loading, OPTION_LABELS, useLoad } from '../common';
+import { useI18n } from '../i18n';
 import { navigate } from '../router';
 
 const SAVE_EVERY_MS = 4000;
-const OPTION_LABELS: Record<Lang, string[]> = {
-  bn: ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ', 'ছ', 'জ'],
-  en: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'],
-};
 const ADVANCE_DELAY_MS = 300;
 
 type View = 'single' | 'list';

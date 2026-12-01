@@ -10,13 +10,15 @@
     "typecheck": "wrangler types && tsc -b",
     "db:migrate:local": "wrangler d1 migrations apply govt-it-exam --local",
     "db:migrate:remote": "wrangler d1 migrations apply govt-it-exam --remote",
-    "db:sync:local": "node scripts/export-bank.mjs && wrangler d1 execute govt-it-exam --local --file build/bank-data.sql",
-    "db:sync:remote": "node scripts/export-bank.mjs && wrangler d1 execute govt-it-exam --remote --file build/bank-data.sql"
+    "db:sync:local": "node scripts/export-bank.mjs --local && wrangler d1 execute govt-it-exam --local --file build/bank-data.sql",
+    "db:sync:remote": "node scripts/export-bank.mjs --remote && wrangler d1 execute govt-it-exam --remote --file build/bank-data.sql"
   },
   "dependencies": {
     "hono": "^4.13.23",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "read-excel-file": "^9.3.15",
+    "write-excel-file": "^4.1.1"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.70.2",

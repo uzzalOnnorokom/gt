@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import { decode } from 'hono/jwt';
-import { type AppEnv, endSession, isSecure, startSession } from './session';
+import { type AppEnv, endSession, isSecure, mayEnter, startSession } from './session';
 
 const STATE_COOKIE = 'oauth_state';
 const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
@@ -60,11 +60,15 @@ auth.get('/google/callback', async (c) => {
     aud: string;
     iss: string;
     email?: string;
+    email_verified?: boolean;
     name?: string;
   };
+  // Access and admin rights follow the email, so only keep one Google has verified.
+  const email = claims.email_verified ? claims.email ?? null : null;
   if (claims.aud !== c.env.GOOGLE_CLIENT_ID || !GOOGLE_ISSUERS.includes(claims.iss)) {
     return c.redirect('/?login=failed');
   }
+  if (!await mayEnter(c.env, email)) return c.redirect('/?login=not_allowed');
 
   const user = await c.env.DB.prepare(
     `INSERT INTO app_user (auth_provider, auth_subject, display_name, email)
@@ -73,7 +77,7 @@ auth.get('/google/callback', async (c) => {
      DO UPDATE SET display_name = excluded.display_name, email = excluded.email
      RETURNING id`,
   )
-    .bind(claims.sub, claims.name || claims.email || 'User', claims.email ?? null)
+    .bind(claims.sub, claims.name || email || 'User', email)
     .first<{ id: number }>();
 
   await startSession(c, user!.id);

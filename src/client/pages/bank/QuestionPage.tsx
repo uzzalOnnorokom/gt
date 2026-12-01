@@ -1,0 +1,181 @@
+import { useState } from 'react';
+import { api } from '../../api';
+import { LoadError, Loading, OPTION_LABELS, useLoad } from '../../common';
+import { MultiSelect } from '../../components';
+import { useI18n } from '../../i18n';
+import { href } from '../../router';
+import { slugify } from './TopicsPage';
+
+/** Adds and removes a question's topic tags; each change saves at once. */
+function TagEditor({ questionId, topics, onSaved }: {
+  questionId: number;
+  topics: { id: number; name: string }[];
+  onSaved: () => void;
+}) {
+  const { t } = useI18n();
+  const { data: allTopics, reload: reloadTopics } = useLoad(api.bank.topics);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const ids = topics.map((x) => x.id);
+
+  const save = async (next: number[]) => {
+    setSaving(true);
+    setFailed(false);
+    try {
+      await api.bank.setQuestionTopics(questionId, next);
+      onSaved();
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // A Bangla name has no Latin letters for a slug, so it gets a generated one.
+  const createTopic = async (name: string) => {
+    const { id } = await api.bank.createTopic({ name, slug: slugify(name) || `topic-${Date.now().toString(36)}` });
+    reloadTopics();
+    return id;
+  };
+
+  return (
+    <div className="tag-editor">
+      <div className="chips">
+        {topics.map((topic) => (
+          <span key={topic.id} className="chip tag">
+            <a href={href('/bank/questions', { topic: topic.id })}>{topic.name}</a>
+            <button type="button" aria-label={`${t('remove')} ${topic.name}`} disabled={saving}
+              onClick={() => save(ids.filter((x) => x !== topic.id))}>✕</button>
+          </span>
+        ))}
+        <MultiSelect
+          label={t('navBankTopics')}
+          allLabel={t('addTag')}
+          buttonLabel={`+ ${t('addTag')}`}
+          searchLabel={t('searchTopics')}
+          items={(allTopics ?? []).map((x) => ({ id: x.id, label: x.name, count: x.questionCount }))}
+          selected={ids}
+          onChange={save}
+          onCreate={createTopic}
+        />
+      </div>
+      {failed && <p className="availability bad small">{t('genericError')}</p>}
+    </div>
+  );
+}
+
+export function QuestionPage({ questionId, isAdmin }: { questionId: number; isAdmin: boolean }) {
+  const { t, lang } = useI18n();
+  const { data: q, error, reload } = useLoad(() => api.bank.question(questionId), [questionId]);
+  const [busy, setBusy] = useState(false);
+
+  if (error) return <LoadError onRetry={reload} />;
+  if (!q) return <Loading />;
+
+  const toggleArchive = async () => {
+    if (!q.archivedAt && !confirm(t('archiveQuestionConfirm'))) return;
+    setBusy(true);
+    try {
+      if (q.archivedAt) await api.bank.restoreQuestion(q.id);
+      else await api.bank.archiveQuestion(q.id);
+      reload();
+    } catch {
+      alert(t('genericError'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="question-detail">
+      <a className="back-link" href="#/bank/questions">← {t('backToList')}</a>
+      <div className="page-head">
+        <div className="title-line">
+          <h1>{t('questionNo', { n: q.id })}</h1>
+          <span className={`badge type-${q.type}`}>{t(q.type === 'mcq' ? 'typeMcq' : 'typeWritten')}</span>
+          {q.archivedAt && <span className="badge expired">{t('statusArchived')}</span>}
+        </div>
+        {isAdmin && (
+          <div className="actions">
+            <a className="btn ghost" href={`#/bank/questions/${q.id}/edit`}>{t('edit')}</a>
+            <button type="button" className={q.archivedAt ? 'btn ghost' : 'btn ghost danger'} disabled={busy} onClick={toggleArchive}>
+              {q.archivedAt ? t('restore') : t('archiveQuestion')}
+            </button>
+          </div>
+        )}
+      </div>
+
+      <article className="card detail-card">
+        <p className="prompt">{q.prompt}</p>
+        {q.options ? (
+          <ul className="options static">
+            {q.options.map((option, i) => (
+              <li key={option} className={option === q.answer ? 'option right' : 'option'}>
+                <span className="option-label">{OPTION_LABELS[lang][i] ?? i + 1}</span>
+                <span className="option-text">{option}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="answer-block">
+            <strong>{t('answer')}</strong>
+            <p>{q.answer}</p>
+          </div>
+        )}
+        <div className="explanation">
+          <strong>{t('explanation')}</strong>
+          <p>{q.explanation}</p>
+        </div>
+      </article>
+
+      <div className="detail-grid">
+        <div className="card detail-card">
+          <h2>{t('answerOrigin')}</h2>
+          <p>
+            {t(q.answerOrigin === 'published' ? 'originPublished' : 'originWorked')}
+            {q.answerSourceUrl && (
+              <> · <a href={q.answerSourceUrl} target="_blank" rel="noreferrer">{t('seeSource')} ↗</a></>
+            )}
+          </p>
+          <h2 className="spaced">{t('navBankTopics')}</h2>
+          {isAdmin ? <TagEditor questionId={q.id} topics={q.topics} onSaved={reload} /> : q.topics.length ? (
+            <div className="chips">
+              {q.topics.map((topic) => (
+                <a key={topic.id} className="chip link-chip" href={href('/bank/questions', { topic: topic.id })}>{topic.name}</a>
+              ))}
+            </div>
+          ) : <p className="muted">—</p>}
+        </div>
+
+        <div className="card detail-card">
+          <h2>{t('appearsIn')}</h2>
+          {q.sourceDetails.length === 0 ? <p className="muted">{t('noSources')}</p> : (
+            <ul className="source-list">
+              {q.sourceDetails.map((s) => (
+                <li key={s.examOriginId}>
+                  <a href={href('/bank/questions', { source: s.examOriginId })}>{s.organization} {s.year} — {s.title}</a>
+                  <span className="muted small">
+                    {t('locator')}: {s.locator} · <a href={s.sourceUrl} target="_blank" rel="noreferrer">{t('seeSource')} ↗</a>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {q.otherSources.length > 0 && (
+            <>
+              <h2 className="spaced">{t('otherSources')}</h2>
+              <ul className="source-list">
+                {q.otherSources.map((s) => (
+                  <li key={`${s.sourceUrl}|${s.locator}`}>
+                    <a href={s.sourceUrl} target="_blank" rel="noreferrer">{s.examTitle ?? t('unknownSource')} ↗</a>
+                    <span className="muted small">{t('locator')}: {s.locator}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

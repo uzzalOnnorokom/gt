@@ -2,7 +2,7 @@ import { api } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
 import { useI18n } from '../i18n';
 
-export function TopicsPage() {
+export function ProgressPage() {
   const { t, num } = useI18n();
   const { data: stats, error, reload } = useLoad(api.topicStats);
   if (error) return <LoadError onRetry={reload} />;
@@ -12,7 +12,7 @@ export function TopicsPage() {
     <section>
       <div className="page-head">
         <div>
-          <h1>{t('navTopics')}</h1>
+          <h1>{t('navProgress')}</h1>
           {stats.length > 0 && <p className="muted small">{t('topicsHint')}</p>}
         </div>
       </div>

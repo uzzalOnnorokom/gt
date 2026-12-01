@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { Catalog, QuestionSetMode } from '../../shared/types';
 import { api, ApiError } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
+import { Picker } from '../components';
 import { useI18n } from '../i18n';
 import { navigate } from '../router';
 
@@ -221,52 +222,5 @@ function NewExamForm({ catalog }: { catalog: Catalog }) {
       </div>
       {message && <div className="notice error">{message}</div>}
     </form>
-  );
-}
-
-type PickerItem = { id: number; label: string; count: number };
-
-function Picker({ label, searchLabel, items, selected, onChange }: {
-  label: string;
-  searchLabel: string;
-  items: PickerItem[];
-  selected: number[];
-  onChange: (ids: number[]) => void;
-}) {
-  const { t, num } = useI18n();
-  const [query, setQuery] = useState('');
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return q ? items.filter((x) => x.label.toLowerCase().includes(q)) : items;
-  }, [items, query]);
-
-  const toggle = (id: number) =>
-    onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
-
-  return (
-    <div className="picker">
-      <div className="picker-head">
-        <strong>{label}</strong>
-        {selected.length > 0 && (
-          <span className="muted small">
-            {t('selectedN', { n: selected.length })}
-            {' · '}
-            <button type="button" className="link" onClick={() => onChange([])}>{t('clearSelection')}</button>
-          </span>
-        )}
-      </div>
-      <input type="search" placeholder={searchLabel} value={query} onChange={(e) => setQuery(e.target.value)} />
-      <ul className="picker-list">
-        {visible.map((item) => (
-          <li key={item.id}>
-            <label className={selected.includes(item.id) ? 'on' : ''}>
-              <input type="checkbox" checked={selected.includes(item.id)} onChange={() => toggle(item.id)} />
-              <span className="picker-label">{item.label}</span>
-              <span className="count">{num(item.count)}</span>
-            </label>
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }
