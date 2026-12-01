@@ -11,6 +11,8 @@ import { QuestionFormPage } from './pages/bank/QuestionFormPage';
 import { QuestionPage } from './pages/bank/QuestionPage';
 import { QuestionsPage } from './pages/bank/QuestionsPage';
 import { SourcesPage } from './pages/bank/SourcesPage';
+import { SubjectPage } from './pages/bank/SubjectPage';
+import { SubjectsPage } from './pages/bank/SubjectsPage';
 import { TopicsPage } from './pages/bank/TopicsPage';
 import { ExamsPage } from './pages/ExamsPage';
 import { HistoryPage } from './pages/HistoryPage';
@@ -35,7 +37,8 @@ const MENU: { label: TextKey; items: MenuItem[] }[] = [
     label: 'menuBank',
     items: [
       { key: 'questions', label: 'navQuestions', href: '#/bank/questions', icon: '❓' },
-      { key: 'classes', label: 'navClasses', href: '#/bank/classes', icon: '📚' },
+      { key: 'classes', label: 'navClassList', href: '#/bank/classes', icon: '🎓' },
+      { key: 'subjects', label: 'navSubjectList', href: '#/bank/subjects', icon: '📚' },
       { key: 'topics', label: 'navBankTopics', href: '#/bank/topics', icon: '🏷️' },
       { key: 'sources', label: 'navSources', href: '#/bank/sources', icon: '🏛️' },
       { key: 'imports', label: 'navImport', href: '#/bank/imports', icon: '📥', adminOnly: true },
@@ -58,6 +61,9 @@ function renderPage({ path, query }: Route, user: User) {
   const [section, a, b, c] = path;
   if (section === 'bank') {
     if (a === 'classes') return <ClassesPage isAdmin={user.isAdmin} />;
+    if (a === 'subjects') {
+      return b ? <SubjectPage key={b} subjectId={Number(b)} isAdmin={user.isAdmin} /> : <SubjectsPage query={query} isAdmin={user.isAdmin} />;
+    }
     if (a === 'topics') return <TopicsPage isAdmin={user.isAdmin} />;
     if (a === 'sources') return <SourcesPage isAdmin={user.isAdmin} />;
     if (a === 'imports' && user.isAdmin) {

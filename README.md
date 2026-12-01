@@ -1,6 +1,6 @@
-# Govt IT Exam
+# পরীক্ষাঘর · Exam Ghor
 
-Signed-in users create timed MCQ exams from the Bangladesh government IT question bank, take them, and review their history and topic accuracy. The UI is in Bangla and English.
+Signed-in users create timed MCQ exams from a question bank organised by class, subject and chapter, take them, and review their history and topic accuracy. It started with Bangladesh government IT recruitment questions. The UI is in Bangla and English.
 
 Everything runs on Cloudflare's free plan: one Worker serves the React app and the Hono API (`/api/*`, `/auth/*`), and D1 holds the questions and the users' exams. Sign-in uses Google OAuth; the session is a signed cookie.
 
@@ -31,7 +31,13 @@ Admins manage the allowed list under **Admin → Users**: add emails in bulk, se
 
 Every question belongs to one class, such as "Govt IT Exam" or "Class 11". It can also belong to one subject of that class and one chapter of that subject. Topic tags and source exams work across all classes. Database triggers keep these levels consistent: a question needs a class, its subject must be in that class, and its chapter must be in that subject.
 
-Admins manage the tree under **Question bank → Classes and subjects**. A class, subject or chapter can only be deleted when it is empty and no live exam uses it. On the Questions page, admins can tick questions and use **Move** to give them a new class, subject and chapter, up to 100 at a time.
+Each level has its own page under **Question bank**:
+
+- **Classes** lists the classes. Opening a class shows its subjects.
+- **Subjects** lists subjects and can be filtered by class.
+- A subject's own page lists its chapters.
+
+Admins add, rename and delete on these pages. A class, subject or chapter can only be deleted when it is empty and no live exam uses it. On the Questions page, admins can tick questions and use **Move** to give them a new class, subject and chapter, up to 100 at a time.
 
 Creating an exam requires a class. Subjects, chapters, topics and sources are optional filters. The Excel import also reads `class`, `subject` and `chapter` columns, and the upload form sets the default class and subject.
 
@@ -69,7 +75,7 @@ A topic or source exam deleted on the website comes back on the next sync if the
 
 ## Deploy
 
-The app is live at https://govt-it-exam.govt-it-exam.workers.dev. Every push to `main` deploys it through `.github/workflows/deploy.yml`. The workflow type-checks, applies new D1 migrations, builds and deploys. It needs the repository secret `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with **Workers Scripts: Edit** and **D1: Edit**. To deploy without pushing, use **Actions → Deploy to Cloudflare → Run workflow**.
+The app is live at https://examghor.govt-it-exam.workers.dev. Every push to `main` deploys it through `.github/workflows/deploy.yml`. The workflow type-checks, applies new D1 migrations, builds and deploys. It needs the repository secret `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with **Workers Scripts: Edit** and **D1: Edit**. To deploy without pushing, use **Actions → Deploy to Cloudflare → Run workflow**.
 
 The first deployment was set up by hand with these steps:
 
@@ -80,14 +86,14 @@ The first deployment was set up by hand with these steps:
    npm run db:migrate:remote
    npm run db:sync:remote
    ```
-4. `npm run deploy`. Note the `https://govt-it-exam.<subdomain>.workers.dev` URL it prints.
+4. `npm run deploy`. Note the `https://examghor.<subdomain>.workers.dev` URL it prints.
 5. Set the secrets. Each command asks for the value. Use a new random `SESSION_SECRET` for production:
    ```powershell
    node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    npx wrangler secret put GOOGLE_CLIENT_SECRET
    npx wrangler secret put SESSION_SECRET
    ```
-6. In Google Cloud, under Google Auth Platform → Clients, add `https://govt-it-exam.<subdomain>.workers.dev/auth/google/callback` as a redirect URI. To let anyone sign in, choose Audience → Publish app.
+6. In Google Cloud, under Google Auth Platform → Clients, add `https://examghor.<subdomain>.workers.dev/auth/google/callback` as a redirect URI. To let anyone sign in, choose Audience → Publish app.
 
 ## Free plan limits
 
