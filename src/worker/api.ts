@@ -6,6 +6,7 @@ import type {
   AttemptStatus,
   Catalog,
   ExamSummary,
+  HistoryPage,
   NewExam,
   QuestionSetMode,
   TopicPerformance,
@@ -83,10 +84,11 @@ const toResult = (r: ResultRow): AttemptResult => ({
   score: r.score,
 });
 
+// userId 0 closes every user's overdue attempts, for admins looking across users.
 const expireOverdue = (db: D1Database, userId: number) =>
   db.prepare(
     `UPDATE exam_attempt SET status = 'expired', ended_at = deadline_at
-     WHERE user_id = ?1 AND status = 'in_progress' AND deadline_at < datetime('now')`,
+     WHERE (?1 = 0 OR user_id = ?1) AND status = 'in_progress' AND deadline_at < datetime('now')`,
   ).bind(userId).run();
 
 const answerStatement = (db: D1Database, attemptId: number, a: AnswerChange) =>
@@ -365,29 +367,73 @@ api.post('/exams/:id/attempts', async (c) => {
   return c.json({ attemptId: (await activeAttempt())!.id }, 201);
 });
 
+const HISTORY_PAGE_SIZE = 20;
+const STATUSES: AttemptStatus[] = ['in_progress', 'submitted', 'expired'];
+
+// exam=3 and status=submitted narrow the list; either may be left out.
+// Admins also pass user=all for everyone or user=7 for one user; without it they see their own.
 api.get('/attempts', async (c) => {
   const userId = c.get('userId');
-  await expireOverdue(c.env.DB, userId);
-  const { results } = await c.env.DB.prepare(
-    `SELECT * FROM exam_attempt_result WHERE user_id = ?1
-     ORDER BY started_at DESC, attempt_id DESC LIMIT 200`,
-  ).bind(userId).all<ResultRow>();
-  return c.json(results.map(toResult));
+  const isAdmin = c.get('isAdmin');
+  const db = c.env.DB;
+  const query = c.req.query();
+  const page = Math.max(1, Number.parseInt(query.page ?? '1', 10) || 1);
+  const examId = Number.parseInt(query.exam ?? '0', 10) || 0;
+  const status = STATUSES.includes(query.status as AttemptStatus) ? query.status : '';
+  const asked = query.user === 'all' ? 0 : Number.parseInt(query.user ?? '', 10);
+  const scope = isAdmin && Number.isInteger(asked) && asked >= 0 ? asked : userId;
+  await expireOverdue(db, scope);
+
+  const where = `WHERE (?1 = 0 OR r.user_id = ?1) AND (?2 = 0 OR r.exam_id = ?2) AND (?3 = '' OR r.status = ?3)`;
+  const [rows, count, exams, users] = await db.batch<any>([
+    db.prepare(
+      `SELECT r.*, u.display_name AS user_name FROM exam_attempt_result AS r
+       JOIN app_user AS u ON u.id = r.user_id ${where}
+       ORDER BY r.started_at DESC, r.attempt_id DESC LIMIT ?4 OFFSET ?5`,
+    ).bind(scope, examId, status, HISTORY_PAGE_SIZE, (page - 1) * HISTORY_PAGE_SIZE),
+    db.prepare(`SELECT count(*) AS n FROM exam_attempt_result AS r ${where}`).bind(scope, examId, status),
+    db.prepare(
+      `SELECT e.id, e.title, u.display_name AS owner_name FROM exam AS e
+       JOIN app_user AS u ON u.id = e.created_by_user_id
+       WHERE EXISTS (SELECT 1 FROM exam_attempt AS a WHERE a.exam_id = e.id AND (?1 = 0 OR a.user_id = ?1))
+       ORDER BY u.display_name, e.title, e.id`,
+    ).bind(scope),
+    db.prepare(
+      `SELECT u.id, u.display_name AS name, u.email FROM app_user AS u
+       WHERE ?1 = 1 AND EXISTS (SELECT 1 FROM exam_attempt AS a WHERE a.user_id = u.id)
+       ORDER BY u.display_name, u.id`,
+    ).bind(isAdmin ? 1 : 0),
+  ]);
+  const body: HistoryPage = {
+    items: rows.results.map((r: ResultRow & { user_id: number; user_name: string }) => ({
+      ...toResult(r), userId: r.user_id, userName: r.user_name,
+    })),
+    total: count.results[0].n,
+    page,
+    pageSize: HISTORY_PAGE_SIZE,
+    exams: exams.results.map((e) => ({ id: e.id, title: e.title, ownerName: e.owner_name })),
+    users: users.results,
+    viewerId: userId,
+  };
+  return c.json(body);
 });
 
 api.get('/attempts/:id', async (c) => {
   const attemptId = routeId(c.req.param('id'));
   if (attemptId === null) return c.json({ error: 'not_found' }, 404);
   const userId = c.get('userId');
+  const isAdmin = c.get('isAdmin');
   const db = c.env.DB;
-  await expireOverdue(db, userId);
+  await expireOverdue(db, isAdmin ? 0 : userId);
 
+  // Admins may review anyone's finished attempt, but not see or answer one still running.
   const attempt = await db.prepare(
     `SELECT a.id, a.exam_id, e.title, a.status, a.started_at, a.deadline_at,
-            a.marks_per_correct, a.negative_marks_per_wrong, datetime('now') AS now
-     FROM exam_attempt AS a JOIN exam AS e ON e.id = a.exam_id
-     WHERE a.id = ?1 AND a.user_id = ?2`,
-  ).bind(attemptId, userId).first<any>();
+            a.marks_per_correct, a.negative_marks_per_wrong, datetime('now') AS now,
+            CASE WHEN a.user_id <> ?2 THEN u.display_name END AS owner_name
+     FROM exam_attempt AS a JOIN exam AS e ON e.id = a.exam_id JOIN app_user AS u ON u.id = a.user_id
+     WHERE a.id = ?1 AND (a.user_id = ?2 OR (?3 = 1 AND a.status <> 'in_progress'))`,
+  ).bind(attemptId, userId, isAdmin ? 1 : 0).first<any>();
   if (!attempt) return c.json({ error: 'not_found' }, 404);
   const finished = attempt.status !== 'in_progress';
 
@@ -405,6 +451,7 @@ api.get('/attempts/:id', async (c) => {
     id: attempt.id,
     examId: attempt.exam_id,
     examTitle: attempt.title,
+    ownerName: attempt.owner_name,
     status: attempt.status,
     startedAt: toIso(attempt.started_at),
     deadlineAt: toIso(attempt.deadline_at),

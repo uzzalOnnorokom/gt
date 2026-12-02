@@ -1,39 +1,98 @@
 import { api } from '../api';
 import { formatDuration, LoadError, Loading, useLoad } from '../common';
+import { Pagination } from '../components';
 import { useI18n } from '../i18n';
+import { navigate } from '../router';
 
-export function HistoryPage() {
+export function HistoryPage({ query, isAdmin }: { query: URLSearchParams; isAdmin: boolean }) {
   const { t, num, date } = useI18n();
-  const { data: attempts, error, reload } = useLoad(api.history);
+  const queryKey = query.toString();
+  const { data: page, error, reload } = useLoad(() => api.history(query), [queryKey]);
+
+  const setFilters = (change: Record<string, string | number | null>) =>
+    navigate('/history', { ...Object.fromEntries(query), page: null, ...change });
+  const setFilter = (key: string, value: string | number | null) => setFilters({ [key]: value });
+  // An admin looking past their own attempts sees whose each one is.
+  const othersShown = isAdmin && Boolean(query.get('user'));
+  const filtered = Boolean(query.get('exam') || query.get('status') || query.get('user'));
+
   if (error) return <LoadError onRetry={reload} />;
-  if (!attempts) return <Loading />;
+  if (!page) return <Loading />;
+  const attempts = page.items;
 
   return (
     <section>
-      <div className="page-head"><h1>{t('navHistory')}</h1></div>
-      {attempts.length === 0 ? <div className="empty"><p>{t('noHistory')}</p></div> : (
-        <ul className="history">
-          {attempts.map((a) => (
-            <li key={a.attemptId}>
-              <a className="card history-row" href={`#/attempt/${a.attemptId}`}>
-                <div className="history-main">
-                  <strong>{a.examTitle}</strong>
-                  <span className="muted small">{date(a.startedAt)}</span>
-                </div>
-                <span className={`badge ${a.status}`}>{t(`status_${a.status}`)}</span>
-                {a.status === 'in_progress' ? <span className="history-score">{t('resume')} →</span> : (
-                  <div className="history-score">
-                    <strong>{num(a.score)} / {num(a.fullMarks)}</strong>
-                    <span className="muted small">
-                      {t('correct')} {num(a.correctCount)} · {t('wrong')} {num(a.wrongCount)} · {t('skipped')} {num(a.skippedCount)}
-                      {' · '}{formatDuration(a.timeTakenSeconds ?? 0, num)}
-                    </span>
-                  </div>
-                )}
-              </a>
-            </li>
-          ))}
-        </ul>
+      <div className="page-head">
+        <div>
+          <h1>{t('navHistory')}</h1>
+          <span className="muted small">{t('historyN', { n: page.total })}</span>
+        </div>
+      </div>
+
+      {(page.exams.length > 0 || page.users.length > 0 || filtered) && (
+        <div className="toolbar filters">
+          {isAdmin && (
+            <select value={query.get('user') ?? ''} onChange={(e) => setFilters({ user: e.target.value, exam: null })}>
+              <option value="">{t('myAttempts')}</option>
+              <option value="all">{t('everyone')}</option>
+              {page.users.map((u) => (
+                <option key={u.id} value={u.id}>{u.email ? `${u.name} (${u.email})` : u.name}</option>
+              ))}
+            </select>
+          )}
+          <select value={query.get('exam') ?? ''} onChange={(e) => setFilter('exam', e.target.value)}>
+            <option value="">{t('allExams')}</option>
+            {page.exams.map((x) => (
+              <option key={x.id} value={x.id}>{othersShown ? `${x.title} · ${x.ownerName}` : x.title}</option>
+            ))}
+          </select>
+          <select value={query.get('status') ?? ''} onChange={(e) => setFilter('status', e.target.value)}>
+            <option value="">{t('allStatuses')}</option>
+            <option value="submitted">{t('status_submitted')}</option>
+            <option value="expired">{t('status_expired')}</option>
+            <option value="in_progress">{t('status_in_progress')}</option>
+          </select>
+          {filtered && (
+            <button type="button" className="link small" onClick={() => navigate('/history')}>{t('clearFilters')}</button>
+          )}
+        </div>
+      )}
+
+      {attempts.length === 0 ? <div className="empty"><p>{t(filtered ? 'nothingHere' : 'noHistory')}</p></div> : (
+        <>
+          <ul className="history">
+            {attempts.map((a) => {
+              // Someone else's running attempt cannot be opened until it ends.
+              const running = a.status === 'in_progress';
+              const othersRunning = running && othersShown && a.userId !== page.viewerId;
+              return (
+                <li key={a.attemptId}>
+                  <a className="card history-row" href={othersRunning ? undefined : `#/attempt/${a.attemptId}`}>
+                    <div className="history-main">
+                      <strong>{a.examTitle}</strong>
+                      <span className="muted small">
+                        {othersShown && <>{a.userName} · </>}{date(a.startedAt)}
+                      </span>
+                    </div>
+                    <span className={`badge ${a.status}`}>{t(`status_${a.status}`)}</span>
+                    {running ? (
+                      !othersRunning && <span className="history-score">{t('resume')} →</span>
+                    ) : (
+                      <div className="history-score">
+                        <strong>{num(a.score)} / {num(a.fullMarks)}</strong>
+                        <span className="muted small">
+                          {t('correct')} {num(a.correctCount)} · {t('wrong')} {num(a.wrongCount)} · {t('skipped')} {num(a.skippedCount)}
+                          {' · '}{formatDuration(a.timeTakenSeconds ?? 0, num)}
+                        </span>
+                      </div>
+                    )}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+          <Pagination page={page.page} pageSize={page.pageSize} total={page.total} onPage={(p) => setFilter('page', p)} />
+        </>
       )}
     </section>
   );

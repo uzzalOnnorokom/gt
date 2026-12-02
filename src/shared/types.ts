@@ -84,6 +84,22 @@ export type AttemptResult = {
   score: number;
 };
 
+export type HistoryItem = AttemptResult & { userId: number; userName: string };
+
+/**
+ * One page of history, plus the exams attempted in view for the exam filter.
+ * users is filled only for admins: everyone who has attempted an exam.
+ */
+export type HistoryPage = {
+  items: HistoryItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  exams: { id: number; title: string; ownerName: string }[];
+  users: { id: number; name: string; email: string | null }[];
+  viewerId: number;
+};
+
 export type AttemptQuestion = {
   position: number;
   prompt: string;
@@ -99,6 +115,8 @@ export type Attempt = {
   id: number;
   examId: number;
   examTitle: string;
+  /** Set when an admin is reviewing someone else's attempt. */
+  ownerName: string | null;
   status: AttemptStatus;
   startedAt: string;
   deadlineAt: string;

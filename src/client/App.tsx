@@ -84,7 +84,7 @@ function renderPage({ path, query }: Route, user: User) {
     case 'attempt':
       return <AttemptPage key={a} attemptId={Number(a)} />;
     case 'history':
-      return <HistoryPage />;
+      return <HistoryPage query={query} isAdmin={user.isAdmin} />;
     case 'progress':
       return <ProgressPage />;
     default:

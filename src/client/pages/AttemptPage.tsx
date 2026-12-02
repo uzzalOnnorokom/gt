@@ -368,13 +368,20 @@ function ReviewView({ attempt }: { attempt: Attempt }) {
       <div className="page-head">
         <div>
           <h1>{attempt.examTitle}</h1>
+          {attempt.ownerName && <span className="muted small">{t('attemptBy', { name: attempt.ownerName })} · </span>}
           <span className={`badge ${result.status}`}>{t(`status_${result.status}`)}</span>
           <span className="muted small"> · {t('timeTaken')}: {formatDuration(result.timeTakenSeconds ?? 0, num)}</span>
         </div>
-        <div className="actions">
-          <a className="btn ghost" href="#/">{t('backToExams')}</a>
-          <button type="button" className="btn primary" onClick={retake}>{t('retake')}</button>
-        </div>
+        {attempt.ownerName ? (
+          <div className="actions">
+            <button type="button" className="btn ghost" onClick={() => history.back()}>← {t('navHistory')}</button>
+          </div>
+        ) : (
+          <div className="actions">
+            <a className="btn ghost" href="#/">{t('backToExams')}</a>
+            <button type="button" className="btn primary" onClick={retake}>{t('retake')}</button>
+          </div>
+        )}
       </div>
       {message && <div className="notice error">{message}</div>}
 

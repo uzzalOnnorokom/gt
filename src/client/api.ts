@@ -13,6 +13,7 @@ import type {
   Catalog,
   ClassNode,
   ExamSummary,
+  HistoryPage,
   PlacementChange,
   NewExam,
   QuestionDetail,
@@ -72,7 +73,7 @@ export const api = {
     request<void>('PUT', `/api/attempts/${id}/answers`, { answers }, keepalive),
   submit: (id: number, answers: AnswerChange[]) =>
     request<AttemptResult>('POST', `/api/attempts/${id}/submit`, { answers }),
-  history: () => request<AttemptResult[]>('GET', '/api/attempts'),
+  history: (query: URLSearchParams) => request<HistoryPage>('GET', `/api/attempts?${query}`),
   topicStats: () => request<TopicPerformance[]>('GET', '/api/stats/topics'),
 
   bank: {
