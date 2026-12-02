@@ -367,10 +367,11 @@ api.post('/exams/:id/attempts', async (c) => {
   return c.json({ attemptId: (await activeAttempt())!.id }, 201);
 });
 
-const HISTORY_PAGE_SIZE = 20;
+// The first size is the default; the client offers the same list.
+const HISTORY_PAGE_SIZES = [10, 20, 50, 100];
 const STATUSES: AttemptStatus[] = ['in_progress', 'submitted', 'expired'];
 
-// exam=3 and status=submitted narrow the list; either may be left out.
+// exam=3 and status=submitted narrow the list; either may be left out. size=50 picks the page size.
 // Admins also pass user=all for everyone or user=7 for one user; without it they see their own.
 api.get('/attempts', async (c) => {
   const userId = c.get('userId');
@@ -378,6 +379,8 @@ api.get('/attempts', async (c) => {
   const db = c.env.DB;
   const query = c.req.query();
   const page = Math.max(1, Number.parseInt(query.page ?? '1', 10) || 1);
+  const askedSize = Number.parseInt(query.size ?? '', 10);
+  const pageSize = HISTORY_PAGE_SIZES.includes(askedSize) ? askedSize : HISTORY_PAGE_SIZES[0];
   const examId = Number.parseInt(query.exam ?? '0', 10) || 0;
   const status = STATUSES.includes(query.status as AttemptStatus) ? query.status : '';
   const asked = query.user === 'all' ? 0 : Number.parseInt(query.user ?? '', 10);
@@ -390,7 +393,7 @@ api.get('/attempts', async (c) => {
       `SELECT r.*, u.display_name AS user_name FROM exam_attempt_result AS r
        JOIN app_user AS u ON u.id = r.user_id ${where}
        ORDER BY r.started_at DESC, r.attempt_id DESC LIMIT ?4 OFFSET ?5`,
-    ).bind(scope, examId, status, HISTORY_PAGE_SIZE, (page - 1) * HISTORY_PAGE_SIZE),
+    ).bind(scope, examId, status, pageSize, (page - 1) * pageSize),
     db.prepare(`SELECT count(*) AS n FROM exam_attempt_result AS r ${where}`).bind(scope, examId, status),
     db.prepare(
       `SELECT e.id, e.title, u.display_name AS owner_name FROM exam AS e
@@ -410,7 +413,7 @@ api.get('/attempts', async (c) => {
     })),
     total: count.results[0].n,
     page,
-    pageSize: HISTORY_PAGE_SIZE,
+    pageSize,
     exams: exams.results.map((e) => ({ id: e.id, title: e.title, ownerName: e.owner_name })),
     users: users.results,
     viewerId: userId,

@@ -102,6 +102,33 @@ export function Pagination({ page, pageSize, total, onPage }: {
   );
 }
 
+/** Page sizes a list offers; the first is the default. The server accepts the same set for history. */
+export const PAGE_SIZES = [10, 20, 50, 100];
+
+export function PageSizeSelect({ value, onChange }: { value: number; onChange: (size: number) => void }) {
+  const { t } = useI18n();
+  return (
+    <select className="page-size" value={value} onChange={(e) => onChange(Number(e.target.value))}>
+      {PAGE_SIZES.map((n) => <option key={n} value={n}>{t('perPage', { n })}</option>)}
+    </select>
+  );
+}
+
+/** Pages a list that is already loaded; goes back to page 1 whenever resetKey or the page size changes. */
+export function usePagedList<T>(items: T[], resetKey: string) {
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [resetKey, pageSize]);
+  const current = Math.min(page, Math.max(1, Math.ceil(items.length / pageSize)));
+  return {
+    pageItems: items.slice((current - 1) * pageSize, current * pageSize),
+    page: current,
+    pageSize,
+    setPage,
+    setPageSize,
+  };
+}
+
 export type PickerItem = { id: number; label: string; count?: number };
 
 /**

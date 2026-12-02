@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import type { BankTopic } from '../../../shared/types';
 import { api, ApiError } from '../../api';
 import { LoadError, Loading, useLoad } from '../../common';
-import { Modal } from '../../components';
+import { Modal, PageSizeSelect, Pagination, usePagedList } from '../../components';
 import { useI18n } from '../../i18n';
 import { href } from '../../router';
 
@@ -20,6 +20,7 @@ export function TopicsPage({ isAdmin }: { isAdmin: boolean }) {
     const q = search.trim().toLowerCase();
     return (topics ?? []).filter((x) => !q || x.name.toLowerCase().includes(q) || x.slug.includes(q));
   }, [topics, search]);
+  const paged = usePagedList(visible, search);
 
   if (error) return <LoadError onRetry={reload} />;
   if (!topics) return <Loading />;
@@ -50,6 +51,7 @@ export function TopicsPage({ isAdmin }: { isAdmin: boolean }) {
 
       <div className="toolbar">
         <input type="search" placeholder={t('search')} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <PageSizeSelect value={paged.pageSize} onChange={paged.setPageSize} />
       </div>
 
       <div className="card table-wrap">
@@ -63,7 +65,7 @@ export function TopicsPage({ isAdmin }: { isAdmin: boolean }) {
             </tr>
           </thead>
           <tbody>
-            {visible.map((topic) => (
+            {paged.pageItems.map((topic) => (
               <tr key={topic.id}>
                 <td>
                   <a href={href('/bank/questions', { topic: topic.id })} className="row-title">{topic.name}</a>
@@ -82,6 +84,7 @@ export function TopicsPage({ isAdmin }: { isAdmin: boolean }) {
           </tbody>
         </table>
       </div>
+      <Pagination page={paged.page} pageSize={paged.pageSize} total={visible.length} onPage={paged.setPage} />
 
       {editing && (
         <TopicForm

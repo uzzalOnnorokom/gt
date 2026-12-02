@@ -1,6 +1,6 @@
 import { api } from '../api';
 import { formatDuration, LoadError, Loading, useLoad } from '../common';
-import { Pagination } from '../components';
+import { PageSizeSelect, Pagination } from '../components';
 import { useI18n } from '../i18n';
 import { navigate } from '../router';
 
@@ -15,6 +15,8 @@ export function HistoryPage({ query, isAdmin }: { query: URLSearchParams; isAdmi
   // An admin looking past their own attempts sees whose each one is.
   const othersShown = isAdmin && Boolean(query.get('user'));
   const filtered = Boolean(query.get('exam') || query.get('status') || query.get('user'));
+  // Clearing filters keeps the chosen page size.
+  const clearFilters = () => navigate('/history', { size: query.get('size') });
 
   if (error) return <LoadError onRetry={reload} />;
   if (!page) return <Loading />;
@@ -52,8 +54,9 @@ export function HistoryPage({ query, isAdmin }: { query: URLSearchParams; isAdmi
             <option value="expired">{t('status_expired')}</option>
             <option value="in_progress">{t('status_in_progress')}</option>
           </select>
+          <PageSizeSelect value={page.pageSize} onChange={(size) => setFilter('size', size)} />
           {filtered && (
-            <button type="button" className="link small" onClick={() => navigate('/history')}>{t('clearFilters')}</button>
+            <button type="button" className="link small" onClick={clearFilters}>{t('clearFilters')}</button>
           )}
         </div>
       )}

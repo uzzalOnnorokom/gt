@@ -263,8 +263,8 @@ p { margin: 0.25rem 0; }
 /* Forms */
 .new-exam { display: grid; gap: 1rem; }
 .new-exam .page-head { margin-bottom: 0; }
-.form-card { padding: 1.25rem; display: grid; gap: 1.25rem; }
-.field { display: grid; gap: 0.4rem; border: 0; padding: 0; margin: 0; min-width: 0; }
+.form-card { padding: 1.25rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; border: 0; padding: 0; margin: 0; min-width: 0; }
 .field > span, .field > legend { font-weight: 600; font-size: 0.9rem; padding: 0; margin-bottom: 0.4rem; }
 .field.compact { max-width: 12rem; }
 input[type='text'], input[type='number'], input[type='search'] {
@@ -565,6 +565,23 @@ button.option:hover { border-color: var(--primary); }
   .history-score { justify-items: start; text-align: left; flex-basis: 100%; }
   .topic-row { flex-direction: column; align-items: stretch; gap: 0.5rem; }
   .topic-meter { width: 100%; }
+  .question-row { padding: 0.75rem 0.85rem; }
+  /* The class › subject › chapter line gets its own row below the id and badges. */
+  .question-row-head { flex-wrap: wrap; row-gap: 0.2rem; }
+  .question-row-head .placement-line { order: 1; flex-basis: 100%; max-width: 100%; }
+  /* The Excel guide reads as one block per column: name and badge, then what it holds. */
+  .table.guide, .table.guide tbody { display: block; }
+  .table.guide thead { display: none; }
+  .table.guide tr {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 0.3rem 0.6rem;
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .table.guide td { padding: 0; border: 0; }
+  .table.guide td:nth-child(n + 3) { grid-column: 1 / -1; }
 }
 
 /* Question bank */
@@ -609,7 +626,8 @@ textarea { width: 100%; resize: vertical; line-height: 1.5; }
 .row-actions .btn { margin-left: 0.25rem; }
 
 .question-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
-.question-row { display: grid; gap: 0.35rem; padding: 0.85rem 1.1rem; color: var(--text); }
+/* minmax(0, …) lets the one-line placement shrink instead of widening the card. */
+.question-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; padding: 0.85rem 1.1rem; color: var(--text); }
 .question-row:hover { border-color: var(--primary); }
 .question-row-head { display: flex; align-items: center; gap: 0.5rem; }
 .question-row-prompt {
@@ -723,6 +741,7 @@ textarea { width: 100%; resize: vertical; line-height: 1.5; }
 .question-rows li.selectable > .card { flex: 1; min-width: 0; }
 .row-check { margin-top: 1.05rem; width: 17px; height: 17px; accent-color: var(--primary); flex: none; }
 .toolbar.filters select, .toolbar.filters .multiselect { flex: 1 1 170px; }
+.toolbar select.page-size { flex: 0 0 auto; }
 .users { display: grid; gap: 1rem; }
 .users .page-head, .users .toolbar { margin-bottom: 0; }
 .users .row-title { display: inline; margin-right: 0.4rem; }
@@ -784,6 +803,11 @@ input[type='file'] { font: inherit; }
 .notice.info { background: var(--primary-soft); color: var(--primary); }
 
 .question-form { display: grid; gap: 1rem; }
+/*
+ * A page laid out as a one-column grid otherwise grows to its widest content (a long
+ * select option, a wide table), pushing it past a phone screen. minmax(0, …) caps it.
+ */
+.new-exam, .classes, .users, .imports, .question-form { grid-template-columns: minmax(0, 1fr); }
 .question-form .page-head, .question-form .back-link { margin-bottom: 0; }
 .option-editor { display: grid; gap: 0.5rem; margin-bottom: 0.5rem; }
 .option-edit {
