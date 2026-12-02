@@ -641,6 +641,7 @@ textarea { width: 100%; resize: vertical; line-height: 1.5; }
 .question-row .chips { margin: 0; }
 .badge.type-mcq { background: var(--primary-soft); color: var(--primary); }
 .badge.type-written { background: var(--mark-soft); color: var(--mark); }
+.chip.subject-topic-chip { background: var(--primary-soft); color: var(--primary); }
 .badge.category-board { background: var(--mark-soft); color: var(--mark); }
 .badge.category-govt_it { background: var(--primary-soft); color: var(--primary); }
 .link-chip { color: var(--primary); }
@@ -824,7 +825,8 @@ input[type='file'] { font: inherit; }
 .option-edit input[type='radio'] { accent-color: var(--good); width: 18px; height: 18px; flex: none; }
 .option-edit input[type='text'] { flex: 1; min-width: 0; }
 .option-edit input[readonly] { background: var(--surface-2); }
-.occurrence { display: grid; grid-template-columns: 2fr 2fr 1fr auto; gap: 0.5rem; align-items: center; }
+/* minmax(0, …): a long source exam name in the select must not widen the row. */
+.occurrence { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr) auto; gap: 0.5rem; align-items: center; }
 
 .modal-backdrop {
   position: fixed;
@@ -865,5 +867,5 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
   .mobilebar .btn { font-size: 1.15rem; }
   .content { padding: 1.25rem 1rem 3rem; }
   .detail-grid { grid-template-columns: 1fr; }
-  .occurrence { grid-template-columns: 1fr; padding-bottom: 0.75rem; border-bottom: 1px solid var(--border); }
+  .occurrence { grid-template-columns: minmax(0, 1fr); padding-bottom: 0.75rem; border-bottom: 1px solid var(--border); }
 }

@@ -33,7 +33,8 @@ export class ApiError extends Error {
 
 // Called with 'unauthorized', or 'not_allowed' when the user's email was taken off the allowed list.
 /** The API path segment for each level of the class → subject → chapter tree. */
-export type PlacementLevel = 'classes' | 'subjects' | 'chapters';
+/** A node of the class tree, named as its API path. Subject topics live at /subject-topics, apart from tags at /topics. */
+export type PlacementLevel = 'classes' | 'subjects' | 'chapters' | 'subject-topics';
 
 let onUnauthorized: (code: string) => void = () => {};
 export const setUnauthorizedHandler = (handler: (code: string) => void) => {
@@ -82,6 +83,8 @@ export const api = {
     createSubject: (classId: number, name: string) => request<{ id: number }>('POST', '/api/bank/subjects', { classId, name }),
     createChapter: (subjectId: number, name: string) =>
       request<{ id: number }>('POST', '/api/bank/chapters', { subjectId, name }),
+    createSubjectTopic: (subjectId: number, name: string) =>
+      request<{ id: number }>('POST', '/api/bank/subject-topics', { subjectId, name }),
     renameNode: (kind: PlacementLevel, id: number, name: string) =>
       request<void>('PUT', `/api/bank/${kind}/${id}`, { name }),
     deleteNode: (kind: PlacementLevel, id: number) => request<void>('DELETE', `/api/bank/${kind}/${id}`),

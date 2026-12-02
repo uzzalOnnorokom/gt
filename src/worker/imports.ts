@@ -165,6 +165,8 @@ function draftFromRow(row: ImportSheetRow, lookups: Lookups): { draft: QuestionI
       answerOrigin: origin.startsWith('pub') || origin.startsWith('প্রকাশ') ? 'published' : 'worked',
       answerSourceUrl: fields.answerSourceUrl ?? null,
       topicIds: [...new Set(topicIds)],
+      // Topics are set on the question page after approval; the sheet has no column for them.
+      subjectTopicIds: [],
       sources,
     },
     notes,

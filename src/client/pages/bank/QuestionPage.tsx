@@ -142,6 +142,15 @@ export function QuestionPage({ questionId, isAdmin }: { questionId: number; isAd
               <> · <a href={q.answerSourceUrl} target="_blank" rel="noreferrer">{t('seeSource')} ↗</a></>
             )}
           </p>
+          <h2 className="spaced">{t('subjectTopics')}</h2>
+          {q.subjectTopics.length ? (
+            <div className="chips">
+              {q.subjectTopics.map((x) => (
+                <a key={x.id} className="chip link-chip"
+                  href={href('/bank/questions', { class: q.classId, subject: q.subjectId, stopic: x.id })}>{x.name}</a>
+              ))}
+            </div>
+          ) : <p className="muted">—</p>}
           <h2 className="spaced">{t('navBankTopics')}</h2>
           {isAdmin ? <TagEditor questionId={q.id} topics={q.topics} onSaved={reload} /> : q.topics.length ? (
             <div className="chips">

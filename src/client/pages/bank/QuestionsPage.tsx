@@ -31,6 +31,7 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
   const sourceIds = idsOf('source');
   const subjectIds = idsOf('subject');
   const chapterIds = idsOf('chapter');
+  const subjectTopicIds = idsOf('stopic');
   const classId = Number(query.get('class')) || null;
 
   // Subjects of the chosen class, or of every class (named with their class) when none is chosen.
@@ -45,6 +46,11 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
     { id: -1, label: t('noChapter') },
     ...chapterSubjects.flatMap((s) => s.chapters.map((h) => ({ id: h.id, label: `${s.name} › ${h.name}`, count: h.questionCount }))),
   ];
+  // Topics of the chosen subjects, or of every shown subject; the same name in two subjects shows its subject.
+  const subjectTopicItems = [
+    { id: -1, label: t('noSubjectTopic') },
+    ...chapterSubjects.flatMap((s) => s.topics.map((x) => ({ id: x.id, label: `${s.name} › ${x.name}`, count: x.questionCount }))),
+  ];
   const topicItems = (topics ?? []).map((x) => ({ id: x.id, label: x.name, count: x.questionCount }));
   const sourceItems = [
     { id: -1, label: t('unknownSource') },
@@ -55,6 +61,7 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
   const chips = [
     ...chip('subject', subjectIds, subjectItems),
     ...chip('chapter', chapterIds, chapterItems),
+    ...chip('stopic', subjectTopicIds, subjectTopicItems),
     ...chip('topic', topicIds, topicItems),
     ...chip('source', sourceIds, sourceItems),
   ].filter((c) => c.label);
@@ -81,7 +88,7 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
 
       <div className="toolbar filters">
         <input type="search" placeholder={t('search')} value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select value={classId ?? ''} onChange={(e) => setFilters({ class: e.target.value, subject: null, chapter: null })}>
+        <select value={classId ?? ''} onChange={(e) => setFilters({ class: e.target.value, subject: null, chapter: null, stopic: null })}>
           <option value="">{t('allClasses')}</option>
           {classes?.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
         </select>
@@ -91,7 +98,7 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
           searchLabel={t('search')}
           items={subjectItems}
           selected={subjectIds}
-          onChange={(ids) => setFilters({ subject: ids.join(','), chapter: null })}
+          onChange={(ids) => setFilters({ subject: ids.join(','), chapter: null, stopic: null })}
         />
         <MultiSelect
           label={t('chapterName')}
@@ -100,6 +107,14 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
           items={chapterItems}
           selected={chapterIds}
           onChange={(ids) => setIds('chapter', ids)}
+        />
+        <MultiSelect
+          label={t('subjectTopics')}
+          allLabel={t('allSubjectTopics')}
+          searchLabel={t('searchSubjectTopics')}
+          items={subjectTopicItems}
+          selected={subjectTopicIds}
+          onChange={(ids) => setIds('stopic', ids)}
         />
         <select value={query.get('type') ?? ''} onChange={(e) => setFilter('type', e.target.value)}>
           <option value="">{t('allTypes')}</option>
@@ -185,8 +200,10 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
                     <span className="muted small push-right">{t('sourcesN', { n: q.sourceCount })}</span>
                   </div>
                   <p className="question-row-prompt">{q.prompt}</p>
-                  {q.topics.length > 0 && (
+                  {q.subjectTopics.length + q.topics.length > 0 && (
                     <div className="chips">
+                      {q.subjectTopics.slice(0, 3).map((name) => <span key={`s-${name}`} className="chip subject-topic-chip">{name}</span>)}
+                      {q.subjectTopics.length > 3 && <span className="chip subject-topic-chip">+{num(q.subjectTopics.length - 3)}</span>}
                       {q.topics.slice(0, 4).map((name) => <span key={name} className="chip">{name}</span>)}
                       {q.topics.length > 4 && <span className="chip">+{num(q.topics.length - 4)}</span>}
                     </div>

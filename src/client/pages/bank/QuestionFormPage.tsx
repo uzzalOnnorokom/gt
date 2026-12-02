@@ -93,6 +93,9 @@ export function QuestionForm({ classes, topics, sources, initial, locked = false
   const [answerOrigin, setAnswerOrigin] = useState<AnswerOrigin>(initial?.answerOrigin ?? 'worked');
   const [answerSourceUrl, setAnswerSourceUrl] = useState(initial?.answerSourceUrl ?? '');
   const [topicIds, setTopicIds] = useState<number[]>(initial?.topicIds ?? []);
+  const [subjectTopicIds, setSubjectTopicIds] = useState<number[]>(initial?.subjectTopicIds ?? []);
+  // Only the chosen subject's topics can be picked; ones left from another subject are dropped on save.
+  const subjectTopics = classes.flatMap((k) => k.subjects).find((s) => s.id === placement.subjectId)?.topics ?? [];
   const [occurrences, setOccurrences] = useState<Occurrence[]>(
     (initial?.sources ?? []).map((s, key) => ({ ...s, key })),
   );
@@ -134,6 +137,7 @@ export function QuestionForm({ classes, topics, sources, initial, locked = false
         answerOrigin,
         answerSourceUrl: answerSourceUrl.trim() || null,
         topicIds,
+        subjectTopicIds: subjectTopicIds.filter((id) => subjectTopics.some((x) => x.id === id)),
         sources: occurrences.filter((o) => o.examOriginId > 0)
           .map(({ examOriginId, sourceUrl, locator }) => ({ examOriginId, sourceUrl, locator })),
       });
@@ -229,6 +233,20 @@ export function QuestionForm({ classes, topics, sources, initial, locked = false
               onChange={(e) => setAnswerSourceUrl(e.target.value)} />
           </label>
         </div>
+      </div>
+
+      <div className="card form-card">
+        {placement.subjectId === null ? <p className="muted small">{t('topicsNeedSubject')}</p> : subjectTopics.length === 0 ? (
+          <p className="muted small">{t('noSubjectTopics')}</p>
+        ) : (
+          <Picker
+            label={t('subjectTopics')}
+            searchLabel={t('searchSubjectTopics')}
+            items={subjectTopics.map((x) => ({ id: x.id, label: x.name }))}
+            selected={subjectTopicIds.filter((id) => subjectTopics.some((x) => x.id === id))}
+            onChange={setSubjectTopicIds}
+          />
+        )}
       </div>
 
       <div className="card form-card">

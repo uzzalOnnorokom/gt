@@ -15,7 +15,16 @@ export type AllowedEmail = {
 // Class → subject → chapter. Every question has a class; subject and chapter are optional.
 
 export type ChapterNode = { id: number; name: string; questionCount: number; mcqCount: number };
-export type SubjectNode = { id: number; name: string; questionCount: number; mcqCount: number; chapters: ChapterNode[] };
+/** A topic of one subject; unlike a tag it belongs to that subject and its class. */
+export type SubjectTopicNode = ChapterNode;
+export type SubjectNode = {
+  id: number;
+  name: string;
+  questionCount: number;
+  mcqCount: number;
+  chapters: ChapterNode[];
+  topics: SubjectTopicNode[];
+};
 export type ClassNode = { id: number; name: string; questionCount: number; mcqCount: number; subjects: SubjectNode[] };
 
 export type Topic = { id: number; slug: string; name: string; mcqCount: number };
@@ -189,6 +198,7 @@ export type QuestionListItem = {
   subjectName: string | null;
   chapterName: string | null;
   topics: string[];
+  subjectTopics: string[];
   sourceCount: number;
   archived: boolean;
 };
@@ -209,13 +219,15 @@ export type QuestionInput = {
   answerOrigin: AnswerOrigin;
   answerSourceUrl: string | null;
   topicIds: number[];
+  /** Topics of the question's subject; optional, and empty when the question has no subject. */
+  subjectTopicIds: number[];
   sources: QuestionOccurrence[];
 };
 
 /** Why a question draft cannot be saved yet. */
 export type QuestionProblem =
   | 'class' | 'chapter' | 'type' | 'prompt' | 'explanation' | 'answer' | 'options' | 'options_duplicate' | 'answer_not_option'
-  | 'answer_origin' | 'answer_source_url' | 'answer_source_missing' | 'topics' | 'sources';
+  | 'answer_origin' | 'answer_source_url' | 'answer_source_missing' | 'topics' | 'subject_topics' | 'sources';
 
 // Excel import: rows wait for review and become questions only when approved.
 
@@ -278,6 +290,7 @@ export type QuestionDetail = QuestionInput & {
   archivedAt: string | null;
   inUse: boolean;
   topics: { id: number; slug: string; name: string }[];
+  subjectTopics: { id: number; name: string }[];
   sourceDetails: (QuestionOccurrence & { year: number; organization: string; title: string })[];
   otherSources: { sourceUrl: string; locator: string; examTitle: string | null }[];
 };

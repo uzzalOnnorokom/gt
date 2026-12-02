@@ -8,7 +8,7 @@ import { useI18n } from '../../i18n';
 export type NameDialogState =
   | { mode: 'create'; level: 'classes' }
   | { mode: 'create'; level: 'subjects'; classId: number | null }
-  | { mode: 'create'; level: 'chapters'; subjectId: number }
+  | { mode: 'create'; level: 'chapters' | 'subject-topics'; subjectId: number }
   | { mode: 'rename'; level: PlacementLevel; id: number; name: string };
 
 export function NameDialog({ dialog, classes, onClose, onSaved }: {
@@ -25,7 +25,8 @@ export function NameDialog({ dialog, classes, onClose, onSaved }: {
   );
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const noun = t(dialog.level === 'classes' ? 'className' : dialog.level === 'subjects' ? 'subjectName' : 'chapterName');
+  const nouns = { classes: 'className', subjects: 'subjectName', chapters: 'chapterName', 'subject-topics': 'subjectTopicName' } as const;
+  const noun = t(nouns[dialog.level]);
   const pickClass = dialog.mode === 'create' && dialog.level === 'subjects';
 
   const submit = async (event: FormEvent) => {
@@ -36,6 +37,7 @@ export function NameDialog({ dialog, classes, onClose, onSaved }: {
       if (dialog.mode === 'rename') await api.bank.renameNode(dialog.level, dialog.id, name);
       else if (dialog.level === 'classes') await api.bank.createClass(name);
       else if (dialog.level === 'subjects') await api.bank.createSubject(classId!, name);
+      else if (dialog.level === 'subject-topics') await api.bank.createSubjectTopic(dialog.subjectId, name);
       else await api.bank.createChapter(dialog.subjectId, name);
       onSaved();
     } catch (e) {
@@ -76,7 +78,7 @@ export function NameDialog({ dialog, classes, onClose, onSaved }: {
 export function useDeleteNode() {
   const { t } = useI18n();
   return async (level: PlacementLevel, id: number, name: string): Promise<string | null | 'cancelled'> => {
-    if (!confirm(t('deleteNodeConfirm', { name }))) return 'cancelled';
+    if (!confirm(t(level === 'subject-topics' ? 'deleteSubjectTopicConfirm' : 'deleteNodeConfirm', { name }))) return 'cancelled';
     try {
       await api.bank.deleteNode(level, id);
       return null;

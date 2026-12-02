@@ -258,6 +258,8 @@ bank.get('/questions', async (c) => {
   const classId = Number.parseInt(query.class ?? '0', 10) || 0;
   const subjectIds = ids(query.subject);
   const chapterIds = ids(query.chapter);
+  // stopic=5,-1: questions with any of these subject topics; -1 means questions with no topic.
+  const subjectTopicIds = ids(query.stopic);
   const where = `
     WHERE (?1 = '' OR instr(lower(q.prompt), lower(?1)) > 0)
       AND (?7 = 0 OR q.class_id = ?7)
@@ -267,6 +269,11 @@ bank.get('/questions', async (c) => {
       AND (json_array_length(?9) = 0
            OR q.chapter_id IN (SELECT value FROM json_each(?9))
            OR (-1 IN (SELECT value FROM json_each(?9)) AND q.chapter_id IS NULL))
+      AND (json_array_length(?10) = 0
+           OR EXISTS (SELECT 1 FROM question_subject_topic AS st
+                      WHERE st.question_id = q.id AND st.subject_topic_id IN (SELECT value FROM json_each(?10)))
+           OR (-1 IN (SELECT value FROM json_each(?10))
+               AND NOT EXISTS (SELECT 1 FROM question_subject_topic AS st WHERE st.question_id = q.id)))
       AND (?2 = '' OR q.question_type = ?2)
       AND (json_array_length(?3) = 0 OR EXISTS (
            SELECT 1 FROM question_topic AS qt
@@ -278,7 +285,7 @@ bank.get('/questions', async (c) => {
       AND (q.archived_at IS NOT NULL) = ?6`;
   const params = [
     search, type, JSON.stringify(topics), JSON.stringify(sources), unknownSource, archived,
-    classId, JSON.stringify(subjectIds), JSON.stringify(chapterIds),
+    classId, JSON.stringify(subjectIds), JSON.stringify(chapterIds), JSON.stringify(subjectTopicIds),
   ];
   const [rows, count] = await c.env.DB.batch<any>([
     c.env.DB.prepare(
@@ -286,13 +293,15 @@ bank.get('/questions', async (c) => {
               k.name AS class_name, s.name AS subject_name, h.name AS chapter_name,
               (SELECT json_group_array(t.name) FROM question_topic AS qt
                JOIN topic AS t ON t.id = qt.topic_id WHERE qt.question_id = q.id) AS topics_json,
+              (SELECT json_group_array(t.name) FROM question_subject_topic AS st
+               JOIN subject_topic AS t ON t.id = st.subject_topic_id WHERE st.question_id = q.id) AS subject_topics_json,
               (SELECT count(*) FROM question_exam_origin AS m WHERE m.question_id = q.id) AS source_count
        FROM question AS q
        JOIN class AS k ON k.id = q.class_id
        LEFT JOIN subject AS s ON s.id = q.subject_id
        LEFT JOIN chapter AS h ON h.id = q.chapter_id
        ${where}
-       ORDER BY q.id DESC LIMIT ?10 OFFSET ?11`,
+       ORDER BY q.id DESC LIMIT ?11 OFFSET ?12`,
     ).bind(...params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
     c.env.DB.prepare(`SELECT count(*) AS n FROM question AS q ${where}`).bind(...params),
   ]);
@@ -305,6 +314,7 @@ bank.get('/questions', async (c) => {
       subjectName: q.subject_name,
       chapterName: q.chapter_name,
       topics: JSON.parse(q.topics_json),
+      subjectTopics: JSON.parse(q.subject_topics_json),
       sourceCount: q.source_count,
       archived: q.archived_at !== null,
     })),
@@ -319,7 +329,7 @@ bank.get('/questions/:id', async (c) => {
   const id = routeId(c.req.param('id'));
   if (id === null) return c.json({ error: 'not_found' }, 404);
   const db = c.env.DB;
-  const [question, topics, sources, others] = await db.batch<any>([
+  const [question, topics, subjectTopics, sources, others] = await db.batch<any>([
     db.prepare(
       `SELECT q.*, k.name AS class_name, s.name AS subject_name, h.name AS chapter_name,
               EXISTS (SELECT 1 FROM attempt_question WHERE question_id = q.id)
@@ -333,6 +343,10 @@ bank.get('/questions/:id', async (c) => {
     db.prepare(
       `SELECT t.id, t.slug, t.name FROM question_topic AS qt JOIN topic AS t ON t.id = qt.topic_id
        WHERE qt.question_id = ?1 ORDER BY t.name`,
+    ).bind(id),
+    db.prepare(
+      `SELECT t.id, t.name FROM question_subject_topic AS st JOIN subject_topic AS t ON t.id = st.subject_topic_id
+       WHERE st.question_id = ?1 ORDER BY t.position, t.name`,
     ).bind(id),
     db.prepare(
       `SELECT m.exam_origin_id, m.source_url, m.source_locator, e.exam_year, e.organization_name, e.exam_title
@@ -372,6 +386,8 @@ bank.get('/questions/:id', async (c) => {
     inUse: q.in_use === 1,
     topicIds: topics.results.map((t) => t.id),
     topics: topics.results,
+    subjectTopicIds: subjectTopics.results.map((t) => t.id),
+    subjectTopics: subjectTopics.results,
     sources: sources.results.map((s) => ({ examOriginId: s.exam_origin_id, sourceUrl: s.source_url, locator: s.source_locator })),
     sourceDetails: sources.results.map((s) => ({
       examOriginId: s.exam_origin_id,
@@ -430,6 +446,13 @@ export function checkQuestion(body: any): { input: QuestionInput; problems: [] }
   const topicIds = Array.isArray(body?.topicIds) && body.topicIds.every((x: unknown) => isInt(x, 1, Number.MAX_SAFE_INTEGER))
     ? [...new Set<number>(body.topicIds)] : null;
   if (!topicIds) problems.push('topics');
+  // Optional, so an import row without topics needs none. Whether each topic is in the
+  // question's subject is checked by the database (trg_question_subject_topic_insert).
+  const rawSubjectTopics = body?.subjectTopicIds ?? [];
+  const subjectTopicIds = Array.isArray(rawSubjectTopics) && rawSubjectTopics.length <= 100
+    && rawSubjectTopics.every((x: unknown) => isInt(x, 1, Number.MAX_SAFE_INTEGER))
+    ? [...new Set<number>(rawSubjectTopics)] : null;
+  if (!subjectTopicIds || (subjectTopicIds.length > 0 && subjectId === null)) problems.push('subject_topics');
   const rawSources: any[] = Array.isArray(body?.sources) && body.sources.length <= 50 ? body.sources : [];
   const sources = rawSources.map((s) => ({
     examOriginId: s?.examOriginId,
@@ -447,7 +470,8 @@ export function checkQuestion(body: any): { input: QuestionInput; problems: [] }
       subjectId: subjectId as number | null,
       chapterId: chapterId as number | null,
       type,
-      prompt: prompt!, options, answer: answer!, explanation: explanation!, answerOrigin, answerSourceUrl, topicIds: topicIds!, sources },
+      prompt: prompt!, options, answer: answer!, explanation: explanation!, answerOrigin, answerSourceUrl, topicIds: topicIds!,
+      subjectTopicIds: subjectTopicIds!, sources },
     problems: [],
   };
 }
@@ -467,9 +491,10 @@ export function insertQuestionStatements(db: D1Database, q: QuestionInput, hash:
   ];
 }
 
-/** Statements that make a question's topics and source exams match the input. */
+/** Statements that make a question's tags, topics and source exams match the input. */
 function linkStatements(db: D1Database, questionId: string, q: QuestionInput, bindId: unknown) {
   const topics = JSON.stringify(q.topicIds);
+  const subjectTopics = JSON.stringify(q.subjectTopicIds);
   const sources = JSON.stringify(q.sources);
   const kept = `(SELECT json_extract(value, '$.examOriginId') FROM json_each(?2))`;
   const occurrences = `SELECT ${questionId}, json_extract(value, '$.examOriginId'), json_extract(value, '$.sourceUrl'),
@@ -479,6 +504,10 @@ function linkStatements(db: D1Database, questionId: string, q: QuestionInput, bi
     db.prepare(`DELETE FROM question_topic WHERE question_id = ${questionId}`).bind(bindId),
     db.prepare(`INSERT INTO question_topic (question_id, topic_id) SELECT ${questionId}, value FROM json_each(?2)`)
       .bind(bindId, topics),
+    db.prepare(`DELETE FROM question_subject_topic WHERE question_id = ${questionId}`).bind(bindId),
+    db.prepare(
+      `INSERT INTO question_subject_topic (question_id, subject_topic_id) SELECT ${questionId}, value FROM json_each(?2)`,
+    ).bind(bindId, subjectTopics),
     db.prepare(`DELETE FROM question_exam_source WHERE question_id = ${questionId} AND exam_origin_id NOT IN ${kept}`)
       .bind(bindId, sources),
     db.prepare(`DELETE FROM question_exam_origin WHERE question_id = ${questionId} AND exam_origin_id NOT IN ${kept}`)

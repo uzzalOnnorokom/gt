@@ -3,7 +3,7 @@ import type { ClassNode } from '../shared/types';
 import { constraintError, isInt, routeId, text } from './bank';
 import type { AppEnv } from './session';
 
-// Classes, their subjects and the subjects' chapters. Mounted under the bank router, which lets
+// Classes, their subjects and the subjects' chapters and topics. Mounted under the bank router, which lets
 // any signed-in user read the tree (GET /classes) and requires an admin for everything else.
 export const hierarchy = new Hono<AppEnv>();
 
@@ -11,7 +11,7 @@ const COUNTS = `count(q.id) AS question_count, count(q.id) FILTER (WHERE q.quest
 
 hierarchy.get('/classes', async (c) => {
   const db = c.env.DB;
-  const [classes, subjects, chapters] = await db.batch<any>([
+  const [classes, subjects, chapters, topics] = await db.batch<any>([
     db.prepare(
       `SELECT k.id, k.name, ${COUNTS} FROM class AS k
        LEFT JOIN question AS q ON q.class_id = k.id AND q.archived_at IS NULL
@@ -27,6 +27,12 @@ hierarchy.get('/classes', async (c) => {
        LEFT JOIN question AS q ON q.chapter_id = h.id AND q.archived_at IS NULL
        GROUP BY h.id ORDER BY h.position, h.name`,
     ),
+    db.prepare(
+      `SELECT t.id, t.subject_id, t.name, ${COUNTS} FROM subject_topic AS t
+       LEFT JOIN question_subject_topic AS qt ON qt.subject_topic_id = t.id
+       LEFT JOIN question AS q ON q.id = qt.question_id AND q.archived_at IS NULL
+       GROUP BY t.id ORDER BY t.position, t.name`,
+    ),
   ]);
   const counts = (r: any) => ({ questionCount: r.question_count, mcqCount: r.mcq_count });
   const tree: ClassNode[] = classes.results.map((k) => ({
@@ -38,6 +44,7 @@ hierarchy.get('/classes', async (c) => {
       name: s.name,
       ...counts(s),
       chapters: chapters.results.filter((h) => h.subject_id === s.id).map((h) => ({ id: h.id, name: h.name, ...counts(h) })),
+      topics: topics.results.filter((t) => t.subject_id === s.id).map((t) => ({ id: t.id, name: t.name, ...counts(t) })),
     })),
   }));
   return c.json(tree);
@@ -62,7 +69,7 @@ async function create(c: Context<AppEnv>, sql: string, parentKey?: 'classId' | '
   }
 }
 
-async function rename(c: Context<AppEnv>, table: 'class' | 'subject' | 'chapter') {
+async function rename(c: Context<AppEnv>, table: 'class' | 'subject' | 'chapter' | 'subject_topic') {
   const id = routeId(c.req.param('id') ?? '');
   const body = await c.req.json().catch(() => null);
   const name = text(body?.name, 120);
@@ -90,9 +97,15 @@ hierarchy.post('/chapters', (c) => create(c,
    SELECT id, ?1, coalesce((SELECT max(position) FROM chapter WHERE subject_id = ?2), 0) + 1 FROM subject WHERE id = ?2
    RETURNING id`, 'subjectId'));
 
+hierarchy.post('/subject-topics', (c) => create(c,
+  `INSERT INTO subject_topic (subject_id, name, position)
+   SELECT id, ?1, coalesce((SELECT max(position) FROM subject_topic WHERE subject_id = ?2), 0) + 1 FROM subject WHERE id = ?2
+   RETURNING id`, 'subjectId'));
+
 hierarchy.put('/classes/:id', (c) => rename(c, 'class'));
 hierarchy.put('/subjects/:id', (c) => rename(c, 'subject'));
 hierarchy.put('/chapters/:id', (c) => rename(c, 'chapter'));
+hierarchy.put('/subject-topics/:id', (c) => rename(c, 'subject_topic'));
 
 // Deleting needs an empty node: move its questions (and remove its children) first.
 // Exam filters on a deleted exam are dropped; a live exam that uses the node blocks the delete.
@@ -124,7 +137,8 @@ hierarchy.delete('/subjects/:id', async (c) => {
   const db = c.env.DB;
   const usage = await db.prepare(
     `SELECT (SELECT count(*) FROM subject WHERE id = ?1) AS found,
-            (SELECT count(*) FROM chapter WHERE subject_id = ?1) AS chapters,
+            (SELECT count(*) FROM chapter WHERE subject_id = ?1)
+            + (SELECT count(*) FROM subject_topic WHERE subject_id = ?1) AS chapters,
             (SELECT count(*) FROM question WHERE subject_id = ?1) AS questions,
             (SELECT count(*) FROM exam_subject_filter AS f JOIN exam AS e ON e.id = f.exam_id
              WHERE f.subject_id = ?1 AND e.archived_at IS NULL) AS exams`,
@@ -158,4 +172,16 @@ hierarchy.delete('/chapters/:id', async (c) => {
     db.prepare('DELETE FROM chapter WHERE id = ?1').bind(id),
   ]);
   return c.body(null, 204);
+});
+
+// A topic is optional on its questions, so deleting one only takes it off them; the questions stay.
+hierarchy.delete('/subject-topics/:id', async (c) => {
+  const id = routeId(c.req.param('id'));
+  if (id === null) return c.json({ error: 'not_found' }, 404);
+  const db = c.env.DB;
+  const [, deleted] = await db.batch([
+    db.prepare('DELETE FROM question_subject_topic WHERE subject_topic_id = ?1').bind(id),
+    db.prepare('DELETE FROM subject_topic WHERE id = ?1').bind(id),
+  ]);
+  return deleted.meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
 });

@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n';
 import { href, navigate } from '../../router';
 import { NameDialog, useDeleteNode, type NameDialogState } from './placementShared';
 
-/** One subject and its chapters. */
+/** One subject, its chapters and its topics. */
 export function SubjectPage({ subjectId, isAdmin }: { subjectId: number; isAdmin: boolean }) {
   const { t, num } = useI18n();
   const { data: classes, error, reload } = useLoad(api.bank.classes);
@@ -19,7 +19,7 @@ export function SubjectPage({ subjectId, isAdmin }: { subjectId: number; isAdmin
   const subject = klass?.subjects.find((s) => s.id === subjectId);
   if (!klass || !subject) return <div className="empty"><p>{t('notFound')}</p></div>;
 
-  const remove = async (level: 'subjects' | 'chapters', id: number, name: string) => {
+  const remove = async (level: 'subjects' | 'chapters' | 'subject-topics', id: number, name: string) => {
     const result = await deleteNode(level, id, name);
     if (result === 'cancelled') return;
     setMessage(result);
@@ -47,6 +47,8 @@ export function SubjectPage({ subjectId, isAdmin }: { subjectId: number; isAdmin
               <button type="button" className="btn ghost danger" onClick={() => remove('subjects', subject.id, subject.name)}>{t('delete')}</button>
               <button type="button" className="btn primary"
                 onClick={() => setDialog({ mode: 'create', level: 'chapters', subjectId: subject.id })}>+ {t('newChapter')}</button>
+              <button type="button" className="btn primary"
+                onClick={() => setDialog({ mode: 'create', level: 'subject-topics', subjectId: subject.id })}>+ {t('newSubjectTopic')}</button>
             </>
           )}
         </div>
@@ -92,6 +94,46 @@ export function SubjectPage({ subjectId, isAdmin }: { subjectId: number; isAdmin
       )}
       {subject.questionCount > 0 && subject.chapters.length > 0 && (
         <p className="muted small">{t('chapterMoveHint')}</p>
+      )}
+
+      <h2 className="section-title">{t('subjectTopics')}</h2>
+      {subject.topics.length === 0 ? <div className="empty"><p>{t('noSubjectTopics')}</p></div> : (
+        <div className="card table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>{t('subjectTopicName')}</th>
+                <th className="num">{t('colQuestions')}</th>
+                <th className="num">{t('colMcq')}</th>
+                <th aria-label="actions" />
+              </tr>
+            </thead>
+            <tbody>
+              {subject.topics.map((x) => (
+                <tr key={x.id}>
+                  <td>
+                    <a className="row-title" href={href('/bank/questions', { class: klass.id, subject: subject.id, stopic: x.id })}>
+                      {x.name}
+                    </a>
+                  </td>
+                  <td className="num">{num(x.questionCount)}</td>
+                  <td className="num">{num(x.mcqCount)}</td>
+                  <td className="row-actions">
+                    {isAdmin && (
+                      <>
+                        <button type="button" className="btn ghost small"
+                          onClick={() => setDialog({ mode: 'rename', level: 'subject-topics', id: x.id, name: x.name })}>{t('edit')}</button>
+                        <button type="button" className="btn ghost small danger" onClick={() => remove('subject-topics', x.id, x.name)}>
+                          {t('delete')}
+                        </button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {dialog && <NameDialog dialog={dialog} onClose={() => setDialog(null)} onSaved={() => {
