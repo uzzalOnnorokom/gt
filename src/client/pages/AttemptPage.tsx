@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { AnswerChange, Attempt, AttemptQuestion } from '../../shared/types';
 import { api, ApiError } from '../api';
 import { formatDuration, LoadError, Loading, OPTION_LABELS, useLoad } from '../common';
+import { useConfirm } from '../confirm';
 import { useI18n } from '../i18n';
 import { navigate } from '../router';
 
@@ -39,6 +40,7 @@ type Answer = { selectedOption: string | null; markedForReview: boolean };
 
 function TakeView({ attempt, onFinished }: { attempt: Attempt; onFinished: () => void }) {
   const { t, num, lang } = useI18n();
+  const ask = useConfirm();
   const labels = OPTION_LABELS[lang];
   const questions = attempt.questions;
 
@@ -111,7 +113,13 @@ function TakeView({ attempt, onFinished }: { attempt: Attempt; onFinished: () =>
     if (submitting.current) return;
     if (confirmFirst) {
       const unanswered = [...answersRef.current.values()].filter((a) => a.selectedOption === null).length;
-      if (!confirm(unanswered ? t('submitConfirm', { n: unanswered }) : t('submitConfirmAll'))) return;
+      const ok = await ask({
+        title: t('submitTitle'),
+        message: unanswered ? t('submitConfirm', { n: unanswered }) : t('submitConfirmAll'),
+        confirmLabel: t('submit'),
+      });
+      // Time may have run out, and the attempt been submitted, while the dialog was open.
+      if (!ok || submitting.current) return;
     }
     submitting.current = true;
     setIsSubmitting(true);
@@ -124,7 +132,7 @@ function TakeView({ attempt, onFinished }: { attempt: Attempt; onFinished: () =>
       setIsSubmitting(false);
       setSaveState('failed');
     }
-  }, [attempt.id, onFinished, t]);
+  }, [attempt.id, onFinished, t, ask]);
 
   useEffect(() => {
     if (secondsLeft <= 1) void submit(false);

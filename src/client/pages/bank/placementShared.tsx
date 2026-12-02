@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { ClassNode } from '../../../shared/types';
 import { api, ApiError, type PlacementLevel } from '../../api';
 import { Modal } from '../../components';
+import { useConfirm } from '../../confirm';
 import { useI18n } from '../../i18n';
 
 /** What the name dialog does: add a class, subject or chapter, or rename one. */
@@ -77,8 +78,10 @@ export function NameDialog({ dialog, classes, onClose, onSaved }: {
 /** Asks, deletes, and returns null on success or the message explaining why it was refused. */
 export function useDeleteNode() {
   const { t } = useI18n();
+  const ask = useConfirm();
   return async (level: PlacementLevel, id: number, name: string): Promise<string | null | 'cancelled'> => {
-    if (!confirm(t(level === 'subject-topics' ? 'deleteSubjectTopicConfirm' : 'deleteNodeConfirm', { name }))) return 'cancelled';
+    const message = t(level === 'subject-topics' ? 'deleteSubjectTopicConfirm' : 'deleteNodeConfirm', { name });
+    if (!await ask({ message, tone: 'danger' })) return 'cancelled';
     try {
       await api.bank.deleteNode(level, id);
       return null;

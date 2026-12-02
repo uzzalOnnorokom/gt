@@ -3,6 +3,7 @@ import type { BankSource } from '../../../shared/types';
 import { api, ApiError } from '../../api';
 import { LoadError, Loading, useLoad } from '../../common';
 import { Modal } from '../../components';
+import { useConfirm } from '../../confirm';
 import { useI18n } from '../../i18n';
 import { href } from '../../router';
 
@@ -11,6 +12,7 @@ export const sourceName = (s: { organization: string; year: number; title: strin
 
 export function SourcesPage({ isAdmin }: { isAdmin: boolean }) {
   const { t, num } = useI18n();
+  const ask = useConfirm();
   const { data: sources, error, reload } = useLoad(api.bank.sources);
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<BankSource | 'new' | null>(null);
@@ -25,7 +27,7 @@ export function SourcesPage({ isAdmin }: { isAdmin: boolean }) {
   if (!sources) return <Loading />;
 
   const remove = async (source: BankSource) => {
-    if (!confirm(t('deleteSourceConfirm', { name: sourceName(source) }))) return;
+    if (!await ask({ message: t('deleteSourceConfirm', { name: sourceName(source) }), tone: 'danger' })) return;
     setMessage(null);
     try {
       await api.bank.deleteSource(source.id);

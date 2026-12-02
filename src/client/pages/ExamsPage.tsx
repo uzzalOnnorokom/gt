@@ -2,11 +2,13 @@ import { useState } from 'react';
 import type { ExamSummary } from '../../shared/types';
 import { api, ApiError } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
+import { useConfirm } from '../confirm';
 import { useI18n } from '../i18n';
 import { navigate } from '../router';
 
 export function ExamsPage() {
   const { t } = useI18n();
+  const ask = useConfirm();
   const { data: exams, error, reload } = useLoad(api.exams);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -24,7 +26,7 @@ export function ExamsPage() {
   };
 
   const archive = async (exam: ExamSummary) => {
-    if (!confirm(t('archiveConfirm', { title: exam.title }))) return;
+    if (!await ask({ message: t('archiveConfirm', { title: exam.title }), tone: 'danger' })) return;
     await api.archiveExam(exam.id).catch(() => setMessage(t('genericError')));
     reload();
   };

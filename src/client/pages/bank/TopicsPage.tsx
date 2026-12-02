@@ -3,6 +3,7 @@ import { TOPIC_CATEGORIES, type BankTopic, type TopicCategory } from '../../../s
 import { api, ApiError } from '../../api';
 import { LoadError, Loading, useLoad } from '../../common';
 import { Modal, PageSizeSelect, Pagination, usePagedList } from '../../components';
+import { useConfirm } from '../../confirm';
 import { useI18n } from '../../i18n';
 import { href } from '../../router';
 
@@ -11,6 +12,7 @@ export const slugify = (value: string) =>
 
 export function TopicsPage({ isAdmin }: { isAdmin: boolean }) {
   const { t, num } = useI18n();
+  const ask = useConfirm();
   const { data: topics, error, reload } = useLoad(api.bank.topics);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<TopicCategory | ''>('');
@@ -28,7 +30,7 @@ export function TopicsPage({ isAdmin }: { isAdmin: boolean }) {
   if (!topics) return <Loading />;
 
   const remove = async (topic: BankTopic) => {
-    if (!confirm(t('deleteTopicConfirm', { name: topic.name }))) return;
+    if (!await ask({ message: t('deleteTopicConfirm', { name: topic.name }), tone: 'danger' })) return;
     setMessage(null);
     try {
       await api.bank.deleteTopic(topic.id);

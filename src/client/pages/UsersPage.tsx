@@ -2,11 +2,13 @@ import { useState, type FormEvent } from 'react';
 import type { AllowedEmail } from '../../shared/types';
 import { api } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
+import { useConfirm } from '../confirm';
 import { useI18n } from '../i18n';
 
 /** Admins choose which Google emails may sign in. */
 export function UsersPage() {
   const { t, date } = useI18n();
+  const ask = useConfirm();
   const { data: emails, error, reload } = useLoad(api.admin.allowedEmails);
   const [text, setText] = useState('');
   const [search, setSearch] = useState('');
@@ -36,7 +38,7 @@ export function UsersPage() {
   };
 
   const remove = async (entry: AllowedEmail) => {
-    if (!confirm(t('removeEmailConfirm', { email: entry.email }))) return;
+    if (!await ask({ message: t('removeEmailConfirm', { email: entry.email }), tone: 'danger', confirmLabel: t('remove') })) return;
     try {
       await api.admin.removeAllowedEmail(entry.email);
       reload();

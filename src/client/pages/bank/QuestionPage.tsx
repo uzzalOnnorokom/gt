@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../../api';
 import { LoadError, Loading, OPTION_LABELS, useLoad } from '../../common';
 import { MultiSelect } from '../../components';
+import { useConfirm } from '../../confirm';
 import { useI18n } from '../../i18n';
 import { href } from '../../router';
 import { slugify } from './TopicsPage';
@@ -66,6 +67,7 @@ function TagEditor({ questionId, topics, onSaved }: {
 
 export function QuestionPage({ questionId, isAdmin }: { questionId: number; isAdmin: boolean }) {
   const { t, lang } = useI18n();
+  const ask = useConfirm();
   const { data: q, error, reload } = useLoad(() => api.bank.question(questionId), [questionId]);
   const [busy, setBusy] = useState(false);
 
@@ -73,14 +75,16 @@ export function QuestionPage({ questionId, isAdmin }: { questionId: number; isAd
   if (!q) return <Loading />;
 
   const toggleArchive = async () => {
-    if (!q.archivedAt && !confirm(t('archiveQuestionConfirm'))) return;
+    if (!q.archivedAt && !await ask({ message: t('archiveQuestionConfirm'), tone: 'danger', confirmLabel: t('archiveQuestion') })) {
+      return;
+    }
     setBusy(true);
     try {
       if (q.archivedAt) await api.bank.restoreQuestion(q.id);
       else await api.bank.archiveQuestion(q.id);
       reload();
     } catch {
-      alert(t('genericError'));
+      await ask({ message: t('genericError'), tone: 'notice' });
     } finally {
       setBusy(false);
     }

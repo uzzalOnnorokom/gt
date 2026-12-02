@@ -3,6 +3,7 @@ import type { BankSource, BankTopic, ClassNode, ImportDetail, ImportRow } from '
 import { api } from '../../api';
 import { LoadError, Loading, OPTION_LABELS, useLoad } from '../../common';
 import { Modal, placementText } from '../../components';
+import { useConfirm } from '../../confirm';
 import { useI18n, type TextKey } from '../../i18n';
 import { navigate } from '../../router';
 import { QuestionForm } from './QuestionFormPage';
@@ -43,6 +44,7 @@ function Review({ detail, topics, sources, classes, reload }: {
   reload: () => void;
 }) {
   const { t, num, date } = useI18n();
+  const ask = useConfirm();
   const [tab, setTab] = useState<Tab>('pending');
   const [selected, setSelected] = useState<number[]>([]);
   const [editing, setEditing] = useState<ImportRow | null>(null);
@@ -96,7 +98,7 @@ function Review({ detail, topics, sources, classes, reload }: {
     return null;
   });
   const removeImport = async () => {
-    if (!confirm(t('deleteImportConfirm'))) return;
+    if (!await ask({ message: t('deleteImportConfirm'), tone: 'danger' })) return;
     await api.imports.remove(detail.id);
     navigate('/bank/imports');
   };

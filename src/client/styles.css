@@ -835,14 +835,112 @@ input[type='file'] { font: inherit; }
   display: grid;
   place-items: center;
   padding: 1rem;
-  background: rgb(0 0 0 / 40%);
+  background: rgb(12 20 17 / 45%);
+  backdrop-filter: blur(3px);
+  animation: modal-fade 0.16s ease-out;
 }
-.modal { width: min(520px, 100%); max-height: calc(100vh - 2rem); overflow-y: auto; padding: 1.25rem 1.4rem; }
-.modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
-.modal-form { display: grid; gap: 0.9rem; }
+.modal {
+  width: min(520px, 100%);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  padding: 1.4rem 1.5rem 1.3rem;
+  border: 0;
+  border-radius: 18px;
+  box-shadow: 0 24px 60px rgb(12 20 17 / 28%), 0 2px 8px rgb(12 20 17 / 10%);
+  animation: modal-rise 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+.modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin: -0.15rem 0 1.1rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--border);
+}
+.modal-head h2 { margin: 0; font-size: 1.15rem; }
+.modal-head .btn {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 999px;
+  border-color: transparent;
+  color: var(--muted);
+}
+.modal-head .btn:hover:not(:disabled) { background: var(--surface-2); border-color: transparent; color: var(--text); }
+.modal-form { display: grid; gap: 1rem; }
 .modal-form .row { gap: 0.75rem; }
 .modal-form .row > .field { flex: 1 1 160px; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.25rem; }
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 0.35rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+.modal-actions .btn { min-width: 6.5rem; }
+
+/* Confirm dialog: a centred icon, title and message, then the buttons. */
+.confirm-dialog { width: min(420px, 100%); text-align: center; padding-top: 1.75rem; }
+.confirm-dialog h2 { margin: 0.9rem 0 0.4rem; font-size: 1.2rem; }
+.confirm-dialog p { margin: 0 0 0.4rem; color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; }
+.confirm-dialog .modal-actions { justify-content: center; border-top: 0; padding-top: 0.9rem; }
+.confirm-dialog .modal-actions .btn { flex: 1; max-width: 11rem; }
+.confirm-icon {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  margin: 0 auto;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 1.6rem;
+  font-weight: 800;
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--primary-soft) 45%, transparent);
+}
+.confirm-dialog.danger .confirm-icon {
+  background: var(--bad-soft);
+  color: var(--bad);
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--bad-soft) 45%, transparent);
+}
+.btn.danger-solid { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn.danger-solid:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 85%, #000); border-color: transparent; }
+
+@keyframes modal-fade { from { opacity: 0; } }
+@keyframes modal-rise { from { opacity: 0; transform: translateY(12px) scale(0.97); } }
+@keyframes modal-sheet { from { transform: translateY(100%); } }
+
+/* On a phone a dialog rises from the bottom as a sheet, with full-width buttons. */
+@media (max-width: 640px) {
+  .modal-backdrop { place-items: end stretch; padding: 0; }
+  .modal {
+    width: 100%;
+    max-height: 92dvh;
+    border-radius: 20px 20px 0 0;
+    padding: 1.2rem 1.1rem calc(1.1rem + env(safe-area-inset-bottom));
+    animation: modal-sheet 0.24s cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  .modal.wide { width: 100%; }
+  .modal::before {
+    content: '';
+    display: block;
+    width: 40px;
+    height: 4px;
+    margin: -0.4rem auto 0.9rem;
+    border-radius: 999px;
+    background: var(--border);
+  }
+  .confirm-dialog { width: 100%; padding-top: 1.2rem; }
+  .modal-actions { flex-direction: column-reverse; }
+  .modal-actions .btn, .confirm-dialog .modal-actions .btn { width: 100%; max-width: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop, .modal { animation: none; }
+}
 input:disabled { background: var(--surface-2); color: var(--muted); }
 
 @media (max-width: 900px) {
