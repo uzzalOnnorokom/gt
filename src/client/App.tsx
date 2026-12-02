@@ -13,6 +13,7 @@ import { QuestionsPage } from './pages/bank/QuestionsPage';
 import { SourcesPage } from './pages/bank/SourcesPage';
 import { SubjectPage } from './pages/bank/SubjectPage';
 import { SubjectsPage } from './pages/bank/SubjectsPage';
+import { SubjectTopicsPage } from './pages/bank/SubjectTopicsPage';
 import { TopicsPage } from './pages/bank/TopicsPage';
 import { ExamsPage } from './pages/ExamsPage';
 import { HistoryPage } from './pages/HistoryPage';
@@ -41,6 +42,7 @@ const MENU: { label: TextKey; adminOnly?: boolean; items: MenuItem[] }[] = [
       { key: 'questions', label: 'navQuestions', href: '#/bank/questions', icon: '❓' },
       { key: 'classes', label: 'navClassList', href: '#/bank/classes', icon: '🎓' },
       { key: 'subjects', label: 'navSubjectList', href: '#/bank/subjects', icon: '📚' },
+      { key: 'subject-topics', label: 'subjectTopics', href: '#/bank/subject-topics', icon: '🧩' },
       { key: 'topics', label: 'navBankTopics', href: '#/bank/topics', icon: '🏷️' },
       { key: 'sources', label: 'navSources', href: '#/bank/sources', icon: '🏛️' },
       { key: 'imports', label: 'navImport', href: '#/bank/imports', icon: '📥' },
@@ -68,6 +70,7 @@ function renderPage({ path, query }: Route, user: User) {
       return b ? <SubjectPage key={b} subjectId={Number(b)} isAdmin={user.isAdmin} /> : <SubjectsPage query={query} isAdmin={user.isAdmin} />;
     }
     if (a === 'topics') return <TopicsPage isAdmin={user.isAdmin} />;
+    if (a === 'subject-topics') return <SubjectTopicsPage query={query} isAdmin={user.isAdmin} />;
     if (a === 'sources') return <SourcesPage isAdmin={user.isAdmin} />;
     if (a === 'imports' && user.isAdmin) {
       return b ? <ImportReviewPage key={b} importId={Number(b)} /> : <ImportsPage />;
