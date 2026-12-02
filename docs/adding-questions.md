@@ -28,6 +28,24 @@ Split the paste into questions. For each question, find:
 
 Pasted text often has no line breaks, so `…ব্যয় হ্রাসসঠিক উত্তর: খ)…` runs together. Split on the option labels `ক) খ) গ) ঘ)` (or `A) B) C) D)`) and on `সঠিক উত্তর:`.
 
+Also remove Markdown formatting such as `**bold**` and `*italic*`.
+
+**Formulas.** The site shows text as it is and does not render LaTeX or Markdown. Rewrite formulas as plain Unicode text, the same way in the prompt, the options, the answer and the explanation:
+
+| Pasted | Write |
+|---|---|
+| `$FV = PV \times (1 + i)^n$` | `FV = PV × (1 + i)ⁿ` |
+| `$(1 + i/m)^m - 1$` | `(1 + i/m)ᵐ - 1` |
+| `$(1 + i)^{-n}$` | `(1 + i)⁻ⁿ` |
+| `$(1.10)^2$`, `^3`, `^1` | `(1.10)²`, `³`, `¹` |
+| `\frac{a}{b}` | `a / b`, with brackets where needed: `[1 - (1 + i)⁻ⁿ] / i` |
+| `\approx`, `\div` | `≈`, `/` |
+| `FVIF_{10\%, 2}` | `FVIF (10%, 2)` |
+
+Leave no `$`, `\`, `^` or `{}` behind. Check the calculations in calculation questions, and tell the user if an answer is wrong.
+
+A question that refers to the one before it, such as one starting "এর বিপরীতে…", must name what it means ("বুল মার্কেটের বিপরীতে…"). Exams shuffle questions, so the earlier question will not be next to it.
+
 ## Step 2: Check what already exists
 
 ```bash
