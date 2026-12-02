@@ -20,6 +20,7 @@ import { HistoryPage } from './pages/HistoryPage';
 import { LoginPage } from './pages/LoginPage';
 import { NewExamPage } from './pages/NewExamPage';
 import { ProgressPage } from './pages/ProgressPage';
+import { ReportPage } from './pages/ReportPage';
 import { UsersPage } from './pages/UsersPage';
 import { type Route, useRoute } from './router';
 
@@ -33,6 +34,7 @@ const MENU: { label: TextKey; adminOnly?: boolean; items: MenuItem[] }[] = [
       { key: 'exams', label: 'navExams', href: '#/', icon: '📝' },
       { key: 'history', label: 'navHistory', href: '#/history', icon: '🕘' },
       { key: 'progress', label: 'navProgress', href: '#/progress', icon: '📊' },
+      { key: 'report', label: 'navReport', href: '#/report', icon: '📋' },
     ],
   },
   {
@@ -58,7 +60,7 @@ const MENU: { label: TextKey; adminOnly?: boolean; items: MenuItem[] }[] = [
 function activeMenu([section, sub]: string[]) {
   if (section === 'bank') return sub ?? 'questions';
   if (section === 'admin') return sub;
-  if (section === 'history' || section === 'progress') return section;
+  if (section === 'history' || section === 'progress' || section === 'report') return section;
   return 'exams';
 }
 
@@ -90,6 +92,8 @@ function renderPage({ path, query }: Route, user: User) {
       return <HistoryPage query={query} isAdmin={user.isAdmin} />;
     case 'progress':
       return <ProgressPage />;
+    case 'report':
+      return <ReportPage query={query} isAdmin={user.isAdmin} />;
     default:
       return <ExamsPage />;
   }

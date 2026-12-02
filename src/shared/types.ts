@@ -147,6 +147,31 @@ export type TopicPerformance = {
   accuracyPercent: number | null;
 };
 
+/** How a user (or everyone) did on one subject, chapter or topic, over finished attempts. */
+export type ReportRow = {
+  id: number;
+  name: string;
+  classId: number;
+  className: string;
+  /** The subject a chapter or topic belongs to; null for a subject row. */
+  subjectId: number | null;
+  subjectName: string | null;
+  seenCount: number;
+  correctCount: number;
+  wrongCount: number;
+  skippedCount: number;
+  accuracyPercent: number | null;
+};
+
+export type Report = {
+  totals: { attempts: number; seenCount: number; correctCount: number; wrongCount: number; skippedCount: number };
+  subjects: ReportRow[];
+  chapters: ReportRow[];
+  topics: ReportRow[];
+  /** Filled only for admins: everyone who has finished an attempt. */
+  users: { id: number; name: string; email: string | null }[];
+};
+
 export type ApiError = { error: string };
 
 // Question bank

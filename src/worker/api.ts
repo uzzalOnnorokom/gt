@@ -9,6 +9,8 @@ import type {
   HistoryPage,
   NewExam,
   QuestionSetMode,
+  Report,
+  ReportRow,
   TopicPerformance,
 } from '../shared/types';
 import { type AppEnv, requireUser } from './session';
@@ -521,6 +523,97 @@ api.post('/attempts/:id/submit', async (c) => {
   const result = await db.prepare('SELECT * FROM exam_attempt_result WHERE attempt_id = ?1')
     .bind(attemptId).first<ResultRow>();
   return c.json(toResult(result!));
+});
+
+// Report: correct, wrong and skipped answers per subject, chapter and topic, over finished
+// attempts only (a running attempt's answers are not marked yet). Admins pass user=all or
+// user=7; everyone else always sees their own.
+const REPORT_COUNTS = `
+  count(*) AS seen_count,
+  count(*) FILTER (WHERE r.selected_option = r.answer) AS correct_count,
+  count(*) FILTER (WHERE r.selected_option <> r.answer) AS wrong_count,
+  count(*) FILTER (WHERE r.selected_option IS NULL) AS skipped_count,
+  round(100.0 * count(*) FILTER (WHERE r.selected_option = r.answer)
+        / NULLIF(count(*) FILTER (WHERE r.selected_option IS NOT NULL), 0), 1) AS accuracy_percent`;
+// Weakest first; rows with nothing answered go last.
+const REPORT_ORDER = 'ORDER BY accuracy_percent IS NULL, accuracy_percent, wrong_count DESC, seen_count DESC';
+
+api.get('/report', async (c) => {
+  const userId = c.get('userId');
+  const isAdmin = c.get('isAdmin');
+  const db = c.env.DB;
+  const query = c.req.query();
+  const asked = query.user === 'all' ? 0 : Number.parseInt(query.user ?? '', 10);
+  const scope = isAdmin && Number.isInteger(asked) && asked >= 0 ? asked : userId;
+  await expireOverdue(db, scope);
+
+  const answers = `WITH r AS (
+    SELECT aq.selected_option, q.answer, q.id AS question_id, q.class_id, q.subject_id, q.chapter_id
+    FROM exam_attempt AS a
+    JOIN attempt_question AS aq ON aq.attempt_id = a.id
+    JOIN question AS q ON q.id = aq.question_id
+    WHERE a.status <> 'in_progress' AND (?1 = 0 OR a.user_id = ?1))`;
+  const [totals, subjects, chapters, topics, users] = await db.batch<any>([
+    db.prepare(
+      `${answers} SELECT ${REPORT_COUNTS},
+         (SELECT count(*) FROM exam_attempt WHERE status <> 'in_progress' AND (?1 = 0 OR user_id = ?1)) AS attempts
+       FROM r`,
+    ).bind(scope),
+    db.prepare(
+      `${answers} SELECT s.id, s.name, k.id AS class_id, k.name AS class_name, NULL AS subject_id, NULL AS subject_name,
+         ${REPORT_COUNTS}
+       FROM r JOIN subject AS s ON s.id = r.subject_id JOIN class AS k ON k.id = s.class_id
+       GROUP BY s.id ${REPORT_ORDER}`,
+    ).bind(scope),
+    db.prepare(
+      `${answers} SELECT h.id, h.name, k.id AS class_id, k.name AS class_name, s.id AS subject_id, s.name AS subject_name,
+         ${REPORT_COUNTS}
+       FROM r JOIN chapter AS h ON h.id = r.chapter_id JOIN subject AS s ON s.id = h.subject_id
+       JOIN class AS k ON k.id = s.class_id
+       GROUP BY h.id ${REPORT_ORDER}`,
+    ).bind(scope),
+    db.prepare(
+      `${answers} SELECT t.id, t.name, k.id AS class_id, k.name AS class_name, s.id AS subject_id, s.name AS subject_name,
+         ${REPORT_COUNTS}
+       FROM r JOIN question_subject_topic AS qt ON qt.question_id = r.question_id
+       JOIN subject_topic AS t ON t.id = qt.subject_topic_id JOIN subject AS s ON s.id = t.subject_id
+       JOIN class AS k ON k.id = s.class_id
+       GROUP BY t.id ${REPORT_ORDER}`,
+    ).bind(scope),
+    db.prepare(
+      `SELECT u.id, u.display_name AS name, u.email FROM app_user AS u
+       WHERE ?1 = 1 AND EXISTS (SELECT 1 FROM exam_attempt AS a WHERE a.user_id = u.id AND a.status <> 'in_progress')
+       ORDER BY u.display_name, u.id`,
+    ).bind(isAdmin ? 1 : 0),
+  ]);
+  const row = (r: any): ReportRow => ({
+    id: r.id,
+    name: r.name,
+    classId: r.class_id,
+    className: r.class_name,
+    subjectId: r.subject_id,
+    subjectName: r.subject_name,
+    seenCount: r.seen_count,
+    correctCount: r.correct_count,
+    wrongCount: r.wrong_count,
+    skippedCount: r.skipped_count,
+    accuracyPercent: r.accuracy_percent,
+  });
+  const total = totals.results[0];
+  const body: Report = {
+    totals: {
+      attempts: total.attempts,
+      seenCount: total.seen_count,
+      correctCount: total.correct_count,
+      wrongCount: total.wrong_count,
+      skippedCount: total.skipped_count,
+    },
+    subjects: subjects.results.map(row),
+    chapters: chapters.results.map(row),
+    topics: topics.results.map(row),
+    users: users.results,
+  };
+  return c.json(body);
 });
 
 api.get('/stats/topics', async (c) => {

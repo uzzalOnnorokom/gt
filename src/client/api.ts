@@ -19,6 +19,7 @@ import type {
   QuestionDetail,
   QuestionInput,
   QuestionPage,
+  Report,
   SourceInput,
   TopicInput,
   TopicPerformance,
@@ -76,6 +77,7 @@ export const api = {
     request<AttemptResult>('POST', `/api/attempts/${id}/submit`, { answers }),
   history: (query: URLSearchParams) => request<HistoryPage>('GET', `/api/attempts?${query}`),
   topicStats: () => request<TopicPerformance[]>('GET', '/api/stats/topics'),
+  report: (query: URLSearchParams) => request<Report>('GET', `/api/report?${query}`),
 
   bank: {
     classes: () => request<ClassNode[]>('GET', '/api/bank/classes'),
