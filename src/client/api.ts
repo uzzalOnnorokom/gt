@@ -20,6 +20,7 @@ import type {
   QuestionInput,
   QuestionPage,
   Report,
+  ReportQuestionPage,
   SourceInput,
   TopicInput,
   TopicPerformance,
@@ -78,6 +79,7 @@ export const api = {
   history: (query: URLSearchParams) => request<HistoryPage>('GET', `/api/attempts?${query}`),
   topicStats: () => request<TopicPerformance[]>('GET', '/api/stats/topics'),
   report: (query: URLSearchParams) => request<Report>('GET', `/api/report?${query}`),
+  reportQuestions: (query: URLSearchParams) => request<ReportQuestionPage>('GET', `/api/report/questions?${query}`),
 
   bank: {
     classes: () => request<ClassNode[]>('GET', '/api/bank/classes'),
@@ -120,6 +122,9 @@ export const api = {
       request<{ added: number; invalid: string[] }>('POST', '/api/admin/allowed-emails', { emails }),
     removeAllowedEmail: (email: string) =>
       request<void>('DELETE', `/api/admin/allowed-emails/${encodeURIComponent(email)}`),
+    // Hard deletes: nothing of the attempt, or of the exam and all its attempts, is kept.
+    deleteAttempt: (id: number) => request<void>('DELETE', `/api/admin/attempts/${id}`),
+    deleteExam: (id: number) => request<{ attempts: number }>('DELETE', `/api/admin/exams/${id}`),
   },
 
   imports: {

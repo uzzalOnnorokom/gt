@@ -1,13 +1,17 @@
+import { useState } from 'react';
+import type { HistoryItem } from '../../shared/types';
 import { api } from '../api';
 import { formatDuration, LoadError, Loading, useLoad } from '../common';
 import { PageSizeSelect, Pagination } from '../components';
 import { useI18n } from '../i18n';
 import { navigate } from '../router';
+import { DeleteAttemptDialog } from './DeleteAttemptDialog';
 
 export function HistoryPage({ query, isAdmin }: { query: URLSearchParams; isAdmin: boolean }) {
   const { t, num, date } = useI18n();
   const queryKey = query.toString();
   const { data: page, error, reload } = useLoad(() => api.history(query), [queryKey]);
+  const [deleting, setDeleting] = useState<HistoryItem | null>(null);
 
   const setFilters = (change: Record<string, string | number | null>) =>
     navigate('/history', { ...Object.fromEntries(query), page: null, ...change });
@@ -69,7 +73,7 @@ export function HistoryPage({ query, isAdmin }: { query: URLSearchParams; isAdmi
               const running = a.status === 'in_progress';
               const othersRunning = running && othersShown && a.userId !== page.viewerId;
               return (
-                <li key={a.attemptId}>
+                <li key={a.attemptId} className={isAdmin ? 'with-delete' : undefined}>
                   <a className="card history-row" href={othersRunning ? undefined : `#/attempt/${a.attemptId}`}>
                     <div className="history-main">
                       <strong>{a.examTitle}</strong>
@@ -90,12 +94,32 @@ export function HistoryPage({ query, isAdmin }: { query: URLSearchParams; isAdmi
                       </div>
                     )}
                   </a>
+                  {isAdmin && (
+                    <button type="button" className="btn ghost small danger row-delete" aria-label={t('hardDeleteTitle')}
+                      title={t('hardDeleteTitle')} onClick={() => setDeleting(a)}>🗑</button>
+                  )}
                 </li>
               );
             })}
           </ul>
           <Pagination page={page.page} pageSize={page.pageSize} total={page.total} onPage={(p) => setFilter('page', p)} />
         </>
+      )}
+
+      {deleting && (
+        <DeleteAttemptDialog
+          attemptId={deleting.attemptId}
+          examId={deleting.examId}
+          examTitle={deleting.examTitle}
+          examAttemptCount={deleting.examAttemptCount}
+          onClose={() => setDeleting(null)}
+          onDeleted={(target) => {
+            setDeleting(null);
+            // The exam filter would point at an exam that no longer exists.
+            if (target === 'exam' && query.get('exam')) setFilters({ exam: null });
+            else reload();
+          }}
+        />
       )}
     </section>
   );

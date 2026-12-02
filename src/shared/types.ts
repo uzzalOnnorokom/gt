@@ -93,7 +93,8 @@ export type AttemptResult = {
   score: number;
 };
 
-export type HistoryItem = AttemptResult & { userId: number; userName: string };
+/** examAttemptCount: every attempt at this exam, by anyone, so a delete can say what it removes. */
+export type HistoryItem = AttemptResult & { userId: number; userName: string; examAttemptCount: number };
 
 /**
  * One page of history, plus the exams attempted in view for the exam filter.
@@ -171,6 +172,21 @@ export type Report = {
   /** Filled only for admins: everyone who has finished an attempt. */
   users: { id: number; name: string; email: string | null }[];
 };
+
+/** One answer behind a report count: the question as shown, what was picked, and the key. */
+export type ReportQuestion = {
+  attemptId: number;
+  examTitle: string;
+  answeredAt: string;
+  userName: string;
+  prompt: string;
+  options: string[];
+  selectedOption: string | null;
+  answer: string;
+  explanation: string;
+};
+
+export type ReportQuestionPage = { items: ReportQuestion[]; total: number; page: number; pageSize: number };
 
 export type ApiError = { error: string };
 

@@ -1,12 +1,19 @@
+import { useState } from 'react';
 import type { ReportRow } from '../../shared/types';
 import { api } from '../api';
-import { LoadError, Loading, useLoad } from '../common';
-import { PageSizeSelect, Pagination, usePagedList } from '../components';
+import { LoadError, Loading, OPTION_LABELS, useLoad } from '../common';
+import { Modal, PageSizeSelect, Pagination, usePagedList } from '../components';
 import { useI18n } from '../i18n';
 import { navigate } from '../router';
 
 type View = 'subjects' | 'chapters' | 'topics';
 const VIEWS: View[] = ['subjects', 'chapters', 'topics'];
+const GROUP_OF: Record<View, Group> = { subjects: 'subject', chapters: 'chapter', topics: 'topic' };
+
+type Group = 'subject' | 'chapter' | 'topic' | 'all';
+type Result = 'wrong' | 'skipped';
+/** Which answers to list: a report row's wrong or skipped ones, or all of them (group 'all'). */
+type Drill = { group: Group; id: number; result: Result; title: string };
 
 // A row counts as weak once enough answers back it up.
 const WEAK_MIN_ANSWERED = 5;
@@ -33,6 +40,7 @@ export function ReportPage({ query, isAdmin }: { query: URLSearchParams; isAdmin
   const rows = all.filter((r) =>
     (!classId || r.classId === classId) && (view === 'subjects' || !subjectId || r.subjectId === subjectId));
   const paged = usePagedList(rows, `${userKey}|${view}|${classId}|${subjectId}`);
+  const [drill, setDrill] = useState<Drill | null>(null);
 
   if (error) return <LoadError onRetry={reload} />;
   if (!report) return <Loading />;
@@ -41,7 +49,10 @@ export function ReportPage({ query, isAdmin }: { query: URLSearchParams; isAdmin
   const answered = totals.correctCount + totals.wrongCount;
   const overall = answered ? Math.round((totals.correctCount / answered) * 1000) / 10 : null;
   // Chapters and topics say more than whole subjects about what to practise.
-  const weak = [...report.topics, ...report.chapters]
+  const weak = [
+    ...report.topics.map((r) => ({ ...r, group: 'topic' as const })),
+    ...report.chapters.map((r) => ({ ...r, group: 'chapter' as const })),
+  ]
     .filter((r) => r.correctCount + r.wrongCount >= WEAK_MIN_ANSWERED && (r.accuracyPercent ?? 100) < WEAK_BELOW_PERCENT)
     .sort((a, b) => (a.accuracyPercent ?? 0) - (b.accuracyPercent ?? 0))
     .slice(0, 5);
@@ -70,8 +81,14 @@ export function ReportPage({ query, isAdmin }: { query: URLSearchParams; isAdmin
             <div className="stat"><small>{t('reportAttempts')}</small><strong>{num(totals.attempts)}</strong></div>
             <div className="stat"><small>{t('accuracy')}</small><strong>{overall === null ? '—' : `${num(overall)}%`}</strong></div>
             <div className="stat good"><small>{t('correct')}</small><strong>{num(totals.correctCount)}</strong></div>
-            <div className="stat bad"><small>{t('wrong')}</small><strong>{num(totals.wrongCount)}</strong></div>
-            <div className="stat"><small>{t('skipped')}</small><strong>{num(totals.skippedCount)}</strong></div>
+            <button type="button" className="stat bad stat-button" disabled={!totals.wrongCount}
+              onClick={() => setDrill({ group: 'all', id: 0, result: 'wrong', title: t('allWrongAnswers') })}>
+              <small>{t('wrong')} ›</small><strong>{num(totals.wrongCount)}</strong>
+            </button>
+            <button type="button" className="stat stat-button" disabled={!totals.skippedCount}
+              onClick={() => setDrill({ group: 'all', id: 0, result: 'skipped', title: t('allSkippedAnswers') })}>
+              <small>{t('skipped')} ›</small><strong>{num(totals.skippedCount)}</strong>
+            </button>
           </div>
 
           {weak.length > 0 && (
@@ -86,7 +103,10 @@ export function ReportPage({ query, isAdmin }: { query: URLSearchParams; isAdmin
                       <span className="muted small"> · {r.subjectName}</span>
                     </span>
                     <span className="weak-numbers">
-                      <span className="bad-text">{t('wrongN', { n: r.wrongCount })}</span>
+                      <button type="button" className="link bad-text"
+                        onClick={() => setDrill({ group: r.group, id: r.id, result: 'wrong', title: r.name })}>
+                        {t('wrongN', { n: r.wrongCount })} ›
+                      </button>
                       <span className="badge wrong">{num(r.accuracyPercent ?? 0)}%</span>
                     </span>
                   </li>
@@ -123,18 +143,81 @@ export function ReportPage({ query, isAdmin }: { query: URLSearchParams; isAdmin
           {rows.length === 0 ? <div className="empty"><p>{t(view === 'topics' ? 'noReportTopics' : 'nothingHere')}</p></div> : (
             <>
               <ul className="topic-stats">
-                {paged.pageItems.map((r) => <ReportItem key={r.id} row={r} view={view} />)}
+                {paged.pageItems.map((r) => (
+                  <ReportItem key={r.id} row={r} view={view}
+                    onOpen={(result) => setDrill({ group: GROUP_OF[view], id: r.id, result, title: r.name })} />
+                ))}
               </ul>
               <Pagination page={paged.page} pageSize={paged.pageSize} total={rows.length} onPage={paged.setPage} />
             </>
           )}
         </>
       )}
+
+      {drill && <DrillDialog drill={drill} userKey={userKey} onClose={() => setDrill(null)} />}
     </section>
   );
 }
 
-function ReportItem({ row, view }: { row: ReportRow; view: View }) {
+/** The wrong or skipped questions behind one count, with what was picked and the right answer. */
+function DrillDialog({ drill, userKey, onClose }: { drill: Drill; userKey: string; onClose: () => void }) {
+  const { t, lang, date } = useI18n();
+  const [page, setPage] = useState(1);
+  const params = new URLSearchParams({
+    group: drill.group, id: String(drill.id), result: drill.result, page: String(page), ...(userKey ? { user: userKey } : {}),
+  });
+  const { data, error, reload } = useLoad(() => api.reportQuestions(params), [params.toString()]);
+  // With someone else's or everyone's answers, say whose each one is.
+  const showWho = Boolean(userKey);
+
+  return (
+    <Modal title={drill.group === 'all' ? drill.title : `${drill.title} · ${t(drill.result === 'wrong' ? 'wrong' : 'skipped')}`}
+      onClose={onClose} wide>
+      {error ? <LoadError onRetry={reload} /> : !data ? <Loading /> : data.items.length === 0 ? (
+        <p className="muted">{t('nothingHere')}</p>
+      ) : (
+        <>
+          <p className="muted small">{t('drillCount', { n: data.total })}</p>
+          <ol className="review-list drill-list">
+            {data.items.map((q, n) => (
+              <li key={`${q.attemptId}-${n}`} className={`card review-item ${drill.result}`}>
+                <div className="question-head">
+                  <span className="muted small">
+                    {showWho && <>{q.userName} · </>}{q.examTitle} · {date(q.answeredAt)}
+                  </span>
+                  <a className="small" href={`#/attempt/${q.attemptId}`} onClick={onClose}>{t('openAttempt')} ›</a>
+                </div>
+                <p className="prompt">{q.prompt}</p>
+                <ul className="options static">
+                  {q.options.map((option, i) => {
+                    const classes = ['option'];
+                    if (option === q.answer) classes.push('right');
+                    else if (option === q.selectedOption) classes.push('wrong');
+                    return (
+                      <li key={option} className={classes.join(' ')}>
+                        <span className="option-label">{OPTION_LABELS[lang][i] ?? i + 1}</span>
+                        <span className="option-text">{option}</span>
+                        {option === q.selectedOption && <span className="option-tag">{t(showWho ? 'theirAnswer' : 'yourAnswer')}</span>}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {q.selectedOption === null && <p className="muted small">{t('notAnswered')}</p>}
+                <div className="explanation">
+                  <strong>{t('explanation')}</strong>
+                  <p>{q.explanation}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} />
+        </>
+      )}
+    </Modal>
+  );
+}
+
+function ReportItem({ row, view, onOpen }: { row: ReportRow; view: View; onOpen: (result: Result) => void }) {
   const { t, num } = useI18n();
   const accuracy = row.accuracyPercent;
   return (
@@ -144,8 +227,12 @@ function ReportItem({ row, view }: { row: ReportRow; view: View }) {
         <span className="muted small">{view === 'subjects' ? row.className : `${row.subjectName} · ${row.className}`}</span>
         <span className="report-counts small">
           <span className="good-text">{t('correct')} {num(row.correctCount)}</span>
-          <span className="bad-text">{t('wrong')} {num(row.wrongCount)}</span>
-          <span className="muted">{t('skipped')} {num(row.skippedCount)}</span>
+          <button type="button" className="link bad-text" disabled={!row.wrongCount} onClick={() => onOpen('wrong')}>
+            {t('wrong')} {num(row.wrongCount)}{row.wrongCount > 0 && ' ›'}
+          </button>
+          <button type="button" className="link muted" disabled={!row.skippedCount} onClick={() => onOpen('skipped')}>
+            {t('skipped')} {num(row.skippedCount)}{row.skippedCount > 0 && ' ›'}
+          </button>
           <span className="muted">· {t('seenN', { n: row.seenCount })}</span>
         </span>
       </div>

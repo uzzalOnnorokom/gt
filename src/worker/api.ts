@@ -10,6 +10,7 @@ import type {
   NewExam,
   QuestionSetMode,
   Report,
+  ReportQuestionPage,
   ReportRow,
   TopicPerformance,
 } from '../shared/types';
@@ -392,7 +393,9 @@ api.get('/attempts', async (c) => {
   const where = `WHERE (?1 = 0 OR r.user_id = ?1) AND (?2 = 0 OR r.exam_id = ?2) AND (?3 = '' OR r.status = ?3)`;
   const [rows, count, exams, users] = await db.batch<any>([
     db.prepare(
-      `SELECT r.*, u.display_name AS user_name FROM exam_attempt_result AS r
+      `SELECT r.*, u.display_name AS user_name,
+              (SELECT count(*) FROM exam_attempt AS x WHERE x.exam_id = r.exam_id) AS exam_attempt_count
+       FROM exam_attempt_result AS r
        JOIN app_user AS u ON u.id = r.user_id ${where}
        ORDER BY r.started_at DESC, r.attempt_id DESC LIMIT ?4 OFFSET ?5`,
     ).bind(scope, examId, status, pageSize, (page - 1) * pageSize),
@@ -410,8 +413,8 @@ api.get('/attempts', async (c) => {
     ).bind(isAdmin ? 1 : 0),
   ]);
   const body: HistoryPage = {
-    items: rows.results.map((r: ResultRow & { user_id: number; user_name: string }) => ({
-      ...toResult(r), userId: r.user_id, userName: r.user_name,
+    items: rows.results.map((r: ResultRow & { user_id: number; user_name: string; exam_attempt_count: number }) => ({
+      ...toResult(r), userId: r.user_id, userName: r.user_name, examAttemptCount: r.exam_attempt_count,
     })),
     total: count.results[0].n,
     page,
@@ -612,6 +615,66 @@ api.get('/report', async (c) => {
     chapters: chapters.results.map(row),
     topics: topics.results.map(row),
     users: users.results,
+  };
+  return c.json(body);
+});
+
+// The answers behind one report count. group=subject|chapter|topic with id=N, or group=all;
+// result=wrong|skipped. Same scope rules as /report, and finished attempts only, so a running
+// exam's answer key is never shown.
+const REPORT_QUESTIONS_PAGE_SIZE = 10;
+
+api.get('/report/questions', async (c) => {
+  const userId = c.get('userId');
+  const isAdmin = c.get('isAdmin');
+  const db = c.env.DB;
+  const query = c.req.query();
+  const asked = query.user === 'all' ? 0 : Number.parseInt(query.user ?? '', 10);
+  const scope = isAdmin && Number.isInteger(asked) && asked >= 0 ? asked : userId;
+  const group = ['subject', 'chapter', 'topic', 'all'].includes(query.group) ? query.group : null;
+  const id = Number.parseInt(query.id ?? '0', 10) || 0;
+  const result = query.result === 'wrong' || query.result === 'skipped' ? query.result : null;
+  const page = Math.max(1, Number.parseInt(query.page ?? '1', 10) || 1);
+  if (!group || !result || (group !== 'all' && !id)) return c.json({ error: 'invalid' }, 400);
+
+  // Every form names ?2, so both statements bind the same parameters.
+  const inGroup = {
+    all: '?2 = ?2',
+    subject: 'q.subject_id = ?2',
+    chapter: 'q.chapter_id = ?2',
+    topic: 'EXISTS (SELECT 1 FROM question_subject_topic AS st WHERE st.question_id = q.id AND st.subject_topic_id = ?2)',
+  }[group];
+  const outcome = result === 'wrong' ? 'aq.selected_option <> q.answer' : 'aq.selected_option IS NULL';
+  const from = `FROM exam_attempt AS a
+    JOIN attempt_question AS aq ON aq.attempt_id = a.id
+    JOIN question AS q ON q.id = aq.question_id
+    JOIN exam AS e ON e.id = a.exam_id
+    JOIN app_user AS u ON u.id = a.user_id
+    WHERE a.status <> 'in_progress' AND (?1 = 0 OR a.user_id = ?1) AND ${inGroup} AND ${outcome}`;
+  const [rows, count] = await db.batch<any>([
+    db.prepare(
+      `SELECT a.id AS attempt_id, e.title, coalesce(aq.answered_at, a.ended_at) AS at, u.display_name AS user_name,
+              q.prompt, aq.option_order_json, aq.selected_option, q.answer, q.explanation
+       ${from}
+       ORDER BY a.started_at DESC, aq.position LIMIT ?3 OFFSET ?4`,
+    ).bind(scope, id, REPORT_QUESTIONS_PAGE_SIZE, (page - 1) * REPORT_QUESTIONS_PAGE_SIZE),
+    db.prepare(`SELECT count(*) AS n ${from}`).bind(scope, id),
+  ]);
+  const body: ReportQuestionPage = {
+    items: rows.results.map((r) => ({
+      attemptId: r.attempt_id,
+      examTitle: r.title,
+      answeredAt: toIso(r.at),
+      userName: r.user_name,
+      prompt: r.prompt,
+      options: JSON.parse(r.option_order_json),
+      selectedOption: r.selected_option,
+      answer: r.answer,
+      explanation: r.explanation,
+    })),
+    total: count.results[0].n,
+    page,
+    pageSize: REPORT_QUESTIONS_PAGE_SIZE,
   };
   return c.json(body);
 });

@@ -3,6 +3,7 @@ import type { AnswerChange, Attempt, AttemptQuestion } from '../../shared/types'
 import { api, ApiError } from '../api';
 import { formatDuration, LoadError, Loading, OPTION_LABELS, useLoad } from '../common';
 import { useConfirm } from '../confirm';
+import { DeleteAttemptDialog } from './DeleteAttemptDialog';
 import { useI18n } from '../i18n';
 import { navigate } from '../router';
 
@@ -27,13 +28,13 @@ function writePreference(key: string, value: string) {
   }
 }
 
-export function AttemptPage({ attemptId }: { attemptId: number }) {
+export function AttemptPage({ attemptId, isAdmin }: { attemptId: number; isAdmin: boolean }) {
   const { data: attempt, error, reload } = useLoad(() => api.attempt(attemptId), [attemptId]);
   if (error) return <LoadError onRetry={reload} />;
   if (!attempt) return <Loading />;
   return attempt.status === 'in_progress'
     ? <TakeView attempt={attempt} onFinished={reload} />
-    : <ReviewView attempt={attempt} />;
+    : <ReviewView attempt={attempt} isAdmin={isAdmin} />;
 }
 
 type Answer = { selectedOption: string | null; markedForReview: boolean };
@@ -350,8 +351,9 @@ function QuestionCard({ number, question, answer, labels, onChoose, onChange, ch
 
 type ReviewFilter = 'all' | 'wrong' | 'skipped';
 
-function ReviewView({ attempt }: { attempt: Attempt }) {
+function ReviewView({ attempt, isAdmin }: { attempt: Attempt; isAdmin: boolean }) {
   const { t, num, lang } = useI18n();
+  const [deleting, setDeleting] = useState(false);
   const result = attempt.result!;
   const [filter, setFilter] = useState<ReviewFilter>('all');
   const [message, setMessage] = useState<string | null>(null);
@@ -383,12 +385,23 @@ function ReviewView({ attempt }: { attempt: Attempt }) {
         {attempt.ownerName ? (
           <div className="actions">
             <button type="button" className="btn ghost" onClick={() => history.back()}>← {t('navHistory')}</button>
+            {isAdmin && <button type="button" className="btn ghost danger" onClick={() => setDeleting(true)}>{t('delete')}</button>}
           </div>
         ) : (
           <div className="actions">
             <a className="btn ghost" href="#/">{t('backToExams')}</a>
+            {isAdmin && <button type="button" className="btn ghost danger" onClick={() => setDeleting(true)}>{t('delete')}</button>}
             <button type="button" className="btn primary" onClick={retake}>{t('retake')}</button>
           </div>
+        )}
+        {deleting && (
+          <DeleteAttemptDialog
+            attemptId={attempt.id}
+            examId={attempt.examId}
+            examTitle={attempt.examTitle}
+            onClose={() => setDeleting(false)}
+            onDeleted={() => navigate('/history')}
+          />
         )}
       </div>
       {message && <div className="notice error">{message}</div>}

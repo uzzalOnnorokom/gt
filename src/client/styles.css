@@ -531,6 +531,14 @@ button.option:hover { border-color: var(--primary); }
 .good-text { color: var(--good); }
 .bad-text { color: var(--bad); }
 .report .toolbar .segmented { flex: 0 1 auto; flex-wrap: wrap; }
+/* Wrong and skipped counts open the questions behind them. */
+.stat-button { font: inherit; text-align: left; cursor: pointer; color: inherit; }
+.stat-button:hover:not(:disabled) { border-color: var(--primary); }
+.stat-button:disabled { cursor: default; }
+.report-counts .link { font-size: inherit; padding: 0; }
+.report-counts .link:disabled { cursor: default; text-decoration: none; opacity: 0.75; }
+.review-item.skipped { border-left-color: var(--mid); }
+.drill-list .question-head { flex-wrap: wrap; gap: 0.25rem 1rem; }
 /* A long name and email must shrink the select, not widen the page. */
 .report-user { width: min(320px, 100%); max-width: 100%; min-width: 0; }
 .score-stat strong .muted { font-size: 1rem; font-weight: 500; }
@@ -942,6 +950,24 @@ input[type='file'] { font: inherit; }
   box-shadow: 0 0 0 8px color-mix(in srgb, var(--bad-soft) 45%, transparent);
 }
 .btn.danger-solid { background: var(--bad); border-color: var(--bad); color: #fff; }
+
+/* Admin hard delete: a trash button beside each history row, and a two-way choice in the dialog. */
+.history li.with-delete { display: flex; align-items: center; gap: 0.5rem; }
+.history li.with-delete > .card { flex: 1; min-width: 0; }
+.row-delete { flex: none; width: 38px; height: 38px; padding: 0; }
+.delete-choices { display: grid; gap: 0.5rem; }
+.delete-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.delete-choice span { display: grid; gap: 0.15rem; }
+.delete-choice input { margin-top: 0.3rem; accent-color: var(--bad); }
+.delete-choice.on { border-color: var(--bad); background: var(--bad-soft); }
 .btn.danger-solid:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 85%, #000); border-color: transparent; }
 
 @keyframes modal-fade { from { opacity: 0; } }

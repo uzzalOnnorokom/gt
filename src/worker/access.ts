@@ -59,3 +59,38 @@ access.delete('/allowed-emails/:email', async (c) => {
   const { meta } = await c.env.DB.prepare('DELETE FROM allowed_email WHERE email = ?1').bind(email).run();
   return meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
 });
+
+// Hard deletes. Unlike a user archiving their own exam, these remove every row, so the
+// attempt or exam leaves no trace in history, reports or attempt limits. They cannot be undone.
+const routeId = (value: string) => (/^\d+$/.test(value) ? Number(value) : null);
+
+// One attempt: its answers (attempt_question cascades) and the attempt itself.
+access.delete('/attempts/:id', async (c) => {
+  const id = routeId(c.req.param('id'));
+  if (id === null) return c.json({ error: 'not_found' }, 404);
+  const db = c.env.DB;
+  const [, deleted] = await db.batch([
+    db.prepare('DELETE FROM attempt_question WHERE attempt_id = ?1').bind(id),
+    db.prepare('DELETE FROM exam_attempt WHERE id = ?1').bind(id),
+  ]);
+  return deleted.meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
+});
+
+// A whole exam: every attempt anyone made at it, its drawn questions and its filters.
+access.delete('/exams/:id', async (c) => {
+  const id = routeId(c.req.param('id'));
+  if (id === null) return c.json({ error: 'not_found' }, 404);
+  const db = c.env.DB;
+  const results = await db.batch([
+    db.prepare('DELETE FROM attempt_question WHERE attempt_id IN (SELECT id FROM exam_attempt WHERE exam_id = ?1)').bind(id),
+    db.prepare('DELETE FROM exam_attempt WHERE exam_id = ?1').bind(id),
+    db.prepare('DELETE FROM exam_question WHERE exam_id = ?1').bind(id),
+    db.prepare('DELETE FROM exam_subject_filter WHERE exam_id = ?1').bind(id),
+    db.prepare('DELETE FROM exam_chapter_filter WHERE exam_id = ?1').bind(id),
+    db.prepare('DELETE FROM exam_topic_filter WHERE exam_id = ?1').bind(id),
+    db.prepare('DELETE FROM exam_source_filter WHERE exam_id = ?1').bind(id),
+    db.prepare('DELETE FROM exam WHERE id = ?1').bind(id),
+  ]);
+  const exam = results[results.length - 1];
+  return exam.meta.changes ? c.json({ attempts: results[1].meta.changes }) : c.json({ error: 'not_found' }, 404);
+});
