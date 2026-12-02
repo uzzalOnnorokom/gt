@@ -40,10 +40,12 @@ const CLASS_ID = `(SELECT id FROM class WHERE name = ${sql(className)})`;
 const lines = [];
 const added = { topics: 0, exams: 0, questions: 0, links: 0 };
 
+// The local bank holds the Govt IT exam questions, so its tags join that category there.
+const topicCategory = className === 'Govt IT Exam' ? 'govt_it' : 'custom';
 for (const t of db.prepare('SELECT slug, name FROM topic ORDER BY slug').all()) {
     if (knownTopics.has(t.slug)) continue;
     added.topics++;
-    lines.push(`INSERT INTO topic (slug, name) VALUES (${values(t.slug, t.name)}) ON CONFLICT DO NOTHING;`);
+    lines.push(`INSERT INTO topic (slug, name, category) VALUES (${values(t.slug, t.name, topicCategory)}) ON CONFLICT DO NOTHING;`);
 }
 
 for (const e of db.prepare('SELECT * FROM exam_origin ORDER BY id').all()) {

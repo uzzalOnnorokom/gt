@@ -89,8 +89,10 @@ chapters.forEach((name, i) => lines.push(
     `INSERT INTO chapter (subject_id, name, position) VALUES (${subjectId}, ${sql(name)}, ${i + 1})
 ON CONFLICT (subject_id, name) DO NOTHING;`));
 // A tag missing from tagNames must already exist in D1, or its link is skipped.
+// Board slugs (dhaka-board, all-boards) get the board category; any other new tag is custom.
 for (const [slug, name] of Object.entries(tagNames)) {
-    lines.push(`INSERT INTO topic (slug, name) VALUES (${sql(slug)}, ${sql(name)}) ON CONFLICT (slug) DO NOTHING;`);
+    const category = /-board$|^all-boards$/.test(slug) ? 'board' : 'custom';
+    lines.push(`INSERT INTO topic (slug, name, category) VALUES (${sql(slug)}, ${sql(name)}, ${sql(category)}) ON CONFLICT (slug) DO NOTHING;`);
 }
 for (const q of file.questions) {
     const type = q.type ?? 'mcq';

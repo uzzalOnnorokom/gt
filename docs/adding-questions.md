@@ -127,7 +127,7 @@ When a prompt ends with a board and year, such as `(ঢাকা বোর্ড
 | ময়মনসিংহ বোর্ড | `mymensingh-board` |
 | সকল বোর্ড | `all-boards` |
 
-For a board not in this table, such as মাদ্রাসা বোর্ড, add it to `tagNames` with a new slug (`madrasah-board`).
+For a board not in this table, such as মাদ্রাসা বোর্ড, add it to `tagNames` with a new slug ending in `-board` (`madrasah-board`). The script gives a slug ending in `-board` the board category; every other new tag is created as custom, and an admin can change its category on the Tag page.
 
 ## Step 5: Turn the JSON into SQL
 

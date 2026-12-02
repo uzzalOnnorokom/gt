@@ -7,8 +7,8 @@ import type {
   QuestionPage,
   QuestionProblem,
   SourceInput,
-  TopicInput,
 } from '../shared/types';
+import { TOPIC_CATEGORIES, type TopicCategory } from '../shared/types';
 import { type AppEnv, requireAdmin, requireUser } from './session';
 
 // The bank shows answers, so only admins may read or change it. The one exception is reading
@@ -69,7 +69,7 @@ export function constraintError(error: unknown) {
 
 bank.get('/topics', async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT t.id, t.slug, t.name,
+    `SELECT t.id, t.slug, t.name, t.category,
             count(q.id) AS question_count,
             count(q.id) FILTER (WHERE q.question_type = 'mcq') AS mcq_count,
             (SELECT count(*) FROM exam_topic_filter AS f WHERE f.topic_id = t.id) AS exam_count
@@ -79,26 +79,30 @@ bank.get('/topics', async (c) => {
      GROUP BY t.id ORDER BY t.name`,
   ).all<any>();
   const topics: BankTopic[] = results.map((t) => ({
-    id: t.id, slug: t.slug, name: t.name,
+    id: t.id, slug: t.slug, name: t.name, category: t.category,
     questionCount: t.question_count, mcqCount: t.mcq_count, examCount: t.exam_count,
   }));
   return c.json(topics);
 });
 
-function parseTopic(body: any, creating: boolean): TopicInput | null {
+// A missing category means custom on create, so a tag made inline on a question needs none,
+// and "keep the current one" (null) on update.
+function parseTopic(body: any, creating: boolean) {
   const name = text(body?.name, 120);
   if (!name) return null;
-  if (!creating) return { slug: '', name };
+  const category: TopicCategory | null = body.category ?? (creating ? 'custom' : null);
+  if (category !== null && !TOPIC_CATEGORIES.includes(category)) return null;
+  if (!creating) return { slug: '', name, category };
   const slug = typeof body.slug === 'string' && body.slug.trim() ? body.slug.trim() : slugify(name);
-  return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) && slug.length <= 80 ? { slug, name } : null;
+  return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) && slug.length <= 80 ? { slug, name, category } : null;
 }
 
 bank.post('/topics', async (c) => {
   const topic = parseTopic(await c.req.json().catch(() => null), true);
   if (!topic) return c.json({ error: 'invalid' }, 400);
   try {
-    const row = await c.env.DB.prepare('INSERT INTO topic (slug, name) VALUES (?1, ?2) RETURNING id')
-      .bind(topic.slug, topic.name).first<{ id: number }>();
+    const row = await c.env.DB.prepare('INSERT INTO topic (slug, name, category) VALUES (?1, ?2, ?3) RETURNING id')
+      .bind(topic.slug, topic.name, topic.category).first<{ id: number }>();
     return c.json({ id: row!.id }, 201);
   } catch (error) {
     const failure = constraintError(error);
@@ -106,13 +110,14 @@ bank.post('/topics', async (c) => {
   }
 });
 
-// The slug is the key the local bank syncs on, so only the name can change.
+// The slug is the key the local bank syncs on, so only the name and category can change.
 bank.put('/topics/:id', async (c) => {
   const id = routeId(c.req.param('id'));
   const topic = parseTopic(await c.req.json().catch(() => null), false);
   if (id === null) return c.json({ error: 'not_found' }, 404);
   if (!topic) return c.json({ error: 'invalid' }, 400);
-  const { meta } = await c.env.DB.prepare('UPDATE topic SET name = ?2 WHERE id = ?1').bind(id, topic.name).run();
+  const { meta } = await c.env.DB.prepare('UPDATE topic SET name = ?2, category = coalesce(?3, category) WHERE id = ?1')
+    .bind(id, topic.name, topic.category).run();
   return meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
 });
 

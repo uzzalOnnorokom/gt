@@ -20,7 +20,7 @@ const GUIDE: { column: string; need: TextKey; what: TextKey; example: string }[]
   { column: 'option_a … option_h', need: 'reqMcq', what: 'guideOptions', example: 'Physical | Network | …' },
   { column: 'answer', need: 'reqRequired', what: 'guideAnswer', example: 'B' },
   { column: 'explanation', need: 'reqRequired', what: 'guideExplanation', example: 'Routing নেটওয়ার্ক স্তরের কাজ।' },
-  { column: 'topics', need: 'reqOptional', what: 'guideTopics', example: 'computer-network, network-layer' },
+  { column: 'tags', need: 'reqOptional', what: 'guideTopics', example: 'computer-network, network-layer' },
   { column: 'source_exam', need: 'reqOptional', what: 'guideSourceExam', example: 'bangladesh-bank-2023-assistant-programmer' },
   { column: 'source_url', need: 'reqOptional', what: 'guideSourceUrl', example: 'https://example.com/paper' },
   { column: 'locator', need: 'reqOptional', what: 'guideLocator', example: 'MCQ 12' },
@@ -30,7 +30,7 @@ const GUIDE: { column: string; need: TextKey; what: TextKey; example: string }[]
 
 const TEMPLATE_HEADERS = [
   'class', 'subject', 'chapter', 'type', 'question', 'option_a', 'option_b', 'option_c', 'option_d', 'answer', 'explanation',
-  'topics', 'source_exam', 'source_url', 'locator', 'answer_origin', 'answer_source_url',
+  'tags', 'source_exam', 'source_url', 'locator', 'answer_origin', 'answer_source_url',
 ];
 const TEMPLATE_ROWS = [
   ['', 'Computer Networks', '', 'mcq', 'OSI মডেলের কোন স্তর routing করে?', 'Physical', 'Network', 'Transport', 'Session', 'B',

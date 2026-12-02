@@ -43,7 +43,8 @@ const COLUMNS: Record<string, string> = {
   explanation: 'explanation', 'ব্যাখ্যা': 'explanation',
   answer_origin: 'answerOrigin',
   answer_source_url: 'answerSourceUrl',
-  topics: 'topics', topic: 'topics', tags: 'topics',
+  // "tags" is the column the template uses; older sheets with "topics" still import.
+  tags: 'topics', tag: 'topics', topics: 'topics', topic: 'topics',
   source_exam: 'sourceExam', exam_key: 'sourceExam',
   source_url: 'sourceUrl',
   locator: 'locator', question_no: 'locator', no: 'locator',

@@ -142,16 +142,20 @@ export type ApiError = { error: string };
 
 // Question bank
 
+export type TopicCategory = 'board' | 'govt_it' | 'custom';
+export const TOPIC_CATEGORIES: TopicCategory[] = ['custom', 'board', 'govt_it'];
+
 export type BankTopic = {
   id: number;
   slug: string;
   name: string;
+  category: TopicCategory;
   questionCount: number;
   mcqCount: number;
   examCount: number;
 };
 
-export type TopicInput = { slug: string; name: string };
+export type TopicInput = { slug: string; name: string; category?: TopicCategory };
 
 export type BankSource = {
   id: number;

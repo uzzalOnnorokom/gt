@@ -641,6 +641,8 @@ textarea { width: 100%; resize: vertical; line-height: 1.5; }
 .question-row .chips { margin: 0; }
 .badge.type-mcq { background: var(--primary-soft); color: var(--primary); }
 .badge.type-written { background: var(--mark-soft); color: var(--mark); }
+.badge.category-board { background: var(--mark-soft); color: var(--mark); }
+.badge.category-govt_it { background: var(--primary-soft); color: var(--primary); }
 .link-chip { color: var(--primary); }
 .link-chip:hover { background: var(--primary-soft); }
 
