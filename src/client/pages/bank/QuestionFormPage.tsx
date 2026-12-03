@@ -12,8 +12,19 @@ import { api, ApiError } from '../../api';
 import { LoadError, Loading, OPTION_LABELS, useLoad } from '../../common';
 import { Picker, PlacementSelect, type Placement } from '../../components';
 import { useI18n } from '../../i18n';
+import { findMarkup } from '../../markup';
 import { navigate } from '../../router';
 import { sourceName } from './SourcesPage';
+
+/** A non-blocking note that some text looks like LaTeX or Markdown, which the site shows as typed. */
+export function MarkupWarning({ snippets }: { snippets: string[] }) {
+  const { t } = useI18n();
+  return (
+    <div className="notice warn small">
+      {t('markupWarning')} <span className="mono">{snippets.slice(0, 3).join('  ·  ')}</span>
+    </div>
+  );
+}
 
 const MAX_OPTIONS = 8;
 
@@ -102,6 +113,8 @@ export function QuestionForm({ classes, topics, sources, initial, locked = false
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; existingId?: number } | null>(null);
 
+  // Formulas left as LaTeX or Markdown show as raw symbols; warn, but still allow saving.
+  const markup = findMarkup([prompt, explanation, ...(type === 'mcq' ? options : [writtenAnswer])]);
   const setOption = (i: number, value: string) => setOptions(options.map((o, j) => (j === i ? value : o)));
   const removeOption = (i: number) => {
     setOptions(options.filter((_, j) => j !== i));
@@ -215,6 +228,7 @@ export function QuestionForm({ classes, topics, sources, initial, locked = false
           <span>{t('explanation')}</span>
           <textarea required rows={4} maxLength={5000} value={explanation} onChange={(e) => setExplanation(e.target.value)} />
         </label>
+        {markup.length > 0 && <MarkupWarning snippets={markup} />}
 
         <div className="row">
           <fieldset className="field">

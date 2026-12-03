@@ -4,6 +4,7 @@ import { LoadError, Loading, OPTION_LABELS, useLoad } from '../../common';
 import { MultiSelect } from '../../components';
 import { useConfirm } from '../../confirm';
 import { useI18n } from '../../i18n';
+import { InlineText, QuestionText } from '../../questionText';
 import { href } from '../../router';
 import { slugify } from './TopicsPage';
 
@@ -115,13 +116,13 @@ export function QuestionPage({ questionId, isAdmin }: { questionId: number; isAd
       </div>
 
       <article className="card detail-card">
-        <p className="prompt">{q.prompt}</p>
+        <QuestionText className="prompt" text={q.prompt} />
         {q.options ? (
           <ul className="options static">
             {q.options.map((option, i) => (
               <li key={option} className={option === q.answer ? 'option right' : 'option'}>
                 <span className="option-label">{OPTION_LABELS[lang][i] ?? i + 1}</span>
-                <span className="option-text">{option}</span>
+                <span className="option-text"><InlineText text={option} /></span>
               </li>
             ))}
           </ul>
@@ -133,7 +134,7 @@ export function QuestionPage({ questionId, isAdmin }: { questionId: number; isAd
         )}
         <div className="explanation">
           <strong>{t('explanation')}</strong>
-          <p>{q.explanation}</p>
+          <QuestionText text={q.explanation} />
         </div>
       </article>
 

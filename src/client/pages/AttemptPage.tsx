@@ -3,6 +3,7 @@ import type { AnswerChange, Attempt, AttemptQuestion } from '../../shared/types'
 import { api, ApiError } from '../api';
 import { formatDuration, LoadError, Loading, OPTION_LABELS, useLoad } from '../common';
 import { useConfirm } from '../confirm';
+import { InlineText, QuestionText } from '../questionText';
 import { DeleteAttemptDialog } from './DeleteAttemptDialog';
 import { useI18n } from '../i18n';
 import { navigate } from '../router';
@@ -323,7 +324,7 @@ function QuestionCard({ number, question, answer, labels, onChoose, onChange, ch
           {t('markReview')}
         </label>
       </div>
-      <p className="prompt">{question.prompt}</p>
+      <QuestionText className="prompt" text={question.prompt} />
       <div className="options" role="radiogroup">
         {question.options.map((option, i) => (
           <button
@@ -335,7 +336,7 @@ function QuestionCard({ number, question, answer, labels, onChoose, onChange, ch
             onClick={() => onChoose(option)}
           >
             <span className="option-label">{labels[i] ?? i + 1}</span>
-            <span className="option-text">{option}</span>
+            <span className="option-text"><InlineText text={option} /></span>
           </button>
         ))}
       </div>
@@ -440,7 +441,7 @@ function ReviewView({ attempt, isAdmin }: { attempt: Attempt; isAdmin: boolean }
                     {t(state === 'right' ? 'correct' : state === 'wrong' ? 'wrong' : 'skipped')}
                   </span>
                 </div>
-                <p className="prompt">{q.prompt}</p>
+                <QuestionText className="prompt" text={q.prompt} />
                 <ul className="options static">
                   {q.options.map((option, i) => {
                     const classes = ['option'];
@@ -449,7 +450,7 @@ function ReviewView({ attempt, isAdmin }: { attempt: Attempt; isAdmin: boolean }
                     return (
                       <li key={option} className={classes.join(' ')}>
                         <span className="option-label">{OPTION_LABELS[lang][i] ?? i + 1}</span>
-                        <span className="option-text">{option}</span>
+                        <span className="option-text"><InlineText text={option} /></span>
                         {option === q.selectedOption && <span className="option-tag">{t('yourAnswer')}</span>}
                       </li>
                     );
@@ -458,7 +459,7 @@ function ReviewView({ attempt, isAdmin }: { attempt: Attempt; isAdmin: boolean }
                 {q.selectedOption === null && <p className="muted small">{t('notAnswered')}</p>}
                 <div className="explanation">
                   <strong>{t('explanation')}</strong>
-                  <p>{q.explanation}</p>
+                  <QuestionText text={q.explanation ?? ''} />
                 </div>
               </li>
             );

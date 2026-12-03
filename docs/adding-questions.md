@@ -44,6 +44,16 @@ Also remove Markdown formatting such as `**bold**` and `*italic*`.
 
 Leave no `$`, `\`, `^` or `{}` behind. Check the calculations in calculation questions, and tell the user if an answer is wrong.
 
+The script checks this for you. It refuses to write SQL while any text still has a LaTeX command (`\frac`, `\times`, `\text`…), `^{…}` or `_{…}`, a `$…$` span holding `\` or `^`, Markdown `**bold**` or a `##` heading, and it names the question and the field. A bare caret such as `x^2` only gets a warning, because code questions use `^` for XOR. Code such as `${name}`, `2**3`, `$a = $b` or `$HOME` passes. Fix the text rather than bypassing the check; pass `--allow-markup` only when a question really is about such text, for example a question about LaTeX itself.
+
+**Code.** For a question about a program (C output tracing and the like), put the sentence first, then a blank line, then the code with one statement per line and its indentation, written with `\n` in the JSON:
+
+```json
+"prompt": "What does the following C code print?\n\nint x = 0;\nwhile (x < 50)\n    x += 3;\nprintf(\"%d\", x);"
+```
+
+The site shows lines like these in a code box with a fixed-width font. Code squeezed into the sentence ("What is the output? int i; if (…) …") shows as an ordinary paragraph. Short code inside a sentence or an option can go in backticks, `` `x++` ``, which shows in a code font. A diagram drawn with characters (a tree, a table) goes on its own indented lines too, so it keeps its shape.
+
 A question that refers to the one before it, such as one starting "এর বিপরীতে…", must name what it means ("বুল মার্কেটের বিপরীতে…"). Exams shuffle questions, so the earlier question will not be next to it.
 
 ## Step 2: Check what already exists

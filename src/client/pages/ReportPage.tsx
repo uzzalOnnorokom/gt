@@ -4,6 +4,7 @@ import { api } from '../api';
 import { LoadError, Loading, OPTION_LABELS, useLoad } from '../common';
 import { Modal, PageSizeSelect, Pagination, usePagedList } from '../components';
 import { useI18n } from '../i18n';
+import { InlineText, QuestionText } from '../questionText';
 import { navigate } from '../router';
 
 type View = 'subjects' | 'chapters' | 'topics';
@@ -187,7 +188,7 @@ function DrillDialog({ drill, userKey, onClose }: { drill: Drill; userKey: strin
                   </span>
                   <a className="small" href={`#/attempt/${q.attemptId}`} onClick={onClose}>{t('openAttempt')} ›</a>
                 </div>
-                <p className="prompt">{q.prompt}</p>
+                <QuestionText className="prompt" text={q.prompt} />
                 <ul className="options static">
                   {q.options.map((option, i) => {
                     const classes = ['option'];
@@ -196,7 +197,7 @@ function DrillDialog({ drill, userKey, onClose }: { drill: Drill; userKey: strin
                     return (
                       <li key={option} className={classes.join(' ')}>
                         <span className="option-label">{OPTION_LABELS[lang][i] ?? i + 1}</span>
-                        <span className="option-text">{option}</span>
+                        <span className="option-text"><InlineText text={option} /></span>
                         {option === q.selectedOption && <span className="option-tag">{t(showWho ? 'theirAnswer' : 'yourAnswer')}</span>}
                       </li>
                     );
@@ -205,7 +206,7 @@ function DrillDialog({ drill, userKey, onClose }: { drill: Drill; userKey: strin
                 {q.selectedOption === null && <p className="muted small">{t('notAnswered')}</p>}
                 <div className="explanation">
                   <strong>{t('explanation')}</strong>
-                  <p>{q.explanation}</p>
+                  <QuestionText text={q.explanation} />
                 </div>
               </li>
             ))}

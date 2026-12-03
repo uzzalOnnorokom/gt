@@ -5,6 +5,8 @@ import { LoadError, Loading, OPTION_LABELS, useLoad } from '../../common';
 import { Modal, placementText } from '../../components';
 import { useConfirm } from '../../confirm';
 import { useI18n, type TextKey } from '../../i18n';
+import { findMarkup } from '../../markup';
+import { InlineText, QuestionText } from '../../questionText';
 import { navigate } from '../../router';
 import { QuestionForm } from './QuestionFormPage';
 import { sourceName } from './SourcesPage';
@@ -215,6 +217,8 @@ function ImportRowCard({ row, selected, busy, topicName, sourceById, placeName, 
   const { t, lang } = useI18n();
   const q = row.data;
   const tone = row.status !== 'pending' ? row.status : row.problems.length || isDuplicate(row) ? 'problem' : 'ready';
+  // A warning only: the row can still be approved.
+  const markup = row.status === 'pending' ? findMarkup([q.prompt, q.answer, q.explanation, ...(q.options ?? [])]) : [];
 
   return (
     <li className={`card import-row ${tone}`}>
@@ -242,8 +246,11 @@ function ImportRowCard({ row, selected, busy, topicName, sourceById, placeName, 
         </div>
       </div>
 
-      {(row.problems.length > 0 || isDuplicate(row) || row.notes.length > 0) && (
+      {(row.problems.length > 0 || isDuplicate(row) || row.notes.length > 0 || markup.length > 0) && (
         <ul className="row-issues">
+          {markup.length > 0 && (
+            <li className="issue warn">{t('markupWarning')} <span className="mono">{markup.slice(0, 3).join('  ·  ')}</span></li>
+          )}
           {row.problems.map((p) => <li key={p} className="issue bad">{t(`problem_${p}`)}</li>)}
           {row.duplicateOf !== null && (
             <li className="issue bad">
@@ -255,13 +262,13 @@ function ImportRowCard({ row, selected, busy, topicName, sourceById, placeName, 
         </ul>
       )}
 
-      <p className="prompt">{q.prompt || '—'}</p>
+      <QuestionText className="prompt" text={q.prompt || '—'} />
       {q.type === 'mcq' ? (
         <ul className="options static compact">
           {(q.options ?? []).map((option, i) => (
             <li key={`${i}-${option}`} className={option === q.answer ? 'option right' : 'option'}>
               <span className="option-label">{OPTION_LABELS[lang][i] ?? i + 1}</span>
-              <span className="option-text">{option}</span>
+              <span className="option-text"><InlineText text={option} /></span>
             </li>
           ))}
         </ul>
@@ -269,7 +276,7 @@ function ImportRowCard({ row, selected, busy, topicName, sourceById, placeName, 
         <div className="answer-block"><strong>{t('answer')}</strong><p>{q.answer || '—'}</p></div>
       )}
       {q.explanation && (
-        <div className="explanation"><strong>{t('explanation')}</strong><p>{q.explanation}</p></div>
+        <div className="explanation"><strong>{t('explanation')}</strong><QuestionText text={q.explanation} /></div>
       )}
       <div className="row-meta muted small">
         <span>📚 {placementText(

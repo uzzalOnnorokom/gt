@@ -213,6 +213,8 @@ p { margin: 0.25rem 0; }
   margin: 0.75rem 0;
 }
 .notice.error { background: var(--bad-soft); color: var(--bad); }
+.notice.warn { display: block; margin: 0; background: color-mix(in srgb, var(--mid) 14%, transparent); color: var(--mid); }
+.notice.warn .mono, .issue .mono { overflow-wrap: anywhere; }
 
 .empty {
   text-align: center;
@@ -419,6 +421,34 @@ input:focus { outline: 2px solid var(--primary); outline-offset: -1px; border-co
 .review-toggle { display: flex; align-items: center; gap: 0.4rem; font-size: 0.875rem; color: var(--mark); cursor: pointer; }
 .review-toggle input { accent-color: var(--mark); }
 .prompt { font-size: 1.08rem; white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 1.25rem; }
+
+/* Question text: sentences as paragraphs, code on its own lines as a code block (questionText.tsx). */
+.question-text { display: grid; gap: 0.65rem; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.question-text > p { margin: 0; }
+.code-block {
+  margin: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-family: 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, 'Courier New', monospace;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  white-space: pre;
+  overflow-wrap: normal;
+  tab-size: 4;
+}
+.inline-code {
+  padding: 0.05em 0.35em;
+  border-radius: 5px;
+  background: var(--surface-2);
+  font-family: 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, 'Courier New', monospace;
+  font-size: 0.9em;
+}
+.option .inline-code { background: color-mix(in srgb, var(--text) 8%, transparent); }
 
 .options { display: grid; gap: 0.6rem; list-style: none; margin: 0; padding: 0; }
 .option {

@@ -1,14 +1,18 @@
 // Turns a question file (JSON, format in docs/adding-questions.md) into SQL that adds its
 // class, subject, chapters, tags and questions to D1. It checks the file first and refuses
 // to write SQL if anything is wrong. Running the SQL twice adds nothing the second time.
-//   node scripts/add-questions.mjs <questions.json> [build/add-questions.sql]
+//   node scripts/add-questions.mjs <questions.json> [build/add-questions.sql] [--allow-markup]
+// --allow-markup writes the SQL even when a text still holds LaTeX or Markdown; use it only
+// when that text is really meant to show, such as a question about LaTeX itself.
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-const [input, output = 'build/add-questions.sql'] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const allowMarkup = args.includes('--allow-markup');
+const [input, output = 'build/add-questions.sql'] = args.filter((a) => !a.startsWith('--'));
 if (!input) {
-    console.error('usage: node scripts/add-questions.mjs <questions.json> [output.sql]');
+    console.error('usage: node scripts/add-questions.mjs <questions.json> [output.sql] [--allow-markup]');
     process.exit(1);
 }
 const file = JSON.parse(readFileSync(input, 'utf8').replace(/^﻿/, ''));
@@ -36,6 +40,30 @@ const hashOf = (type, prompt, options) => createHash('sha256')
     .update(JSON.stringify([type, false, false, normalize(prompt), (options ?? []).map(normalize).sort()]))
     .digest('hex');
 
+// The site shows text as it is, so LaTeX and Markdown would show as raw symbols.
+// Keep in step with src/client/markup.ts, which warns about the same patterns on the site.
+// "block" patterns are never right in a question; a bare caret only warns, since C and
+// similar code use ^ for XOR.
+const MARKUP = [
+    { level: 'block', what: 'LaTeX command', re: /\\(?:d?frac|tfrac|text|mathrm|mathbf|times|div|cdot|cdots|ldots|approx|sqrt|left|right|sum|prod|pm|mp|leq?|geq?|neq?|infty|alpha|beta|gamma|delta|Delta|theta|lambda|mu|pi|sigma|overline|underline|quad|qquad|rightarrow|Rightarrow|implies|therefore|because|circ|%)(?![a-zA-Z])/ },
+    { level: 'block', what: 'LaTeX ^{…} or _{…}', re: /[\^_]\{/ },
+    { level: 'block', what: 'LaTeX $…$ math', re: /\$(?!\{)[^$\n]*[\\^][^$\n]*\$/ },
+    { level: 'block', what: 'Markdown **bold**', re: /(?:^|\s)\*\*[^*\s][^*\n]*?\*\*(?=$|[\s।,.:;!?)])/m },
+    { level: 'block', what: 'Markdown heading', re: /^#{2,6}\s/m },
+    { level: 'warn', what: 'caret power such as x^2 (write x²)', re: /[0-9a-zA-Z)\]]\^[0-9a-zA-Z(]/ },
+];
+const warnings = [];
+const checkMarkup = (where, field, text) => {
+    if (typeof text !== 'string') return;
+    for (const m of MARKUP) {
+        const found = text.match(m.re);
+        if (!found) continue;
+        const message = `${field} has ${m.what}: "${found[0].trim()}"`;
+        if (m.level === 'block' && !allowMarkup) fail(where, message);
+        else warnings.push(`${where}: ${message}`);
+    }
+};
+
 const seen = new Map();
 (file.questions ?? []).forEach((q, i) => {
     const where = `questions[${i}] (#${i + 1})`;
@@ -59,6 +87,10 @@ const seen = new Map();
     for (const slug of q.tags ?? []) {
         if (!SLUG.test(slug)) fail(where, `tag "${slug}" is not a slug`);
     }
+    checkMarkup(where, 'prompt', q.prompt);
+    (Array.isArray(q.options) ? q.options : []).forEach((o, j) => checkMarkup(where, `option ${j + 1}`, o));
+    if (type === 'written') checkMarkup(where, 'answer', q.answer);
+    checkMarkup(where, 'explanation', q.explanation);
     if (filled(q.prompt)) {
         const hash = hashOf(type, q.prompt, q.options);
         if (seen.has(hash)) fail(where, `same question as #${seen.get(hash) + 1}`);
@@ -66,8 +98,14 @@ const seen = new Map();
     }
 });
 
+if (warnings.length) {
+    console.warn(`Check these (written anyway):\n- ${warnings.join('\n- ')}`);
+}
 if (errors.length) {
     console.error(`Not written. Fix these in ${input}:\n- ${errors.join('\n- ')}`);
+    if (errors.some((e) => MARKUP.some((m) => e.includes(m.what)))) {
+        console.error('Rewrite formulas as plain text (see docs/adding-questions.md), or pass --allow-markup if they are meant to show as typed.');
+    }
     process.exit(1);
 }
 
