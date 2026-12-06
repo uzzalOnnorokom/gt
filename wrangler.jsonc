@@ -20,5 +20,8 @@
     // Comma-separated Google emails that may add, edit and archive questions, topics and source exams.
     "ADMIN_EMAILS": "safiqulislam2908@gmail.com"
   },
+  // Runs the Worker near the D1 primary (Singapore) instead of near each visitor,
+  // so the several D1 calls in a request do not each cross the network.
+  "placement": { "mode": "smart" },
   "observability": { "enabled": true }
 }

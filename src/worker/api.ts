@@ -88,11 +88,13 @@ const toResult = (r: ResultRow): AttemptResult => ({
 });
 
 // userId 0 closes every user's overdue attempts, for admins looking across users.
-const expireOverdue = (db: D1Database, userId: number) =>
+const expireStatement = (db: D1Database, userId: number) =>
   db.prepare(
     `UPDATE exam_attempt SET status = 'expired', ended_at = deadline_at
      WHERE (?1 = 0 OR user_id = ?1) AND status = 'in_progress' AND deadline_at < datetime('now')`,
-  ).bind(userId).run();
+  ).bind(userId);
+
+const expireOverdue = (db: D1Database, userId: number) => expireStatement(db, userId).run();
 
 const answerStatement = (db: D1Database, attemptId: number, a: AnswerChange) =>
   db.prepare(
@@ -274,22 +276,24 @@ api.post('/exams', async (c) => {
              WHERE exam_id = ?1 ORDER BY random() LIMIT ?2)`,
     ).bind(examId, exam.questionCount));
   }
+  statements.push(db.prepare(
+    exam.questionSetMode === 'fixed'
+      ? 'SELECT count(*) AS n FROM exam_question WHERE exam_id = ?1'
+      : 'SELECT count(*) AS n FROM exam_candidate_question WHERE exam_id = ?1',
+  ).bind(examId));
+  let available: number;
   try {
-    await db.batch(statements);
+    const results = await db.batch<{ n: number }>(statements);
+    available = results[results.length - 1].results[0].n;
   } catch (error) {
     console.warn('Exam filters rejected', errorText(error));
     await discard();
     return c.json({ error: 'invalid_filters' }, 400);
   }
 
-  const available = await db.prepare(
-    exam.questionSetMode === 'fixed'
-      ? 'SELECT count(*) AS n FROM exam_question WHERE exam_id = ?1'
-      : 'SELECT count(*) AS n FROM exam_candidate_question WHERE exam_id = ?1',
-  ).bind(examId).first<{ n: number }>();
-  if (available!.n < exam.questionCount) {
+  if (available < exam.questionCount) {
     await discard();
-    return c.json({ error: 'not_enough_questions', available: available!.n }, 422);
+    return c.json({ error: 'not_enough_questions', available }, 422);
   }
   return c.json({ id: examId }, 201);
 });
@@ -309,65 +313,59 @@ api.post('/exams/:id/attempts', async (c) => {
   if (examId === null) return c.json({ error: 'not_found' }, 404);
   const userId = c.get('userId');
   const db = c.env.DB;
-  await expireOverdue(db, userId);
 
-  const activeAttempt = () => db.prepare(
-    `SELECT id FROM exam_attempt WHERE exam_id = ?1 AND user_id = ?2 AND status = 'in_progress'`,
-  ).bind(examId, userId).first<{ id: number }>();
-  const active = await activeAttempt();
-  if (active) return c.json({ attemptId: active.id });
-
-  const exam = await db.prepare(
-    `SELECT question_set_mode, question_count FROM exam
-     WHERE id = ?1 AND created_by_user_id = ?2 AND archived_at IS NULL`,
-  ).bind(examId, userId).first<{ question_set_mode: QuestionSetMode; question_count: number }>();
-  if (!exam) return c.json({ error: 'not_found' }, 404);
-
+  // One batch is one round trip and one transaction: close overdue attempts, start an attempt
+  // unless one is already in progress, give a new attempt its questions, then name the attempt.
   // The partial unique index allows one in-progress attempt per exam and user,
-  // so this subquery names the attempt the first statement inserts.
+  // so this subquery names the attempt the second statement inserts or keeps.
   const attemptId = `(SELECT id FROM exam_attempt WHERE exam_id = ?1 AND user_id = ?2 AND status = 'in_progress')`;
+  // SQLite reads the source of INSERT ... SELECT before inserting, so this sees no rows of its own.
+  const newAttempt = `NOT EXISTS (SELECT 1 FROM attempt_question WHERE attempt_id = ${attemptId})`;
   const options = `CASE WHEN e.shuffle_options = 1
       THEN (SELECT json_group_array(value) FROM (SELECT value FROM json_each(q.options_json) ORDER BY random()))
       ELSE q.options_json END`;
-  const questions = exam.question_set_mode === 'fixed'
-    ? db.prepare(
-      `INSERT INTO attempt_question (attempt_id, position, question_id, option_order_json)
-       SELECT ${attemptId},
-              row_number() OVER (ORDER BY CASE WHEN e.shuffle_questions = 1 THEN random() ELSE x.position END),
-              x.question_id, ${options}
-       FROM exam_question AS x
-       JOIN exam AS e ON e.id = x.exam_id
-       JOIN question AS q ON q.id = x.question_id
-       WHERE x.exam_id = ?1`,
-    ).bind(examId, userId)
-    : db.prepare(
-      `INSERT INTO attempt_question (attempt_id, position, question_id, option_order_json)
-       SELECT ${attemptId}, row_number() OVER (ORDER BY random()), x.question_id, ${options}
-       FROM (SELECT question_id FROM exam_candidate_question
-             WHERE exam_id = ?1 ORDER BY random() LIMIT ?3) AS x
-       JOIN exam AS e ON e.id = ?1
-       JOIN question AS q ON q.id = x.question_id`,
-    ).bind(examId, userId, exam.question_count);
-
+  let started: D1Result<{ id: number }>[];
   try {
-    await db.batch([
+    started = await db.batch<any>([
+      expireStatement(db, userId),
+      // The start trigger rejects an exam that is archived, someone else's, or out of attempts.
       db.prepare(
         `INSERT INTO exam_attempt (exam_id, user_id, deadline_at, marks_per_correct, negative_marks_per_wrong)
          SELECT id, ?2, datetime('now', '+' || duration_seconds || ' seconds'),
                 marks_per_correct, negative_marks_per_wrong
-         FROM exam WHERE id = ?1`,
+         FROM exam WHERE id = ?1 AND ${attemptId} IS NULL`,
       ).bind(examId, userId),
-      questions,
+      db.prepare(
+        `INSERT INTO attempt_question (attempt_id, position, question_id, option_order_json)
+         SELECT ${attemptId},
+                row_number() OVER (ORDER BY CASE WHEN e.shuffle_questions = 1 THEN random() ELSE x.position END),
+                x.question_id, ${options}
+         FROM exam_question AS x
+         JOIN exam AS e ON e.id = x.exam_id AND e.question_set_mode = 'fixed'
+         JOIN question AS q ON q.id = x.question_id
+         WHERE x.exam_id = ?1 AND ${newAttempt}`,
+      ).bind(examId, userId),
+      db.prepare(
+        `INSERT INTO attempt_question (attempt_id, position, question_id, option_order_json)
+         SELECT ${attemptId}, row_number() OVER (ORDER BY random()), x.question_id, ${options}
+         FROM (SELECT question_id FROM exam_candidate_question
+               WHERE exam_id = ?1 ORDER BY random()
+               LIMIT (SELECT question_count FROM exam WHERE id = ?1)) AS x
+         JOIN exam AS e ON e.id = ?1 AND e.question_set_mode = 'per_attempt'
+         JOIN question AS q ON q.id = x.question_id
+         WHERE ${newAttempt}`,
+      ).bind(examId, userId),
+      db.prepare(`SELECT ${attemptId} AS id`).bind(examId, userId),
     ]);
   } catch (error) {
     const message = errorText(error);
     if (message.includes('attempt limit reached')) return c.json({ error: 'attempt_limit' }, 409);
-    // A second request may have started the attempt between the check and the insert.
-    const raced = await activeAttempt();
-    if (raced) return c.json({ attemptId: raced.id });
+    if (message.includes('exam is not available')) return c.json({ error: 'not_found' }, 404);
     throw error;
   }
-  return c.json({ attemptId: (await activeAttempt())!.id }, 201);
+  const attempt = started[4].results[0];
+  if (attempt.id === null) return c.json({ error: 'not_found' }, 404);
+  return c.json({ attemptId: attempt.id }, started[1].meta.changes ? 201 : 200);
 });
 
 // The first size is the default; the client offers the same list.
