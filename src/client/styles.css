@@ -1069,3 +1069,57 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
   .detail-grid { grid-template-columns: 1fr; }
   .occurrence { grid-template-columns: minmax(0, 1fr); padding-bottom: 0.75rem; border-bottom: 1px solid var(--border); }
 }
+
+/* Print / PDF view. The sheet uses fixed black-on-white colours so it prints the same in dark mode. */
+.print-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1.25rem; margin-bottom: 1.25rem; }
+.print-controls .field { min-width: 14rem; }
+.print-controls .check { display: flex; align-items: center; gap: 0.4rem; min-height: 40px; }
+.print-hint { flex-basis: 100%; margin: 0; }
+.print-sheet {
+  background: #fff;
+  color: #111;
+  padding: 2rem 2.25rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+.print-sheet-head { text-align: center; border-bottom: 2px solid #111; padding-bottom: 0.6rem; margin-bottom: 1rem; }
+.print-sheet-head h1 { margin: 0; font-size: 1.35rem; }
+.print-sheet-head p { margin: 0.25rem 0 0; color: #444; font-size: 0.85rem; }
+.print-group { font-size: 1rem; margin: 1.25rem 0 0.5rem; padding: 0.25rem 0.5rem; background: #eee; border-left: 3px solid #111; break-after: avoid; }
+.print-q { padding: 0.45rem 0 0.6rem; border-bottom: 1px dashed #ccc; break-inside: avoid; }
+.print-q-head { display: flex; gap: 0.4rem; }
+.print-q-number { font-weight: 700; flex: none; }
+.print-sheet .question-text p { margin: 0 0 0.2rem; }
+.print-sheet .code-block { background: #f4f4f4; color: #111; border: 1px solid #ddd; font-size: 0.82rem; margin: 0.25rem 0; }
+.print-sheet .inline-code { background: #eee; color: #111; }
+.print-options { list-style: none; margin: 0.25rem 0 0 1.6rem; padding: 0; display: grid; gap: 0.1rem 1.5rem; }
+.print-options.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.print-options li { display: flex; gap: 0.35rem; }
+.print-options li.right { font-weight: 700; }
+.print-option-label { flex: none; }
+.print-answer, .print-explanation { margin: 0.3rem 0 0 1.6rem; font-size: 0.88rem; }
+.print-explanation { color: #333; }
+.print-explanation .question-text { display: inline; }
+.print-explanation .question-text p { display: inline; }
+.print-key { margin-top: 1.5rem; break-before: page; }
+.print-key h2 { font-size: 1.1rem; text-align: center; border-bottom: 2px solid #111; padding-bottom: 0.3rem; }
+.print-key-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 0.2rem 1rem; font-size: 0.88rem; }
+.print-key-list { list-style: none; padding: 0; margin: 0; font-size: 0.88rem; }
+.print-key-list li { padding: 0.3rem 0; border-bottom: 1px dashed #ccc; break-inside: avoid; }
+
+@media (max-width: 600px) {
+  .print-sheet { padding: 1rem; }
+  .print-options.two { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media print {
+  @page { margin: 14mm 12mm; }
+  html, body { background: #fff !important; }
+  .sidebar, .mobilebar, .sidebar-backdrop, .no-print { display: none !important; }
+  .shell, .main { display: block; }
+  .content { max-width: none; padding: 0; margin: 0; }
+  .print-sheet { border: 0; border-radius: 0; padding: 0; font-size: 10.5pt; }
+  .print-group { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

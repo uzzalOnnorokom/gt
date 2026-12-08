@@ -53,6 +53,10 @@ Admins can also add, edit and delete. List admin Google emails, separated by com
 - **Topics:** the slug is fixed after creation; the name can change. A topic used by an exam cannot be deleted. Deleting a topic removes its tag from questions.
 - **Source exams:** a source exam that still has questions, or is used by an exam, cannot be deleted. Its `exam_key` is fixed after creation.
 
+### Print or save as PDF
+
+The **PDF** button on the Questions page opens the questions that match the current filters as a paper layout, in class, subject and chapter order, up to 2,000 at a time. The admin can set the heading, put answers under each question, in an answer key at the end, or leave them out for a question paper, and choose whether to include explanations and subject and chapter headings. **Print / Save as PDF** opens the browser's print dialog, where "Save as PDF" makes the file. The browser lays out the text, so Bangla prints correctly without a PDF library or embedded font. The data comes from `GET /api/bank/questions/print`, 200 questions per request, with the same filters as the question list.
+
 ## Add questions from pasted text
 
 [docs/adding-questions.md](docs/adding-questions.md) is the step-by-step procedure, written for an AI model or a person. The model writes a JSON file; `node scripts/add-questions.mjs <file.json>` checks it and writes insert-only SQL, which is run locally and then against the live database. [docs/examples/class11-finance.json](docs/examples/class11-finance.json) is a full example.

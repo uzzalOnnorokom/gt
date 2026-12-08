@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type {
   BankSource,
   BankTopic,
+  PrintQuestionPage,
   QuestionDetail,
   QuestionInput,
   QuestionPage,
@@ -241,9 +242,8 @@ bank.delete('/sources/:id', async (c) => {
 
 // Questions
 
-bank.get('/questions', async (c) => {
-  const query = c.req.query();
-  const page = Math.max(1, Number.parseInt(query.page ?? '1', 10) || 1);
+/** The WHERE clause and its ?1–?10 parameters for the question list filters, shared by the list and the print view. */
+function questionFilter(query: Record<string, string>) {
   const search = (query.search ?? '').trim().slice(0, 200);
   const type = query.type === 'mcq' || query.type === 'written' ? query.type : '';
   // topic=1,2 and source=3,-1: any listed one matches; source -1 means no known source exam.
@@ -287,6 +287,13 @@ bank.get('/questions', async (c) => {
     search, type, JSON.stringify(topics), JSON.stringify(sources), unknownSource, archived,
     classId, JSON.stringify(subjectIds), JSON.stringify(chapterIds), JSON.stringify(subjectTopicIds),
   ];
+  return { where, params };
+}
+
+bank.get('/questions', async (c) => {
+  const query = c.req.query();
+  const page = Math.max(1, Number.parseInt(query.page ?? '1', 10) || 1);
+  const { where, params } = questionFilter(query);
   const [rows, count] = await c.env.DB.batch<any>([
     c.env.DB.prepare(
       `SELECT q.id, q.question_type, q.prompt, q.archived_at,
@@ -321,6 +328,47 @@ bank.get('/questions', async (c) => {
     total: count.results[0].n,
     page,
     pageSize: PAGE_SIZE,
+  };
+  return c.json(body);
+});
+
+const PRINT_PAGE_SIZE = 200;
+
+// Full questions with answers for the print (PDF) view, in book order: class, subject, chapter, then id.
+// The client asks page by page, so no single request is large.
+bank.get('/questions/print', async (c) => {
+  const query = c.req.query();
+  const page = Math.max(1, Number.parseInt(query.page ?? '1', 10) || 1);
+  const { where, params } = questionFilter(query);
+  const [rows, count] = await c.env.DB.batch<any>([
+    c.env.DB.prepare(
+      `SELECT q.id, q.question_type, q.prompt, q.options_json, q.answer, q.explanation,
+              k.name AS class_name, s.name AS subject_name, h.name AS chapter_name
+       FROM question AS q
+       JOIN class AS k ON k.id = q.class_id
+       LEFT JOIN subject AS s ON s.id = q.subject_id
+       LEFT JOIN chapter AS h ON h.id = q.chapter_id
+       ${where}
+       ORDER BY k.position, k.id, s.id IS NULL, s.position, s.id, h.id IS NULL, h.position, h.id, q.id
+       LIMIT ?11 OFFSET ?12`,
+    ).bind(...params, PRINT_PAGE_SIZE, (page - 1) * PRINT_PAGE_SIZE),
+    c.env.DB.prepare(`SELECT count(*) AS n FROM question AS q ${where}`).bind(...params),
+  ]);
+  const body: PrintQuestionPage = {
+    items: rows.results.map((q) => ({
+      id: q.id,
+      type: q.question_type,
+      prompt: q.prompt,
+      options: q.options_json ? JSON.parse(q.options_json) : null,
+      answer: q.answer,
+      explanation: q.explanation,
+      className: q.class_name,
+      subjectName: q.subject_name,
+      chapterName: q.chapter_name,
+    })),
+    total: count.results[0].n,
+    page,
+    pageSize: PRINT_PAGE_SIZE,
   };
   return c.json(body);
 });

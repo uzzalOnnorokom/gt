@@ -246,6 +246,21 @@ export type QuestionListItem = {
 
 export type QuestionPage = { items: QuestionListItem[]; total: number; page: number; pageSize: number };
 
+/** A question as the print (PDF) view shows it, with its answer and explanation. */
+export type PrintQuestion = {
+  id: number;
+  type: QuestionType;
+  prompt: string;
+  options: string[] | null;
+  answer: string;
+  explanation: string;
+  className: string;
+  subjectName: string | null;
+  chapterName: string | null;
+};
+
+export type PrintQuestionPage = { items: PrintQuestion[]; total: number; page: number; pageSize: number };
+
 export type QuestionOccurrence = { examOriginId: number; sourceUrl: string; locator: string };
 
 export type QuestionInput = {

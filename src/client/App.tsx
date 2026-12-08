@@ -7,6 +7,7 @@ import { AttemptPage } from './pages/AttemptPage';
 import { ClassesPage } from './pages/bank/ClassesPage';
 import { ImportReviewPage } from './pages/bank/ImportReviewPage';
 import { ImportsPage } from './pages/bank/ImportsPage';
+import { PrintQuestionsPage } from './pages/bank/PrintQuestionsPage';
 import { QuestionFormPage } from './pages/bank/QuestionFormPage';
 import { QuestionPage } from './pages/bank/QuestionPage';
 import { QuestionsPage } from './pages/bank/QuestionsPage';
@@ -77,6 +78,7 @@ function renderPage({ path, query }: Route, user: User) {
     if (a === 'imports' && user.isAdmin) {
       return b ? <ImportReviewPage key={b} importId={Number(b)} /> : <ImportsPage />;
     }
+    if (b === 'print') return <PrintQuestionsPage query={query} />;
     if (b === 'new' && user.isAdmin) return <QuestionFormPage key="new" />;
     if (b && c === 'edit' && user.isAdmin) return <QuestionFormPage key={b} questionId={Number(b)} />;
     if (b) return <QuestionPage key={b} questionId={Number(b)} isAdmin={user.isAdmin} />;

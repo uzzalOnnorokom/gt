@@ -16,6 +16,7 @@ import type {
   HistoryPage,
   PlacementChange,
   NewExam,
+  PrintQuestionPage,
   QuestionDetail,
   QuestionInput,
   QuestionPage,
@@ -106,6 +107,7 @@ export const api = {
     deleteSource: (id: number) => request<void>('DELETE', `/api/bank/sources/${id}`),
 
     questions: (query: URLSearchParams) => request<QuestionPage>('GET', `/api/bank/questions?${query}`),
+    printQuestions: (query: URLSearchParams) => request<PrintQuestionPage>('GET', `/api/bank/questions/print?${query}`),
     question: (id: number) => request<QuestionDetail>('GET', `/api/bank/questions/${id}`),
     createQuestion: (question: QuestionInput) => request<{ id: number }>('POST', '/api/bank/questions', question),
     updateQuestion: (id: number, question: QuestionInput) =>

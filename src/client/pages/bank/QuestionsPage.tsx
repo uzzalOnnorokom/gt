@@ -4,7 +4,7 @@ import { api, ApiError } from '../../api';
 import { LoadError, Loading, useLoad } from '../../common';
 import { Modal, MultiSelect, Pagination, PlacementSelect, placementText, type Placement } from '../../components';
 import { useI18n } from '../../i18n';
-import { navigate } from '../../router';
+import { href, navigate } from '../../router';
 import { sourceName } from './SourcesPage';
 
 const SEARCH_DELAY_MS = 350;
@@ -83,7 +83,14 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
           <h1>{t('navQuestions')}</h1>
           {page && <span className="muted small">{t('questionsN', { n: page.total })}</span>}
         </div>
-        {isAdmin && <a className="btn primary" href="#/bank/questions/new">+ {t('newQuestion')}</a>}
+        <div className="actions">
+          {page && page.total > 0 && (
+            <a className="btn" href={href('/bank/questions/print', { ...Object.fromEntries(query), page: null })}>
+              🖨 {t('printPdf')}
+            </a>
+          )}
+          {isAdmin && <a className="btn primary" href="#/bank/questions/new">+ {t('newQuestion')}</a>}
+        </div>
       </div>
 
       <div className="toolbar filters">
