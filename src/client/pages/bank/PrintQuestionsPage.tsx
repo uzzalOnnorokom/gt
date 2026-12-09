@@ -1,28 +1,30 @@
 import { useEffect, useState } from 'react';
-import type { PrintQuestion } from '../../../shared/types';
+import type { PrintQuestion, PrintQuestionPage } from '../../../shared/types';
 import { api } from '../../api';
 import { LoadError, Loading, OPTION_LABELS } from '../../common';
 import { placementText } from '../../components';
 import { useI18n } from '../../i18n';
-import { href } from '../../router';
+import { href, navigate } from '../../router';
 import { InlineText, QuestionText } from '../../questionText';
 
-// More than this makes the browser's print preview very slow; the admin is asked to narrow the filters.
-const MAX_PRINT = 2000;
+// Questions per PDF. A filter matching more makes several parts, each its own PDF.
+const PART_SIZES = [50, 100, 200];
+const DEFAULT_PART_SIZE = 100;
 // Options shorter than this sit two to a row.
 const SHORT_OPTION = 38;
 
 type AnswerMode = 'inline' | 'key' | 'none';
 
 /**
- * The filtered questions laid out for paper. The browser's print dialog saves it as a PDF,
+ * One part of the filtered questions laid out for paper. The browser's print dialog saves it as a PDF,
  * which keeps Bangla text shaped correctly without bundling a font into a PDF library.
+ * The filters, part size and part number live in the URL, so a part can be reopened or shared.
  */
 export function PrintQuestionsPage({ query }: { query: URLSearchParams }) {
   const { t, num, lang } = useI18n();
-  const queryKey = query.toString();
-  const [questions, setQuestions] = useState<PrintQuestion[] | null>(null);
-  const [total, setTotal] = useState(0);
+  const size = PART_SIZES.includes(Number(query.get('size'))) ? Number(query.get('size')) : DEFAULT_PART_SIZE;
+  const part = Math.max(1, Number(query.get('part')) || 1);
+  const [data, setData] = useState<PrintQuestionPage | null>(null);
   const [error, setError] = useState(false);
   const [version, setVersion] = useState(0);
   const [title, setTitle] = useState('');
@@ -30,31 +32,35 @@ export function PrintQuestionsPage({ query }: { query: URLSearchParams }) {
   const [explanations, setExplanations] = useState(true);
   const [headings, setHeadings] = useState(true);
 
+  // The filters alone, without this page's own settings.
+  const filters = new URLSearchParams(query);
+  filters.delete('size');
+  filters.delete('part');
+  const filterKey = filters.toString();
+
   useEffect(() => {
     let live = true;
-    setQuestions(null);
+    setData(null);
     setError(false);
-    (async () => {
-      const all: PrintQuestion[] = [];
-      for (let page = 1; ; page++) {
-        const params = new URLSearchParams(query);
-        params.set('page', String(page));
-        const result = await api.bank.printQuestions(params);
-        if (!live) return;
-        all.push(...result.items);
-        setTotal(result.total);
-        if (result.items.length < result.pageSize || all.length >= Math.min(result.total, MAX_PRINT)) break;
-      }
-      setQuestions(all.slice(0, MAX_PRINT));
-    })().catch(() => live && setError(true));
+    const params = new URLSearchParams(filterKey);
+    params.set('size', String(size));
+    params.set('page', String(part));
+    api.bank.printQuestions(params).then(
+      (result) => live && setData(result),
+      () => live && setError(true),
+    );
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryKey, version]);
+  }, [filterKey, size, part, version]);
+
+  const parts = data ? Math.max(1, Math.ceil(data.total / size)) : 1;
+  const first = (part - 1) * size + 1;
+  const last = data ? Math.min(part * size, data.total) : 0;
+  const baseTitle = title.trim() || t('printDefaultTitle');
+  const shownTitle = parts > 1 ? `${baseTitle} — ${t('printPartN', { n: part })}` : baseTitle;
 
   // The PDF's file name comes from the page title.
-  const shownTitle = title.trim() || t('printDefaultTitle');
   useEffect(() => {
     const before = document.title;
     document.title = shownTitle;
@@ -63,9 +69,12 @@ export function PrintQuestionsPage({ query }: { query: URLSearchParams }) {
     };
   }, [shownTitle]);
 
-  const back = href('/bank/questions', Object.fromEntries(query));
+  const go = (change: { size?: number; part?: number }) =>
+    navigate('/bank/questions/print', { ...Object.fromEntries(filters), size: change.size ?? size, part: change.part ?? part });
+
   if (error) return <LoadError onRetry={() => setVersion((v) => v + 1)} />;
 
+  const questions = data?.items ?? null;
   const labels = OPTION_LABELS[lang];
   const places = questions ? [...new Set(questions.map(placeOf))] : [];
   const subtitle = places.length === 1 ? places[0] : places.length > 1 ? t('printPlacesN', { n: places.length }) : '';
@@ -76,38 +85,56 @@ export function PrintQuestionsPage({ query }: { query: URLSearchParams }) {
         <div className="page-head">
           <div>
             <h1>{t('printTitle')}</h1>
-            <span className="muted small">
-              {questions ? t('questionsN', { n: questions.length }) : t('printLoading', { n: total })}
-            </span>
+            {data && <span className="muted small">{t('printMatchN', { n: data.total })}</span>}
           </div>
-          <a className="btn ghost" href={back}>← {t('navQuestions')}</a>
+          <a className="btn ghost" href={href('/bank/questions', Object.fromEntries(filters))}>← {t('navQuestions')}</a>
         </div>
-        {total > MAX_PRINT && <div className="notice warn">{t('printTooMany', { n: total, max: MAX_PRINT })}</div>}
+
         <div className="card print-controls">
-          <label className="field">
-            <span>{t('printHeading')}</span>
-            <input type="text" value={title} placeholder={t('printDefaultTitle')} onChange={(e) => setTitle(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>{t('printAnswers')}</span>
-            <select value={answers} onChange={(e) => setAnswers(e.target.value as AnswerMode)}>
-              <option value="inline">{t('printAnswersInline')}</option>
-              <option value="key">{t('printAnswersKey')}</option>
-              <option value="none">{t('printAnswersNone')}</option>
-            </select>
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={explanations && answers !== 'none'} disabled={answers === 'none'}
-              onChange={(e) => setExplanations(e.target.checked)} />
-            {t('printExplanations')}
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={headings} onChange={(e) => setHeadings(e.target.checked)} />
-            {t('printGroupHeadings')}
-          </label>
-          <button type="button" className="btn primary" disabled={!questions?.length} onClick={() => window.print()}>
-            {t('printSave')}
-          </button>
+          <div className="print-controls-grid">
+            <label className="field print-title-field">
+              <span>{t('printHeading')}</span>
+              <input type="text" value={title} placeholder={t('printDefaultTitle')} onChange={(e) => setTitle(e.target.value)} />
+            </label>
+            <label className="field">
+              <span>{t('printAnswers')}</span>
+              <select value={answers} onChange={(e) => setAnswers(e.target.value as AnswerMode)}>
+                <option value="inline">{t('printAnswersInline')}</option>
+                <option value="key">{t('printAnswersKey')}</option>
+                <option value="none">{t('printAnswersNone')}</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>{t('printPartSize')}</span>
+              <select value={size} onChange={(e) => go({ size: Number(e.target.value), part: 1 })}>
+                {PART_SIZES.map((n) => <option key={n} value={n}>{t('printPerPdf', { n })}</option>)}
+              </select>
+            </label>
+            <label className="field">
+              <span>{t('printPart')}</span>
+              <select value={part} disabled={!data || parts < 2} onChange={(e) => go({ part: Number(e.target.value) })}>
+                {Array.from({ length: parts }, (_, i) => i + 1).map((p) => (
+                  <option key={p} value={p}>
+                    {t('printPartRange', { n: p, a: (p - 1) * size + 1, b: Math.min(p * size, data?.total ?? 0) })}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="print-controls-foot">
+            <label className="check">
+              <input type="checkbox" checked={explanations && answers !== 'none'} disabled={answers === 'none'}
+                onChange={(e) => setExplanations(e.target.checked)} />
+              {t('printExplanations')}
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={headings} onChange={(e) => setHeadings(e.target.checked)} />
+              {t('printGroupHeadings')}
+            </label>
+            <button type="button" className="btn primary push-right" disabled={!questions?.length} onClick={() => window.print()}>
+              🖨 {t('printSave')}
+            </button>
+          </div>
           <p className="muted small print-hint">{t('printHint')}</p>
         </div>
       </div>
@@ -118,7 +145,12 @@ export function PrintQuestionsPage({ query }: { query: URLSearchParams }) {
         <article className="print-sheet">
           <header className="print-sheet-head">
             <h1>{shownTitle}</h1>
-            <p>{[subtitle, t('questionsN', { n: questions.length })].filter(Boolean).join(' · ')}</p>
+            <p>
+              {[
+                subtitle,
+                parts > 1 ? t('printSheetPart', { a: first, b: last, n: data!.total }) : t('questionsN', { n: questions.length }),
+              ].filter(Boolean).join(' · ')}
+            </p>
           </header>
 
           {questions.map((q, i) => {

@@ -332,13 +332,16 @@ bank.get('/questions', async (c) => {
   return c.json(body);
 });
 
-const PRINT_PAGE_SIZE = 200;
+// Questions per printed part. A PDF holds one part, so a large filter result becomes several PDFs.
+const PRINT_PART_SIZES = [50, 100, 200];
 
 // Full questions with answers for the print (PDF) view, in book order: class, subject, chapter, then id.
-// The client asks page by page, so no single request is large.
+// page is the part number and size the questions per part.
 bank.get('/questions/print', async (c) => {
   const query = c.req.query();
   const page = Math.max(1, Number.parseInt(query.page ?? '1', 10) || 1);
+  const size = Number(query.size);
+  const PRINT_PAGE_SIZE = PRINT_PART_SIZES.includes(size) ? size : 100;
   const { where, params } = questionFilter(query);
   const [rows, count] = await c.env.DB.batch<any>([
     c.env.DB.prepare(

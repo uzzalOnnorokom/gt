@@ -16,15 +16,16 @@ const source = args.find((arg, i) => !arg.startsWith('--') && args[i - 1] !== '-
     ?? new URL('../../govt-it-question-bank/govt-it-questions.sqlite', import.meta.url);
 const db = new DatabaseSync(source, { readOnly: true });
 
-function d1Keys(sql, column) {
-    const output = execSync(`npx wrangler d1 execute govt-it-exam ${target} --json --command "${sql}"`, {
+function d1Rows(sql) {
+    const output = execSync(`npx wrangler d1 execute govt-it-exam ${target} --json --command "${sql.replace(/\s+/g, ' ')}"`, {
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
         maxBuffer: 64 * 1024 * 1024,
         env: { ...process.env, CI: '1' },
     });
-    return new Set(JSON.parse(output)[0].results.map((row) => row[column]));
+    return JSON.parse(output)[0].results;
 }
+const d1Keys = (sql, column) => new Set(d1Rows(sql).map((row) => row[column]));
 const knownTopics = d1Keys('SELECT slug FROM topic', 'slug');
 const knownExams = d1Keys('SELECT exam_key FROM exam_origin', 'exam_key');
 const knownQuestions = d1Keys('SELECT question_hash FROM question', 'question_hash');
@@ -123,15 +124,35 @@ ON CONFLICT DO NOTHING;`);
 }
 
 // A new question takes the subject most questions sharing its topic tags already have in that class.
+// The tag → subject counts are read from D1 once and the choice is made here, so each new question
+// costs one indexed UPDATE. Doing the join in D1 for every new question read millions of rows and
+// used up the free plan's daily read limit after a sync of 2,224 questions.
 if (added.questions) {
-    lines.push(`UPDATE question SET subject_id = (
-    SELECT other.subject_id
-    FROM question_topic AS mine
-    JOIN question_topic AS theirs ON theirs.topic_id = mine.topic_id AND theirs.question_id <> mine.question_id
-    JOIN question AS other ON other.id = theirs.question_id
-    WHERE mine.question_id = question.id AND other.subject_id IS NOT NULL AND other.class_id = question.class_id
-    GROUP BY other.subject_id ORDER BY count(*) DESC LIMIT 1)
-WHERE subject_id IS NULL AND class_id = ${CLASS_ID};`);
+    const counts = d1Rows(`SELECT t.slug, o.subject_id, count(*) AS n
+        FROM question_topic AS qt JOIN topic AS t ON t.id = qt.topic_id
+        JOIN question AS o ON o.id = qt.question_id JOIN class AS k ON k.id = o.class_id
+        WHERE o.subject_id IS NOT NULL AND k.name = ${sql(className)}
+        GROUP BY t.slug, o.subject_id`);
+    const bySlug = new Map();
+    for (const row of counts) {
+        if (!bySlug.has(row.slug)) bySlug.set(row.slug, []);
+        bySlug.get(row.slug).push(row);
+    }
+    const slugsOf = new Map();
+    for (const t of tags) {
+        if (knownQuestions.has(t.question_hash)) continue;
+        if (!slugsOf.has(t.question_hash)) slugsOf.set(t.question_hash, []);
+        slugsOf.get(t.question_hash).push(t.slug);
+    }
+    for (const [hash, slugs] of slugsOf) {
+        const votes = new Map();
+        for (const slug of slugs) {
+            for (const row of bySlug.get(slug) ?? []) votes.set(row.subject_id, (votes.get(row.subject_id) ?? 0) + row.n);
+        }
+        const best = [...votes].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+        if (!best) continue;
+        lines.push(`UPDATE question SET subject_id = ${best[0]} WHERE question_hash = ${sql(hash)} AND subject_id IS NULL;`);
+    }
 }
 
 // wrangler rejects an empty file.

@@ -55,7 +55,7 @@ Admins can also add, edit and delete. List admin Google emails, separated by com
 
 ### Print or save as PDF
 
-The **PDF** button on the Questions page opens the questions that match the current filters as a paper layout, in class, subject and chapter order, up to 2,000 at a time. The admin can set the heading, put answers under each question, in an answer key at the end, or leave them out for a question paper, and choose whether to include explanations and subject and chapter headings. **Print / Save as PDF** opens the browser's print dialog, where "Save as PDF" makes the file. The browser lays out the text, so Bangla prints correctly without a PDF library or embedded font. The data comes from `GET /api/bank/questions/print`, 200 questions per request, with the same filters as the question list.
+The **PDF** button on the Questions page opens the questions that match the current filters as a paper layout, in class, subject and chapter order. Each PDF holds one part of 50, 100 (the default) or 200 questions, numbered from 1, and the admin picks the part, so a large result becomes several PDFs. The admin can set the heading, put answers under each question, in an answer key at the end, or leave them out for a question paper, and choose whether to include explanations and subject and chapter headings. **Print / Save as PDF** opens the browser's print dialog, where "Save as PDF" makes the file. The browser lays out the text, so Bangla prints correctly without a PDF library or embedded font. The data comes from `GET /api/bank/questions/print?size=100&page=2`, one part per request, with the same filters as the question list.
 
 ## Add questions from pasted text
 

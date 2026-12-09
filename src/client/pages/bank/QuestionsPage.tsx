@@ -83,18 +83,23 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
           <h1>{t('navQuestions')}</h1>
           {page && <span className="muted small">{t('questionsN', { n: page.total })}</span>}
         </div>
-        <div className="actions">
-          {page && page.total > 0 && (
-            <a className="btn" href={href('/bank/questions/print', { ...Object.fromEntries(query), page: null })}>
-              🖨 {t('printPdf')}
-            </a>
-          )}
-          {isAdmin && <a className="btn primary" href="#/bank/questions/new">+ {t('newQuestion')}</a>}
-        </div>
+        {isAdmin && <a className="btn primary" href="#/bank/questions/new">+ {t('newQuestion')}</a>}
+      </div>
+
+      <div className="search-row">
+        <input type="search" placeholder={t('searchQuestions')} aria-label={t('searchQuestions')}
+          value={search} onChange={(e) => setSearch(e.target.value)} />
+        {/* The typed text goes into the PDF even before the list has caught up with it. */}
+        <a
+          className={page && page.total > 0 ? 'btn' : 'btn disabled'}
+          aria-disabled={!page || page.total === 0}
+          href={href('/bank/questions/print', { ...Object.fromEntries(query), search: search.trim(), page: null })}
+        >
+          🖨 {t('printPdfN', { n: page?.total ?? 0 })}
+        </a>
       </div>
 
       <div className="toolbar filters">
-        <input type="search" placeholder={t('search')} value={search} onChange={(e) => setSearch(e.target.value)} />
         <select value={classId ?? ''} onChange={(e) => setFilters({ class: e.target.value, subject: null, chapter: null, stopic: null })}>
           <option value="">{t('allClasses')}</option>
           {classes?.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
