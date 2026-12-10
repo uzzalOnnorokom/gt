@@ -137,7 +137,13 @@ export function App() {
   );
 
   if (user === undefined) return <Loading />;
-  if (user === null) return <LoginPage languageToggle={languageToggle} notAllowed={notAllowed} />;
+  if (user === null) {
+    const signedIn = () => {
+      setNotAllowed(false);
+      api.me().then(setUser, () => setUser(null));
+    };
+    return <LoginPage languageToggle={languageToggle} notAllowed={notAllowed} onSignedIn={signedIn} />;
+  }
 
   const active = activeMenu(route.path);
   const signOut = async () => {

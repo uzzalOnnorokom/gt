@@ -30,6 +30,7 @@ import type {
   User,
 } from '../shared/types';
 import { cachedUser, isLocalPath, localFetch, localMode, rememberUser } from './local';
+import { isNative, nativeSignOut, serverFetch } from './native';
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, public body: Record<string, unknown>) {
@@ -50,11 +51,10 @@ export const setUnauthorizedHandler = (handler: (code: string) => void) => {
 async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   const response = isLocalPath(method, path)
     ? await localFetch(method, path, body)
-    : await fetch(path, {
+    : await serverFetch(path, {
       method,
       headers: body === undefined ? undefined : { 'content-type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: 'same-origin',
       keepalive,
     });
   if (response.status === 204) return undefined as T;
@@ -88,7 +88,8 @@ async function me() {
 
 export const api = {
   me,
-  logout: () => request<void>('POST', '/auth/logout').finally(() => localMode && rememberUser(null)),
+  logout: () => (isNative ? nativeSignOut() : request<void>('POST', '/auth/logout'))
+    .finally(() => localMode && rememberUser(null)),
   catalog: (classId: number) => request<Catalog>('GET', `/api/catalog?class=${classId}`),
   candidateCount: (filters: Pick<NewExam, 'classId' | 'subjectIds' | 'chapterIds' | 'topicIds' | 'sourceIds'>) =>
     request<{ count: number }>('POST', '/api/candidates/count', filters),

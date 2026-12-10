@@ -101,6 +101,25 @@ The Android app always runs in local mode. To try local mode in a browser, set `
 
 On the device, triggers that only the server needs are dropped: the change-feed triggers and the placement checks. Foreign keys are switched off while a feed page is applied, because a question can arrive before its renamed chapter.
 
+## Android app
+
+`android/` is a Capacitor 8 project (`capacitor.config.ts`, package `com.examghor.app`) that wraps the same React build. Inside the app, `src/client/native.ts` sends server requests to https://examghor.govt-it-exam.workers.dev with the bearer token. The login button there uses the phone's Google account through `@capgo/capacitor-social-login`, which asks Google for an ID token for the web client ID.
+
+Google accepts the sign-in only from an APK signed with the key registered for the app's Android OAuth client in Google Cloud. That key is kept outside the repository, in `%USERPROFILE%\exam-ghor-signing`. Its `keystore.properties` holds `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Set `EXAMGHOR_SIGNING` to the file's path if it is elsewhere. Debug builds are signed with the same key. Every update must be signed with this key, or phones refuse to install it over the old app, so keep a backup.
+
+To build the APK:
+
+1. `npm run android:sync` builds the web app and copies it into `android/`.
+2. Build with JDK 21. Android Studio's own JDK 25 is too new for Gradle 8.14:
+   ```powershell
+   $env:JAVA_HOME = 'C:\Users\OPL\.jdks\jdk-21.0.13.1+2'
+   $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+   cd android; .\gradlew.bat assembleRelease
+   ```
+3. The APK is `android/app/build/outputs/apk/release/app-release.apk`. Raise `versionCode` and `versionName` in `android/app/build.gradle` for each new release.
+
+Capacitor 8 is used because Capacitor 9's CLI needs Node.js 24.
+
 ## Deploy
 
 The app is live at https://examghor.govt-it-exam.workers.dev. Every push to `main` deploys it through `.github/workflows/deploy.yml`. The workflow type-checks, applies new D1 migrations, builds and deploys. It needs the repository secret `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with **Workers Scripts: Edit** and **D1: Edit**. To deploy without pushing, use **Actions → Deploy to Cloudflare → Run workflow**.
