@@ -81,6 +81,12 @@ Import into the question bank as its README describes, then run `npm run db:sync
 
 A topic or source exam deleted on the website comes back on the next sync if the local bank still has it, so delete it there too.
 
+## Change feed for the Android app
+
+The planned Android app keeps the question bank in a local database and downloads only what changed. Migration `0009` adds an `updated_at` column to `class`, `subject`, `chapter`, `topic`, `subject_topic`, `exam_origin` and `question`, which triggers set on every insert and update. The triggers also record each change in `sync_change`, one row per changed row with an increasing `seq` and `op` of `upsert` or `delete`. A new change to the same row replaces its entry, so the feed stays as long as the bank. A change to a question's tags, subject topics or sources counts as a change to the question.
+
+`GET /api/sync/changes?after=<seq>&limit=<n>` returns the rows changed after `seq`, oldest first, up to 200 (or `limit`, at most 500). Changed questions come with all their link rows, which replace the old ones, and `deleted` lists removed ids. The app saves `next` and asks again while `more` is true. Starting from `after=0` returns the whole bank and the create-exam presets. Any signed-in user may read the feed, because the app keeps answers offline.
+
 ## Deploy
 
 The app is live at https://examghor.govt-it-exam.workers.dev. Every push to `main` deploys it through `.github/workflows/deploy.yml`. The workflow type-checks, applies new D1 migrations, builds and deploys. It needs the repository secret `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with **Workers Scripts: Edit** and **D1: Edit**. To deploy without pushing, use **Actions → Deploy to Cloudflare → Run workflow**.
@@ -106,6 +112,8 @@ The first deployment was set up by hand with these steps:
 ## Free plan limits
 
 D1's free plan allows about 100,000 row writes a day. Starting an attempt writes one row for each question. Answers are saved in batches every few seconds, and only changed answers are sent. A day therefore supports roughly a few hundred attempts. Attempts past their deadline are closed when their owner next loads the app.
+
+Reads are limited to 5 million rows a day. When the limit is used up, every D1 query fails until 00:00 UTC, including sign-in. Bulk SQL that joins large tables once per row can use it up in one run, so check the cost before running it remotely. Since migration `0009`, each change to a question also writes a few `sync_change` rows. A first sync from the change feed reads about as many rows as the bank has, and later syncs read only the changed rows.
 
 ## Checks
 

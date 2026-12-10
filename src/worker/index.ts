@@ -6,6 +6,7 @@ import { bank } from './bank';
 import { hierarchy } from './hierarchy';
 import { imports } from './imports';
 import type { AppEnv } from './session';
+import { sync } from './sync';
 
 // Static assets, including the React app, are served before the Worker runs;
 // only /api/* and /auth/* reach it (see run_worker_first in wrangler.jsonc).
@@ -16,6 +17,7 @@ app.route('/api/admin', access);
 bank.route('/imports', imports);
 bank.route('/', hierarchy);
 app.route('/api/bank', bank);
+app.route('/api/sync', sync);
 app.route('/api', api);
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));

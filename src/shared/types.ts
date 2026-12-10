@@ -261,6 +261,28 @@ export type PrintQuestion = {
 
 export type PrintQuestionPage = { items: PrintQuestion[]; total: number; page: number; pageSize: number };
 
+/** Question-bank tables in the sync feed, parents first, which is also the order the app applies them. */
+export const SYNC_TABLES = ['class', 'subject', 'chapter', 'topic', 'subject_topic', 'exam_origin', 'question'] as const;
+export type SyncTable = (typeof SYNC_TABLES)[number];
+export type SyncLinkTable =
+  | 'question_topic' | 'question_subject_topic' | 'question_exam_origin' | 'question_exam_source' | 'question_unattributed_source';
+
+/**
+ * One page of the change feed (GET /api/sync/changes?after=seq). Rows hold the database columns as they are.
+ * For each question in rows.question, links holds all of its link rows; the app replaces the old ones.
+ * deleted lists ids removed from each table. next is the seq to send as after for the following page.
+ */
+export type SyncPage = {
+  after: number;
+  next: number;
+  more: boolean;
+  rows: Record<SyncTable, Record<string, unknown>[]>;
+  links: Record<SyncLinkTable, Record<string, unknown>[]>;
+  deleted: Record<SyncTable, number[]>;
+  /** The create-exam presets, sent only with the first page (after = 0). */
+  presets: Record<string, unknown>[] | null;
+};
+
 export type QuestionOccurrence = { examOriginId: number; sourceUrl: string; locator: string };
 
 export type QuestionInput = {
