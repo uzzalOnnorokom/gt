@@ -149,6 +149,8 @@ export const api = {
       request<{ added: number; invalid: string[] }>('POST', '/api/admin/allowed-emails', { emails }),
     removeAllowedEmail: (email: string) =>
       request<void>('DELETE', `/api/admin/allowed-emails/${encodeURIComponent(email)}`),
+    setEmailClasses: (email: string, classIds: number[]) =>
+      request<void>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/classes`, { classIds }),
     // Hard deletes: nothing of the attempt, or of the exam and all its attempts, is kept.
     deleteAttempt: (id: number) => request<void>('DELETE', `/api/admin/attempts/${id}`),
     deleteExam: (id: number) => request<{ attempts: number }>('DELETE', `/api/admin/exams/${id}`),

@@ -27,6 +27,8 @@ Only admins and the emails on the allowed list can sign in. Admins are the email
 
 Admins manage the allowed list under **Admin → Users**: add emails in bulk, see who has signed in, or remove someone. A removed user is signed out on their next request. Their exams and results are kept. Only emails Google has verified count, both for the list and for admins.
 
+**Change** in an email's Classes column limits that user to the ticked classes (`allowed_email_class`, migration `0011`). They create exams in those classes only. Their exam list, history, attempts, reports and progress leave out exams and questions of other classes. An email with no classes ticked may use every class, and admins always see everything. `classScope()` in `src/worker/session.ts` applies the rule. In the app the routes run on the phone, which holds the whole bank, so the classes come from the server's `/api/me` instead.
+
 ## Classes, subjects and chapters
 
 Every question belongs to one class, such as "Govt IT Exam" or "Class 11". It can also belong to one subject of that class and one chapter of that subject. Topic tags and source exams work across all classes. Database triggers keep these levels consistent: a question needs a class, its subject must be in that class, and its chapter must be in that subject.

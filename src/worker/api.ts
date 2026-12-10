@@ -13,8 +13,9 @@ import type {
   ReportQuestionPage,
   ReportRow,
   TopicPerformance,
+  User,
 } from '../shared/types';
-import { type AppEnv, requireUser } from './session';
+import { type AppEnv, classScope, inScope, requireUser } from './session';
 
 export const api = new Hono<AppEnv>();
 api.use('*', requireUser);
@@ -33,6 +34,10 @@ const idList = (value: unknown) =>
 const routeId = (value: string) => (/^\d+$/.test(value) ? Number(value) : null);
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Whether a class scope from classScope() allows this class. */
+const allowsClass = (classes: string | null, classId: number) =>
+  classes === null || (JSON.parse(classes) as number[]).includes(classId);
 
 function parseNewExam(body: any): NewExam | null {
   const title = typeof body?.title === 'string' ? body.title.trim() : '';
@@ -125,34 +130,38 @@ api.get('/me', async (c) => {
   const user = await c.env.DB.prepare('SELECT id, display_name, email FROM app_user WHERE id = ?1')
     .bind(c.get('userId')).first<{ id: number; display_name: string; email: string | null }>();
   if (!user) return c.json({ error: 'unauthorized' }, 401);
-  return c.json({
+  const classes = await classScope(c);
+  const body: User = {
     id: user.id,
     displayName: user.display_name,
     email: user.email,
     isAdmin: c.get('isAdmin'),
-  });
+    classIds: classes && JSON.parse(classes),
+  };
+  return c.json(body);
 });
 
 // Topics and source exams that have MCQs, counted within one class when ?class= is given.
 api.get('/catalog', async (c) => {
   const classId = Number.parseInt(c.req.query('class') ?? '0', 10) || 0;
+  const classes = await classScope(c);
   const [topics, sources, presets] = await c.env.DB.batch<any>([
     c.env.DB.prepare(
       `SELECT t.id, t.slug, t.name, count(*) AS mcq_count
        FROM topic AS t
        JOIN question_topic AS qt ON qt.topic_id = t.id
        JOIN question AS q ON q.id = qt.question_id AND q.question_type = 'mcq' AND q.archived_at IS NULL
-                          AND (?1 = 0 OR q.class_id = ?1)
+                          AND (?1 = 0 OR q.class_id = ?1) AND ${inScope('q.class_id', '?2')}
        GROUP BY t.id ORDER BY t.name`,
-    ).bind(classId),
+    ).bind(classId, classes),
     c.env.DB.prepare(
       `SELECT e.id, e.exam_year, e.organization_name, e.exam_title, count(*) AS mcq_count
        FROM exam_origin AS e
        JOIN question_exam_origin AS m ON m.exam_origin_id = e.id
        JOIN question AS q ON q.id = m.question_id AND q.question_type = 'mcq' AND q.archived_at IS NULL
-                          AND (?1 = 0 OR q.class_id = ?1)
+                          AND (?1 = 0 OR q.class_id = ?1) AND ${inScope('q.class_id', '?2')}
        GROUP BY e.id ORDER BY e.exam_year DESC, e.organization_name, e.exam_title`,
-    ).bind(classId),
+    ).bind(classId, classes),
     c.env.DB.prepare(
       `SELECT slug, name, question_count, duration_seconds, is_default
        FROM exam_time_preset ORDER BY question_count`,
@@ -179,7 +188,8 @@ api.post('/candidates/count', async (c) => {
   const sourceIds = idList(body?.sourceIds ?? []);
   const subjectIds = idList(body?.subjectIds ?? []);
   const chapterIds = idList(body?.chapterIds ?? []);
-  if (!topicIds || !sourceIds || !subjectIds || !chapterIds || !isInt(body.classId, 1, Number.MAX_SAFE_INTEGER)) {
+  if (!topicIds || !sourceIds || !subjectIds || !chapterIds || !isInt(body.classId, 1, Number.MAX_SAFE_INTEGER)
+      || !allowsClass(await classScope(c), body.classId)) {
     return c.json({ error: 'invalid_filters' }, 400);
   }
   const row = await c.env.DB.prepare(
@@ -218,9 +228,9 @@ api.get('/exams', async (c) => {
              FROM exam_source_filter AS f
              JOIN exam_origin AS o ON o.id = f.exam_origin_id WHERE f.exam_id = e.id) AS sources_json
      FROM exam AS e
-     WHERE e.created_by_user_id = ?1 AND e.archived_at IS NULL
+     WHERE e.created_by_user_id = ?1 AND e.archived_at IS NULL AND ${inScope('e.class_id', '?2')}
      ORDER BY e.created_at DESC, e.id DESC`,
-  ).bind(userId).all<any>();
+  ).bind(userId, await classScope(c)).all<any>();
   const exams: ExamSummary[] = results.map((e) => ({
     id: e.id,
     title: e.title,
@@ -245,6 +255,7 @@ api.post('/exams', async (c) => {
   const userId = c.get('userId');
   const exam = parseNewExam(await c.req.json().catch(() => null));
   if (!exam) return c.json({ error: 'invalid_exam' }, 400);
+  if (!allowsClass(await classScope(c), exam.classId)) return c.json({ error: 'invalid_filters' }, 400);
   const db = c.env.DB;
 
   // Selecting from class makes an unknown class insert nothing instead of failing its foreign key.
@@ -313,6 +324,12 @@ api.post('/exams/:id/attempts', async (c) => {
   if (examId === null) return c.json({ error: 'not_found' }, 404);
   const userId = c.get('userId');
   const db = c.env.DB;
+  const classes = await classScope(c);
+  if (classes !== null) {
+    const exam = await db.prepare(`SELECT 1 FROM exam AS e WHERE e.id = ?1 AND ${inScope('e.class_id', '?2')}`)
+      .bind(examId, classes).first();
+    if (!exam) return c.json({ error: 'not_found' }, 404);
+  }
 
   // One batch is one round trip and one transaction: close overdue attempts, start an attempt
   // unless one is already in progress, give a new attempt its questions, then name the attempt.
@@ -387,23 +404,26 @@ api.get('/attempts', async (c) => {
   const asked = query.user === 'all' ? 0 : Number.parseInt(query.user ?? '', 10);
   const scope = isAdmin && Number.isInteger(asked) && asked >= 0 ? asked : userId;
   await expireOverdue(db, scope);
+  const classes = await classScope(c);
 
-  const where = `WHERE (?1 = 0 OR r.user_id = ?1) AND (?2 = 0 OR r.exam_id = ?2) AND (?3 = '' OR r.status = ?3)`;
+  const where = `WHERE (?1 = 0 OR r.user_id = ?1) AND (?2 = 0 OR r.exam_id = ?2) AND (?3 = '' OR r.status = ?3)
+    AND ${inScope('(SELECT class_id FROM exam WHERE id = r.exam_id)', '?4')}`;
   const [rows, count, exams, users] = await db.batch<any>([
     db.prepare(
       `SELECT r.*, u.display_name AS user_name,
               (SELECT count(*) FROM exam_attempt AS x WHERE x.exam_id = r.exam_id) AS exam_attempt_count
        FROM exam_attempt_result AS r
        JOIN app_user AS u ON u.id = r.user_id ${where}
-       ORDER BY r.started_at DESC, r.attempt_id DESC LIMIT ?4 OFFSET ?5`,
-    ).bind(scope, examId, status, pageSize, (page - 1) * pageSize),
-    db.prepare(`SELECT count(*) AS n FROM exam_attempt_result AS r ${where}`).bind(scope, examId, status),
+       ORDER BY r.started_at DESC, r.attempt_id DESC LIMIT ?5 OFFSET ?6`,
+    ).bind(scope, examId, status, classes, pageSize, (page - 1) * pageSize),
+    db.prepare(`SELECT count(*) AS n FROM exam_attempt_result AS r ${where}`).bind(scope, examId, status, classes),
     db.prepare(
       `SELECT e.id, e.title, u.display_name AS owner_name FROM exam AS e
        JOIN app_user AS u ON u.id = e.created_by_user_id
        WHERE EXISTS (SELECT 1 FROM exam_attempt AS a WHERE a.exam_id = e.id AND (?1 = 0 OR a.user_id = ?1))
+         AND ${inScope('e.class_id', '?2')}
        ORDER BY u.display_name, e.title, e.id`,
-    ).bind(scope),
+    ).bind(scope, classes),
     db.prepare(
       `SELECT u.id, u.display_name AS name, u.email FROM app_user AS u
        WHERE ?1 = 1 AND EXISTS (SELECT 1 FROM exam_attempt AS a WHERE a.user_id = u.id)
@@ -438,8 +458,8 @@ api.get('/attempts/:id', async (c) => {
             a.marks_per_correct, a.negative_marks_per_wrong, datetime('now') AS now,
             CASE WHEN a.user_id <> ?2 THEN u.display_name END AS owner_name
      FROM exam_attempt AS a JOIN exam AS e ON e.id = a.exam_id JOIN app_user AS u ON u.id = a.user_id
-     WHERE a.id = ?1 AND (a.user_id = ?2 OR (?3 = 1 AND a.status <> 'in_progress'))`,
-  ).bind(attemptId, userId, isAdmin ? 1 : 0).first<any>();
+     WHERE a.id = ?1 AND (a.user_id = ?2 OR (?3 = 1 AND a.status <> 'in_progress')) AND ${inScope('e.class_id', '?4')}`,
+  ).bind(attemptId, userId, isAdmin ? 1 : 0, await classScope(c)).first<any>();
   if (!attempt) return c.json({ error: 'not_found' }, 404);
   const finished = attempt.status !== 'in_progress';
 
@@ -547,32 +567,36 @@ api.get('/report', async (c) => {
   const asked = query.user === 'all' ? 0 : Number.parseInt(query.user ?? '', 10);
   const scope = isAdmin && Number.isInteger(asked) && asked >= 0 ? asked : userId;
   await expireOverdue(db, scope);
+  const classes = await classScope(c);
 
+  // ?2 is the viewer's class scope: answers to questions of other classes, and attempts at exams of
+  // other classes, are left out.
   const answers = `WITH r AS (
     SELECT aq.selected_option, q.answer, q.id AS question_id, q.class_id, q.subject_id, q.chapter_id
     FROM exam_attempt AS a
     JOIN attempt_question AS aq ON aq.attempt_id = a.id
     JOIN question AS q ON q.id = aq.question_id
-    WHERE a.status <> 'in_progress' AND (?1 = 0 OR a.user_id = ?1))`;
+    WHERE a.status <> 'in_progress' AND (?1 = 0 OR a.user_id = ?1) AND ${inScope('q.class_id', '?2')})`;
   const [totals, subjects, chapters, topics, users] = await db.batch<any>([
     db.prepare(
       `${answers} SELECT ${REPORT_COUNTS},
-         (SELECT count(*) FROM exam_attempt WHERE status <> 'in_progress' AND (?1 = 0 OR user_id = ?1)) AS attempts
+         (SELECT count(*) FROM exam_attempt AS a WHERE a.status <> 'in_progress' AND (?1 = 0 OR a.user_id = ?1)
+            AND ${inScope('(SELECT class_id FROM exam WHERE id = a.exam_id)', '?2')}) AS attempts
        FROM r`,
-    ).bind(scope),
+    ).bind(scope, classes),
     db.prepare(
       `${answers} SELECT s.id, s.name, k.id AS class_id, k.name AS class_name, NULL AS subject_id, NULL AS subject_name,
          ${REPORT_COUNTS}
        FROM r JOIN subject AS s ON s.id = r.subject_id JOIN class AS k ON k.id = s.class_id
        GROUP BY s.id ${REPORT_ORDER}`,
-    ).bind(scope),
+    ).bind(scope, classes),
     db.prepare(
       `${answers} SELECT h.id, h.name, k.id AS class_id, k.name AS class_name, s.id AS subject_id, s.name AS subject_name,
          ${REPORT_COUNTS}
        FROM r JOIN chapter AS h ON h.id = r.chapter_id JOIN subject AS s ON s.id = h.subject_id
        JOIN class AS k ON k.id = s.class_id
        GROUP BY h.id ${REPORT_ORDER}`,
-    ).bind(scope),
+    ).bind(scope, classes),
     db.prepare(
       `${answers} SELECT t.id, t.name, k.id AS class_id, k.name AS class_name, s.id AS subject_id, s.name AS subject_name,
          ${REPORT_COUNTS}
@@ -580,7 +604,7 @@ api.get('/report', async (c) => {
        JOIN subject_topic AS t ON t.id = qt.subject_topic_id JOIN subject AS s ON s.id = t.subject_id
        JOIN class AS k ON k.id = s.class_id
        GROUP BY t.id ${REPORT_ORDER}`,
-    ).bind(scope),
+    ).bind(scope, classes),
     db.prepare(
       `SELECT u.id, u.display_name AS name, u.email FROM app_user AS u
        WHERE ?1 = 1 AND EXISTS (SELECT 1 FROM exam_attempt AS a WHERE a.user_id = u.id AND a.status <> 'in_progress')
@@ -648,15 +672,17 @@ api.get('/report/questions', async (c) => {
     JOIN question AS q ON q.id = aq.question_id
     JOIN exam AS e ON e.id = a.exam_id
     JOIN app_user AS u ON u.id = a.user_id
-    WHERE a.status <> 'in_progress' AND (?1 = 0 OR a.user_id = ?1) AND ${inGroup} AND ${outcome}`;
+    WHERE a.status <> 'in_progress' AND (?1 = 0 OR a.user_id = ?1) AND ${inGroup} AND ${outcome}
+      AND ${inScope('q.class_id', '?3')}`;
+  const classes = await classScope(c);
   const [rows, count] = await db.batch<any>([
     db.prepare(
       `SELECT a.id AS attempt_id, e.title, coalesce(aq.answered_at, a.ended_at) AS at, u.display_name AS user_name,
               q.prompt, aq.option_order_json, aq.selected_option, q.answer, q.explanation
        ${from}
-       ORDER BY a.started_at DESC, aq.position LIMIT ?3 OFFSET ?4`,
-    ).bind(scope, id, REPORT_QUESTIONS_PAGE_SIZE, (page - 1) * REPORT_QUESTIONS_PAGE_SIZE),
-    db.prepare(`SELECT count(*) AS n ${from}`).bind(scope, id),
+       ORDER BY a.started_at DESC, aq.position LIMIT ?4 OFFSET ?5`,
+    ).bind(scope, id, classes, REPORT_QUESTIONS_PAGE_SIZE, (page - 1) * REPORT_QUESTIONS_PAGE_SIZE),
+    db.prepare(`SELECT count(*) AS n ${from}`).bind(scope, id, classes),
   ]);
   const body: ReportQuestionPage = {
     items: rows.results.map((r) => ({
@@ -680,11 +706,23 @@ api.get('/report/questions', async (c) => {
 api.get('/stats/topics', async (c) => {
   const userId = c.get('userId');
   await expireOverdue(c.env.DB, userId);
+  // The user_topic_performance view, limited to questions of the classes this user may see.
   const { results } = await c.env.DB.prepare(
-    `SELECT slug, name, question_count, answered_count, correct_count, accuracy_percent
-     FROM user_topic_performance WHERE user_id = ?1
+    `SELECT t.slug, t.name,
+            count(*) AS question_count,
+            count(*) FILTER (WHERE aq.selected_option IS NOT NULL) AS answered_count,
+            count(*) FILTER (WHERE aq.selected_option = q.answer) AS correct_count,
+            round(100.0 * count(*) FILTER (WHERE aq.selected_option = q.answer)
+                  / NULLIF(count(*) FILTER (WHERE aq.selected_option IS NOT NULL), 0), 1) AS accuracy_percent
+     FROM exam_attempt AS a
+     JOIN attempt_question AS aq ON aq.attempt_id = a.id
+     JOIN question AS q ON q.id = aq.question_id
+     JOIN question_topic AS qt ON qt.question_id = q.id
+     JOIN topic AS t ON t.id = qt.topic_id
+     WHERE a.user_id = ?1 AND a.status <> 'in_progress' AND ${inScope('q.class_id', '?2')}
+     GROUP BY t.id
      ORDER BY accuracy_percent IS NULL, accuracy_percent, question_count DESC`,
-  ).bind(userId).all<any>();
+  ).bind(userId, await classScope(c)).all<any>();
   const stats: TopicPerformance[] = results.map((t) => ({
     slug: t.slug,
     name: t.name,

@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import type { ClassNode } from '../shared/types';
 import { constraintError, isInt, routeId, text } from './bank';
-import type { AppEnv } from './session';
+import { type AppEnv, classScope, inScope } from './session';
 
 // Classes, their subjects and the subjects' chapters and topics. Mounted under the bank router, which lets
 // any signed-in user read the tree (GET /classes) and requires an admin for everything else.
@@ -9,14 +9,16 @@ export const hierarchy = new Hono<AppEnv>();
 
 const COUNTS = `count(q.id) AS question_count, count(q.id) FILTER (WHERE q.question_type = 'mcq') AS mcq_count`;
 
+// Users who were given only some classes see only those.
 hierarchy.get('/classes', async (c) => {
   const db = c.env.DB;
   const [classes, subjects, chapters, topics] = await db.batch<any>([
     db.prepare(
       `SELECT k.id, k.name, ${COUNTS} FROM class AS k
        LEFT JOIN question AS q ON q.class_id = k.id AND q.archived_at IS NULL
+       WHERE ${inScope('k.id', '?1')}
        GROUP BY k.id ORDER BY k.position, k.name`,
-    ),
+    ).bind(await classScope(c)),
     db.prepare(
       `SELECT s.id, s.class_id, s.name, ${COUNTS} FROM subject AS s
        LEFT JOIN question AS q ON q.subject_id = s.id AND q.archived_at IS NULL

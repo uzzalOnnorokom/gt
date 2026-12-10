@@ -1,6 +1,7 @@
 // Shapes shared by the Worker API and the React client.
 
-export type User = { id: number; displayName: string; email: string | null; isAdmin: boolean };
+/** classIds: the only classes the user may see, or null for all (admins, and users given no classes). */
+export type User = { id: number; displayName: string; email: string | null; isAdmin: boolean; classIds: number[] | null };
 
 /** An email that may sign in. Admins come from ADMIN_EMAILS and have no addedAt. */
 export type AllowedEmail = {
@@ -10,6 +11,8 @@ export type AllowedEmail = {
   addedBy: string | null;
   // The name of the account that signed in with this email, once someone has.
   userName: string | null;
+  // The classes this email may use; empty for every class.
+  classIds: number[];
 };
 
 // Class → subject → chapter. Every question has a class; subject and chapter are optional.

@@ -1,7 +1,8 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 
-export type AppEnv = { Bindings: Env; Variables: { userId: number; isAdmin: boolean } };
+// classIds is set only on the device, from the user the server confirmed (see src/local/worker.ts).
+export type AppEnv = { Bindings: Env; Variables: { userId: number; isAdmin: boolean; classIds?: number[] | null } };
 
 const SESSION_COOKIE = 'session';
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
@@ -100,6 +101,27 @@ export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.set('isAdmin', isAdmin);
   await next();
 };
+
+/**
+ * The classes this user may see, or null for all of them: admins, and users whose email has no classes
+ * picked on the Users page. As JSON, ready to bind to `(?n IS NULL OR class_id IN (SELECT value FROM json_each(?n)))`.
+ */
+export async function classScope(c: Context<AppEnv>): Promise<string | null> {
+  if (c.get('isAdmin')) return null;
+  let ids = c.get('classIds');
+  if (ids === undefined) {
+    const { results } = await c.env.DB.prepare(
+      `SELECT k.class_id FROM allowed_email_class AS k
+       JOIN app_user AS u ON lower(u.email) = k.email WHERE u.id = ?1`,
+    ).bind(c.get('userId')).all<{ class_id: number }>();
+    ids = results.map((r) => r.class_id);
+  }
+  return ids?.length ? JSON.stringify(ids) : null;
+}
+
+/** SQL that is true when `column` is a class the scope bound as `param` allows. */
+export const inScope = (column: string, param: string) =>
+  `(${param} IS NULL OR ${column} IN (SELECT value FROM json_each(${param})))`;
 
 export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!c.get('isAdmin')) return c.json({ error: 'forbidden' }, 403);

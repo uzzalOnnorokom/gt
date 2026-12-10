@@ -14,7 +14,8 @@ access.get('/allowed-emails', async (c) => {
   const admins = adminEmails(c.env);
   const { results } = await c.env.DB.prepare(
     `SELECT e.email, e.created_at, adder.display_name AS added_by,
-            (SELECT u.display_name FROM app_user AS u WHERE lower(u.email) = e.email) AS user_name
+            (SELECT u.display_name FROM app_user AS u WHERE lower(u.email) = e.email) AS user_name,
+            (SELECT json_group_array(k.class_id) FROM allowed_email_class AS k WHERE k.email = e.email) AS classes_json
      FROM (SELECT email, created_at, added_by_user_id FROM allowed_email
            UNION ALL SELECT value, NULL, NULL FROM json_each(?1)) AS e
      LEFT JOIN app_user AS adder ON adder.id = e.added_by_user_id
@@ -32,6 +33,7 @@ access.get('/allowed-emails', async (c) => {
       addedAt: r.created_at && toIso(r.created_at),
       addedBy: r.added_by,
       userName: r.user_name,
+      classIds: JSON.parse(r.classes_json),
     });
   }
   return c.json(emails);
@@ -58,6 +60,29 @@ access.delete('/allowed-emails/:email', async (c) => {
   const email = decodeURIComponent(c.req.param('email')).trim().toLowerCase();
   const { meta } = await c.env.DB.prepare('DELETE FROM allowed_email WHERE email = ?1').bind(email).run();
   return meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
+});
+
+// The classes an allowed email may use. An empty list means every class.
+access.put('/allowed-emails/:email/classes', async (c) => {
+  const email = decodeURIComponent(c.req.param('email')).trim().toLowerCase();
+  const body = await c.req.json().catch(() => null);
+  const ids = body?.classIds;
+  if (!Array.isArray(ids) || ids.length > 100 || !ids.every((id) => Number.isInteger(id) && id > 0)) {
+    return c.json({ error: 'invalid' }, 400);
+  }
+  const db = c.env.DB;
+  if (!await db.prepare('SELECT 1 FROM allowed_email WHERE email = ?1').bind(email).first()) {
+    return c.json({ error: 'not_found' }, 404);
+  }
+  // Unknown classes are skipped rather than failing the foreign key.
+  await db.batch([
+    db.prepare('DELETE FROM allowed_email_class WHERE email = ?1').bind(email),
+    db.prepare(
+      `INSERT INTO allowed_email_class (email, class_id)
+       SELECT ?1, id FROM class WHERE id IN (SELECT value FROM json_each(?2)) ON CONFLICT DO NOTHING`,
+    ).bind(email, JSON.stringify(ids)),
+  ]);
+  return c.body(null, 204);
 });
 
 // Hard deletes. Unlike a user archiving their own exam, these remove every row, so the

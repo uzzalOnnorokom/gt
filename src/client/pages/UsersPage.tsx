@@ -1,22 +1,47 @@
-import { useState, type FormEvent } from 'react';
+import { Fragment, useState, type FormEvent } from 'react';
 import type { AllowedEmail } from '../../shared/types';
 import { api } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
 import { useConfirm } from '../confirm';
 import { useI18n } from '../i18n';
 
-/** Admins choose which Google emails may sign in. */
+/** Admins choose which Google emails may sign in, and which classes each may use. */
 export function UsersPage() {
   const { t, date } = useI18n();
   const ask = useConfirm();
   const { data: emails, error, reload } = useLoad(api.admin.allowedEmails);
+  const { data: classes, error: classesError, reload: reloadClasses } = useLoad(api.bank.classes);
   const [text, setText] = useState('');
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
+  // The email whose classes are being changed, and the classes ticked so far.
+  const [editing, setEditing] = useState<{ email: string; classIds: number[] } | null>(null);
 
-  if (error) return <LoadError onRetry={reload} />;
-  if (!emails) return <Loading />;
+  if (error || classesError) return <LoadError onRetry={() => { reload(); reloadClasses(); }} />;
+  if (!emails || !classes) return <Loading />;
+
+  const classNames = (entry: AllowedEmail) => (entry.isAdmin || entry.classIds.length === 0
+    ? t('allClasses')
+    : classes.filter((k) => entry.classIds.includes(k.id)).map((k) => k.name).join(', '));
+
+  const saveClasses = async () => {
+    if (!editing) return;
+    setBusy(true);
+    try {
+      await api.admin.setEmailClasses(editing.email, editing.classIds);
+      setEditing(null);
+      reload();
+    } catch {
+      setMessage({ text: t('genericError'), bad: true });
+    }
+    setBusy(false);
+  };
+
+  const toggleClass = (id: number) => editing && setEditing({
+    ...editing,
+    classIds: editing.classIds.includes(id) ? editing.classIds.filter((x) => x !== id) : [...editing.classIds, id],
+  });
 
   const add = async (event: FormEvent) => {
     event.preventDefault();
@@ -80,11 +105,15 @@ export function UsersPage() {
         <div className="card table-wrap">
           <table className="table">
             <thead>
-              <tr><th>{t('colEmail')}</th><th>{t('colStatus')}</th><th>{t('colAdded')}</th><th aria-label="actions" /></tr>
+              <tr>
+                <th>{t('colEmail')}</th><th>{t('colStatus')}</th><th>{t('colClasses')}</th><th>{t('colAdded')}</th>
+                <th aria-label="actions" />
+              </tr>
             </thead>
             <tbody>
               {shown.map((entry) => (
-                <tr key={entry.email}>
+                <Fragment key={entry.email}>
+                <tr>
                   <td>
                     <span className="row-title">{entry.email}</span>
                     {entry.isAdmin && <span className="badge">admin</span>}
@@ -93,6 +122,15 @@ export function UsersPage() {
                     {entry.userName
                       ? <span className="badge submitted">{t('signedInAs', { name: entry.userName })}</span>
                       : <span className="muted">{t('notSignedIn')}</span>}
+                  </td>
+                  <td className="small">
+                    {classNames(entry)}
+                    {!entry.isAdmin && editing?.email !== entry.email && (
+                      <button type="button" className="btn ghost small class-change"
+                        onClick={() => setEditing({ email: entry.email, classIds: entry.classIds })}>
+                        {t('changeClasses')}
+                      </button>
+                    )}
                   </td>
                   <td className="muted small">
                     {entry.isAdmin ? t('fromConfig') : `${entry.addedBy ?? '—'} · ${entry.addedAt ? date(entry.addedAt) : ''}`}
@@ -103,6 +141,26 @@ export function UsersPage() {
                     )}
                   </td>
                 </tr>
+                {editing?.email === entry.email && (
+                  <tr className="class-editor">
+                    <td colSpan={5}>
+                      <p className="muted small">{t('classesHint')}</p>
+                      <div className="class-checks">
+                        {classes.map((k) => (
+                          <label key={k.id} className="check">
+                            <input type="checkbox" checked={editing.classIds.includes(k.id)} onChange={() => toggleClass(k.id)} />
+                            {k.name}
+                          </label>
+                        ))}
+                      </div>
+                      <div className="actions">
+                        <button type="button" className="btn ghost" onClick={() => setEditing(null)}>{t('cancel')}</button>
+                        <button type="button" className="btn primary" disabled={busy} onClick={saveClasses}>{t('save')}</button>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>
