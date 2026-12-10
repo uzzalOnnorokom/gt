@@ -3,6 +3,7 @@ import type { User } from '../shared/types';
 import { api, setUnauthorizedHandler } from './api';
 import { Loading } from './common';
 import { useI18n, type TextKey } from './i18n';
+import { localMode } from './local';
 import { AttemptPage } from './pages/AttemptPage';
 import { ClassesPage } from './pages/bank/ClassesPage';
 import { ImportReviewPage } from './pages/bank/ImportReviewPage';
@@ -22,6 +23,7 @@ import { LoginPage } from './pages/LoginPage';
 import { NewExamPage } from './pages/NewExamPage';
 import { ProgressPage } from './pages/ProgressPage';
 import { ReportPage } from './pages/ReportPage';
+import { startSync, SyncDataPage } from './pages/SyncDataPage';
 import { UsersPage } from './pages/UsersPage';
 import { type Route, useRoute } from './router';
 
@@ -54,7 +56,11 @@ const MENU: { label: TextKey; adminOnly?: boolean; items: MenuItem[] }[] = [
   {
     label: 'menuAdmin',
     adminOnly: true,
-    items: [{ key: 'users', label: 'navUsers', href: '#/admin/users', icon: '👥' }],
+    items: [
+      { key: 'users', label: 'navUsers', href: '#/admin/users', icon: '👥' },
+      // Only the app keeps a local database to sync.
+      ...(localMode ? [{ key: 'sync', label: 'navSync' as const, href: '#/admin/sync', icon: '🔄' }] : []),
+    ],
   },
 ];
 
@@ -85,6 +91,7 @@ function renderPage({ path, query }: Route, user: User) {
     return <QuestionsPage query={query} isAdmin={user.isAdmin} />;
   }
   if (section === 'admin' && a === 'users' && user.isAdmin) return <UsersPage />;
+  if (section === 'admin' && a === 'sync' && user.isAdmin && localMode) return <SyncDataPage />;
   switch (section) {
     case 'new':
       return <NewExamPage />;
@@ -115,6 +122,11 @@ export function App() {
     });
     api.me().then(setUser, () => setUser(null));
   }, []);
+
+  // The app brings its local bank up to date each time it opens; offline, it keeps what it has.
+  useEffect(() => {
+    if (localMode && user) startSync();
+  }, [user?.id]);
 
   useEffect(() => setMenuOpen(false), [route]);
 

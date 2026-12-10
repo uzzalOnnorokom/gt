@@ -87,6 +87,18 @@ The planned Android app keeps the question bank in a local database and download
 
 `GET /api/sync/changes?after=<seq>&limit=<n>` returns the rows changed after `seq`, oldest first, up to 200 (or `limit`, at most 500). Changed questions come with all their link rows, which replace the old ones, and `deleted` lists removed ids. The app saves `next` and asks again while `more` is true. Starting from `after=0` returns the whole bank and the create-exam presets. Any signed-in user may read the feed, because the app keeps answers offline.
 
+The app signs in by sending the ID token from the phone's Google sign-in to `POST /auth/google/token`, which returns a 90-day bearer token. The app sends that token as `Authorization: Bearer <token>`. CORS allows only the app's own origins.
+
+### Local mode
+
+In local mode the same React app runs on the device's own database. `src/local` runs SQLite WASM in a Web Worker and stores the file in the origin private file system. The worker applies the migrations in `migrations/`, then serves the Worker's own routes (`src/worker/api.ts`, the bank reading routes, and deleting attempts and exams) over a small D1 stand-in (`src/local/d1.ts`). Exams, attempts and reports therefore use the same SQL as the site.
+
+`src/client/local.ts` decides which requests stay on the device. Changes to the bank, imports, who may sign in, `/api/me` and the change feed always go to the server. A sync runs each time the app opens, and admins have a Sync page under Admin.
+
+The Android app always runs in local mode. To try local mode in a browser, set `localStorage['examghor.local'] = '1'` and reload.
+
+On the device, triggers that only the server needs are dropped: the change-feed triggers and the placement checks. Foreign keys are switched off while a feed page is applied, because a question can arrive before its renamed chapter.
+
 ## Deploy
 
 The app is live at https://examghor.govt-it-exam.workers.dev. Every push to `main` deploys it through `.github/workflows/deploy.yml`. The workflow type-checks, applies new D1 migrations, builds and deploys. It needs the repository secret `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with **Workers Scripts: Edit** and **D1: Edit**. To deploy without pushing, use **Actions → Deploy to Cloudflare → Run workflow**.

@@ -1,0 +1,80 @@
+import { Hono } from 'hono';
+import type { User } from '../shared/types';
+import { access } from '../worker/access';
+import { api } from '../worker/api';
+import { bank } from '../worker/bank';
+import { hierarchy } from '../worker/hierarchy';
+import type { AppEnv } from '../worker/session';
+import { localD1 } from './d1';
+import { openDatabase } from './db';
+import type { LocalMessage, LocalResponse, LocalState } from '../shared/local';
+import { applyPage, syncState } from './sync';
+
+// The app's local server, in a Web Worker: the Worker's own routes over the phone's database.
+// The page sends messages (see src/client/local.ts) instead of calling fetch for these paths.
+
+let user: User | null = null;
+const ready = openDatabase().then(({ db, persistent }) => ({ db, persistent, env: { DB: localD1(db) } as Env }));
+
+// The signed-in user comes from the server; routes see them as if their session had been checked.
+const app = new Hono<AppEnv>();
+app.use('*', async (c, next) => {
+  if (!user) return c.json({ error: 'unauthorized' }, 401);
+  c.set('userId', user.id);
+  c.set('isAdmin', user.isAdmin);
+  await next();
+});
+bank.route('/', hierarchy);
+// Deleting attempts and exams: on the device these are the device's own (see isLocalPath).
+app.route('/api/admin', access);
+app.route('/api/bank', bank);
+app.route('/api', api);
+app.notFound((c) => c.json({ error: 'not_found' }, 404));
+app.onError((error, c) => {
+  console.error(error);
+  return c.json({ error: 'server_error' }, 500);
+});
+
+async function handle(message: LocalMessage) {
+  const { db, persistent, env } = await ready;
+  switch (message.type) {
+    case 'request': {
+      const response = await app.fetch(
+        new Request(`https://local${message.path}`, {
+          method: message.method,
+          headers: message.body === undefined ? undefined : { 'content-type': 'application/json' },
+          body: message.body,
+        }),
+        env,
+      );
+      return { status: response.status, body: await response.text() } satisfies LocalResponse;
+    }
+    case 'signIn':
+      user = message.user;
+      // Exams and attempts here refer to the user by the server's id.
+      db.exec({
+        sql: `INSERT INTO app_user (id, auth_provider, auth_subject, display_name, email) VALUES (?1, 'server', ?1, ?2, ?3)
+              ON CONFLICT (id) DO UPDATE SET display_name = excluded.display_name, email = excluded.email`,
+        bind: [user.id, user.displayName, user.email],
+      });
+      return null;
+    case 'sync':
+      return applyPage(db, message.page);
+    case 'syncState':
+      return { ...syncState(db), persistent } satisfies LocalState;
+  }
+}
+
+// This runs in a dedicated Web Worker; the Workers types loaded for the routes describe another global scope.
+const scope = self as unknown as {
+  onmessage: (event: { data: { id: number; message: LocalMessage } }) => void;
+  postMessage: (message: unknown) => void;
+};
+
+scope.onmessage = async ({ data: { id, message } }) => {
+  try {
+    scope.postMessage({ id, result: await handle(message) });
+  } catch (error) {
+    scope.postMessage({ id, error: error instanceof Error ? error.message : String(error) });
+  }
+};

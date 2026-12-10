@@ -203,6 +203,14 @@ p { margin: 0.25rem 0; }
   box-shadow: var(--shadow);
 }
 
+.sync-card {
+  padding: 16px 20px;
+}
+
+.sync-card p {
+  margin: 0 0 4px;
+}
+
 .notice {
   display: flex;
   align-items: center;

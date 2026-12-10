@@ -14,6 +14,7 @@
     "db:sync:remote": "node scripts/export-bank.mjs --remote && wrangler d1 execute govt-it-exam --remote --file build/bank-data.sql"
   },
   "dependencies": {
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1",
     "hono": "^4.13.23",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

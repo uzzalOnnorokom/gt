@@ -23,10 +23,12 @@ import type {
   Report,
   ReportQuestionPage,
   SourceInput,
+  SyncPage,
   TopicInput,
   TopicPerformance,
   User,
 } from '../shared/types';
+import { cachedUser, isLocalPath, localFetch, localMode, rememberUser } from './local';
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, public body: Record<string, unknown>) {
@@ -45,13 +47,15 @@ export const setUnauthorizedHandler = (handler: (code: string) => void) => {
 };
 
 async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
-  const response = await fetch(path, {
-    method,
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    credentials: 'same-origin',
-    keepalive,
-  });
+  const response = isLocalPath(method, path)
+    ? await localFetch(method, path, body)
+    : await fetch(path, {
+      method,
+      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: 'same-origin',
+      keepalive,
+    });
   if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -62,9 +66,29 @@ async function request<T>(method: string, path: string, body?: unknown, keepaliv
   return data as T;
 }
 
+// In local mode the app also opens offline, as the user the server last confirmed.
+// Only the server saying the session is gone (401) forgets them.
+async function me() {
+  if (!localMode) return request<User>('GET', '/api/me');
+  let user: User | null;
+  try {
+    user = await request<User>('GET', '/api/me');
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      await rememberUser(null);
+      throw error;
+    }
+    user = cachedUser();
+    if (!user) throw error;
+  }
+  await rememberUser(user);
+  return user;
+}
+
 export const api = {
-  me: () => request<User>('GET', '/api/me'),
-  logout: () => request<void>('POST', '/auth/logout'),
+  me,
+  logout: () => request<void>('POST', '/auth/logout').finally(() => localMode && rememberUser(null)),
+  syncChanges: (after: number) => request<SyncPage>('GET', `/api/sync/changes?after=${after}&limit=500`),
   catalog: (classId: number) => request<Catalog>('GET', `/api/catalog?class=${classId}`),
   candidateCount: (filters: Pick<NewExam, 'classId' | 'subjectIds' | 'chapterIds' | 'topicIds' | 'sourceIds'>) =>
     request<{ count: number }>('POST', '/api/candidates/count', filters),
