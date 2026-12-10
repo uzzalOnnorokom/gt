@@ -23,8 +23,41 @@ export function endSession(c: Context<AppEnv>) {
   deleteCookie(c, SESSION_COOKIE, { path: '/', secure: isSecure(c) });
 }
 
+// The Android app cannot rely on cookies, so it signs in for a bearer token instead
+// ("Authorization: Bearer <token>"). The token holds the same "userId:expires" value as the
+// session cookie, signed with the same secret. It lasts longer, because the app may stay offline.
+const APP_TOKEN_SECONDS = 90 * 24 * 60 * 60;
+
+const hmacKey = (secret: string) =>
+  crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+const toBase64Url = (bytes: ArrayBuffer) =>
+  btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const fromBase64Url = (text: string) =>
+  Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (ch) => ch.charCodeAt(0));
+
+export async function appToken(env: Env, userId: number) {
+  const expires = Math.floor(Date.now() / 1000) + APP_TOKEN_SECONDS;
+  const value = `${userId}:${expires}`;
+  const signature = await crypto.subtle.sign('HMAC', await hmacKey(env.SESSION_SECRET), new TextEncoder().encode(value));
+  return { token: `${value}.${toBase64Url(signature)}`, expiresAt: new Date(expires * 1000).toISOString() };
+}
+
+async function bearerValue(c: Context<AppEnv>): Promise<string | null> {
+  const header = c.req.header('authorization') ?? '';
+  const match = /^Bearer ([0-9]+:[0-9]+)\.([A-Za-z0-9_-]+)$/.exec(header);
+  if (!match) return null;
+  try {
+    const valid = await crypto.subtle.verify(
+      'HMAC', await hmacKey(c.env.SESSION_SECRET), fromBase64Url(match[2]), new TextEncoder().encode(match[1]),
+    );
+    return valid ? match[1] : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function sessionUserId(c: Context<AppEnv>): Promise<number | null> {
-  const value = await getSignedCookie(c, c.env.SESSION_SECRET, SESSION_COOKIE);
+  const value = (await bearerValue(c)) ?? (await getSignedCookie(c, c.env.SESSION_SECRET, SESSION_COOKIE));
   if (!value) return null;
   const [userId, expires] = value.split(':').map(Number);
   if (!Number.isInteger(userId) || !(expires > Date.now() / 1000)) return null;

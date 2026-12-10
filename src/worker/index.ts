@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { cors } from 'hono/cors';
 import { access } from './access';
 import { api } from './api';
 import { auth } from './auth';
@@ -11,6 +12,17 @@ import { sync } from './sync';
 // Static assets, including the React app, are served before the Worker runs;
 // only /api/* and /auth/* reach it (see run_worker_first in wrangler.jsonc).
 const app = new Hono<AppEnv>();
+
+// The Android app's WebView runs at https://localhost and signs requests with a bearer token,
+// so it needs CORS. No cookies are sent cross-origin, and other sites get no CORS headers.
+const appCors = cors({
+  origin: ['https://localhost', 'capacitor://localhost'],
+  allowHeaders: ['Authorization', 'Content-Type'],
+  allowMethods: ['GET', 'POST', 'PUT', 'DELETE'],
+  maxAge: 86400,
+});
+app.use('/api/*', appCors);
+app.use('/auth/google/token', appCors);
 
 app.route('/auth', auth);
 app.route('/api/admin', access);
