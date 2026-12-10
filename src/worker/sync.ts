@@ -1,14 +1,17 @@
 import { Hono } from 'hono';
-import type { SyncPage, SyncTable } from '../shared/types';
+import type { SyncPage, SyncStatus, SyncTable } from '../shared/types';
 import { SYNC_TABLES } from '../shared/types';
-import { type AppEnv, requireUser } from './session';
+import { type AppEnv, requireAdmin, requireUser } from './session';
 
 // The change feed for the Android app's local database (migration 0009).
 // The app sends the highest seq it has applied and gets the rows changed after it, oldest first.
 // Reading is cheap on D1: the seq range uses its unique index, and only the changed rows are read.
 // Every signed-in user may read it, because the app keeps the whole bank, answers included, offline.
+// Students read only up to the latest seq an admin has published (migration 0010); admins read it all.
 export const sync = new Hono<AppEnv>();
 sync.use('*', requireUser);
+
+const PUBLISHED_SEQ = '(SELECT seq FROM sync_release ORDER BY id DESC LIMIT 1)';
 
 const DEFAULT_LIMIT = 200;
 const MAX_LIMIT = 500;
@@ -40,8 +43,9 @@ sync.get('/changes', async (c) => {
   const db = c.env.DB;
 
   const feed = await db.prepare(
-    'SELECT table_name, row_id, seq, op FROM sync_change WHERE seq > ?1 ORDER BY seq LIMIT ?2',
-  ).bind(after, limit).all<{ table_name: SyncTable; row_id: number; seq: number; op: 'upsert' | 'delete' }>();
+    `SELECT table_name, row_id, seq, op FROM sync_change
+     WHERE seq > ?1 AND (?3 = 1 OR seq <= coalesce(${PUBLISHED_SEQ}, 0)) ORDER BY seq LIMIT ?2`,
+  ).bind(after, limit, c.get('isAdmin') ? 1 : 0).all<{ table_name: SyncTable; row_id: number; seq: number; op: 'upsert' | 'delete' }>();
 
   const upserts = Object.fromEntries(SYNC_TABLES.map((t) => [t, [] as number[]])) as Record<SyncTable, number[]>;
   const deleted = Object.fromEntries(SYNC_TABLES.map((t) => [t, [] as number[]])) as Record<SyncTable, number[]>;
@@ -84,4 +88,33 @@ sync.get('/changes', async (c) => {
     presets: after === 0 ? results[results.length - 1].results : null,
   };
   return c.json(body);
+});
+
+async function status(db: D1Database): Promise<SyncStatus> {
+  const row = await db.prepare(
+    `SELECT r.seq, r.published_at, u.display_name AS published_by,
+            (SELECT coalesce(max(seq), 0) FROM sync_change) AS latest,
+            (SELECT count(*) FROM sync_change WHERE seq > coalesce(r.seq, 0)) AS pending
+     FROM (SELECT 1) LEFT JOIN (SELECT * FROM sync_release ORDER BY id DESC LIMIT 1) AS r ON true
+     LEFT JOIN app_user AS u ON u.id = r.published_by_user_id`,
+  ).first<{ seq: number | null; published_at: string | null; published_by: string | null; latest: number; pending: number }>();
+  return {
+    publishedSeq: row!.seq ?? 0,
+    publishedAt: row!.published_at && `${row!.published_at.replace(' ', 'T')}Z`,
+    publishedBy: row!.published_by,
+    latestSeq: row!.latest,
+    pending: row!.pending,
+  };
+}
+
+// What students' apps would get now, and how many changed rows wait for the next publish.
+sync.get('/status', requireAdmin, async (c) => c.json(await status(c.env.DB)));
+
+// Lets students' apps download every change made so far.
+sync.post('/publish', requireAdmin, async (c) => {
+  await c.env.DB.prepare(
+    `INSERT INTO sync_release (seq, published_by_user_id)
+     SELECT coalesce(max(seq), 0), ?1 FROM sync_change`,
+  ).bind(c.get('userId')).run();
+  return c.json(await status(c.env.DB));
 });

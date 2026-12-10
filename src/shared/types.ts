@@ -283,6 +283,15 @@ export type SyncPage = {
   presets: Record<string, unknown>[] | null;
 };
 
+/** The admin's view of the app sync (GET /api/sync/status). pending counts changed rows not yet published. */
+export type SyncStatus = {
+  publishedSeq: number;
+  publishedAt: string | null;
+  publishedBy: string | null;
+  latestSeq: number;
+  pending: number;
+};
+
 export type QuestionOccurrence = { examOriginId: number; sourceUrl: string; locator: string };
 
 export type QuestionInput = {

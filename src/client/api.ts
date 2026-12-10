@@ -24,6 +24,7 @@ import type {
   ReportQuestionPage,
   SourceInput,
   SyncPage,
+  SyncStatus,
   TopicInput,
   TopicPerformance,
   User,
@@ -88,7 +89,6 @@ async function me() {
 export const api = {
   me,
   logout: () => request<void>('POST', '/auth/logout').finally(() => localMode && rememberUser(null)),
-  syncChanges: (after: number) => request<SyncPage>('GET', `/api/sync/changes?after=${after}&limit=500`),
   catalog: (classId: number) => request<Catalog>('GET', `/api/catalog?class=${classId}`),
   candidateCount: (filters: Pick<NewExam, 'classId' | 'subjectIds' | 'chapterIds' | 'topicIds' | 'sourceIds'>) =>
     request<{ count: number }>('POST', '/api/candidates/count', filters),
@@ -151,6 +151,12 @@ export const api = {
     // Hard deletes: nothing of the attempt, or of the exam and all its attempts, is kept.
     deleteAttempt: (id: number) => request<void>('DELETE', `/api/admin/attempts/${id}`),
     deleteExam: (id: number) => request<{ attempts: number }>('DELETE', `/api/admin/exams/${id}`),
+  },
+
+  sync: {
+    changes: (after: number) => request<SyncPage>('GET', `/api/sync/changes?after=${after}&limit=500`),
+    status: () => request<SyncStatus>('GET', '/api/sync/status'),
+    publish: () => request<SyncStatus>('POST', '/api/sync/publish'),
   },
 
   imports: {

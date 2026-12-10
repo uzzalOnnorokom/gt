@@ -205,6 +205,20 @@ p { margin: 0.25rem 0; }
 
 .sync-card {
   padding: 16px 20px;
+  margin-bottom: 16px;
+}
+
+.sync-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.sync-card-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
 }
 
 .sync-card p {

@@ -87,13 +87,15 @@ The planned Android app keeps the question bank in a local database and download
 
 `GET /api/sync/changes?after=<seq>&limit=<n>` returns the rows changed after `seq`, oldest first, up to 200 (or `limit`, at most 500). Changed questions come with all their link rows, which replace the old ones, and `deleted` lists removed ids. The app saves `next` and asks again while `more` is true. Starting from `after=0` returns the whole bank and the create-exam presets. Any signed-in user may read the feed, because the app keeps answers offline.
 
+Students' apps get changes only after an admin approves them. Admins publish from Admin → Sync on the site or in the app. Each publish records the newest `seq` in `sync_release` (migration `0010`), and the feed stops there for students. Admins' own apps read the whole feed, so they can check edits on their phone before publishing. A student's app syncs each time it opens. An admin's app syncs only from the Sync page.
+
 The app signs in by sending the ID token from the phone's Google sign-in to `POST /auth/google/token`, which returns a 90-day bearer token. The app sends that token as `Authorization: Bearer <token>`. CORS allows only the app's own origins.
 
 ### Local mode
 
 In local mode the same React app runs on the device's own database. `src/local` runs SQLite WASM in a Web Worker and stores the file in the origin private file system. The worker applies the migrations in `migrations/`, then serves the Worker's own routes (`src/worker/api.ts`, the bank reading routes, and deleting attempts and exams) over a small D1 stand-in (`src/local/d1.ts`). Exams, attempts and reports therefore use the same SQL as the site.
 
-`src/client/local.ts` decides which requests stay on the device. Changes to the bank, imports, who may sign in, `/api/me` and the change feed always go to the server. A sync runs each time the app opens, and admins have a Sync page under Admin.
+`src/client/local.ts` decides which requests stay on the device. Changes to the bank, imports, who may sign in, `/api/me` and the change feed always go to the server.
 
 The Android app always runs in local mode. To try local mode in a browser, set `localStorage['examghor.local'] = '1'` and reload.
 
