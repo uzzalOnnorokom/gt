@@ -6,7 +6,7 @@ import { href, navigate } from '../../router';
 import { NameDialog, useDeleteNode, type NameDialogState } from './placementShared';
 
 /** One subject, its chapters and its topics. */
-export function SubjectPage({ subjectId, isAdmin }: { subjectId: number; isAdmin: boolean }) {
+export function SubjectPage({ subjectId, canEdit }: { subjectId: number; canEdit: boolean }) {
   const { t, num } = useI18n();
   const { data: classes, error, reload } = useLoad(api.bank.classes);
   const [dialog, setDialog] = useState<NameDialogState | null>(null);
@@ -40,7 +40,7 @@ export function SubjectPage({ subjectId, isAdmin }: { subjectId: number; isAdmin
         </div>
         <div className="actions">
           <a className="btn ghost" href={href('/bank/questions', { class: klass.id, subject: subject.id })}>{t('viewQuestions')}</a>
-          {isAdmin && (
+          {canEdit && (
             <>
               <button type="button" className="btn ghost"
                 onClick={() => setDialog({ mode: 'rename', level: 'subjects', id: subject.id, name: subject.name })}>{t('edit')}</button>
@@ -78,7 +78,7 @@ export function SubjectPage({ subjectId, isAdmin }: { subjectId: number; isAdmin
                   <td className="num">{num(h.questionCount)}</td>
                   <td className="num">{num(h.mcqCount)}</td>
                   <td className="row-actions">
-                    {isAdmin && (
+                    {canEdit && (
                       <>
                         <button type="button" className="btn ghost small"
                           onClick={() => setDialog({ mode: 'rename', level: 'chapters', id: h.id, name: h.name })}>{t('edit')}</button>
@@ -119,7 +119,7 @@ export function SubjectPage({ subjectId, isAdmin }: { subjectId: number; isAdmin
                   <td className="num">{num(x.questionCount)}</td>
                   <td className="num">{num(x.mcqCount)}</td>
                   <td className="row-actions">
-                    {isAdmin && (
+                    {canEdit && (
                       <>
                         <button type="button" className="btn ghost small"
                           onClick={() => setDialog({ mode: 'rename', level: 'subject-topics', id: x.id, name: x.name })}>{t('edit')}</button>

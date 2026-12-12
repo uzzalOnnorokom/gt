@@ -10,7 +10,7 @@ import { href } from '../../router';
 export const sourceName = (s: { organization: string; year: number; title: string }) =>
   `${s.organization} ${s.year} — ${s.title}`;
 
-export function SourcesPage({ isAdmin }: { isAdmin: boolean }) {
+export function SourcesPage({ canEdit }: { canEdit: boolean }) {
   const { t, num } = useI18n();
   const ask = useConfirm();
   const { data: sources, error, reload } = useLoad(api.bank.sources);
@@ -50,7 +50,7 @@ export function SourcesPage({ isAdmin }: { isAdmin: boolean }) {
           <h1>{t('navSources')}</h1>
           <span className="muted small">{num(sources.length)}</span>
         </div>
-        {isAdmin && <button type="button" className="btn primary" onClick={() => setEditing('new')}>+ {t('newSource')}</button>}
+        {canEdit && <button type="button" className="btn primary" onClick={() => setEditing('new')}>+ {t('newSource')}</button>}
       </div>
       {message && <div className="notice error">{message}</div>}
 
@@ -76,13 +76,13 @@ export function SourcesPage({ isAdmin }: { isAdmin: boolean }) {
                 <td>
                   <a href={href('/bank/questions', { source: source.id })} className="row-title">{source.title}</a>
                   <span className="muted small">{source.organization}</span>
-                  {isAdmin && <span className="muted small mono key-line" title="source_exam">{source.examKey}</span>}
+                  {canEdit && <span className="muted small mono key-line" title="source_exam">{source.examKey}</span>}
                 </td>
                 <td className="muted small nowrap">{source.date ?? '—'}</td>
                 <td className="num">{num(source.questionCount)}</td>
                 <td className="row-actions">
                   <a className="btn ghost small" href={source.sourceUrl} target="_blank" rel="noreferrer">{t('seeSource')} ↗</a>
-                  {isAdmin && (
+                  {canEdit && (
                     <>
                       <button type="button" className="btn ghost small" onClick={() => setEditing(source)}>{t('edit')}</button>
                       <button type="button" className="btn ghost small danger" onClick={() => remove(source)}>{t('delete')}</button>

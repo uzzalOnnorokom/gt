@@ -1,6 +1,7 @@
 import type {
   AllowedEmail,
   ApproveResult,
+  BankMenu,
   ImportDetail,
   ImportSheetRow,
   ImportSummary,
@@ -172,6 +173,8 @@ export const api = {
       request<void>('DELETE', `/api/admin/allowed-emails/${encodeURIComponent(email)}`),
     setEmailClasses: (email: string, classIds: number[]) =>
       request<void>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/classes`, { classIds }),
+    setEmailMenus: (email: string, menus: BankMenu[]) =>
+      request<void>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/menus`, { menus }),
     setEmailUpload: (email: string, upload: AllowedEmail['upload']) =>
       request<void>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/upload`, upload),
     // Results one user's app sent to the site; query has email, and optionally from, to (ISO) and page.

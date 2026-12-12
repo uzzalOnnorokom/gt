@@ -137,6 +137,7 @@ api.get('/me', async (c) => {
     email: user.email,
     isAdmin: c.get('isAdmin'),
     classIds: classes && JSON.parse(classes),
+    menus: c.get('menus'),
     resultUpload: await uploadRule(c),
   };
   return c.json(body);

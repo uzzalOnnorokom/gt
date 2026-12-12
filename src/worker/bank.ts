@@ -9,16 +9,42 @@ import type {
   QuestionProblem,
   SourceInput,
 } from '../shared/types';
-import { TOPIC_CATEGORIES, type TopicCategory } from '../shared/types';
-import { type AppEnv, requireAdmin, requireUser } from './session';
+import { BANK_MENUS, type BankMenu, TOPIC_CATEGORIES, type TopicCategory } from '../shared/types';
+import { type AppEnv, classScope, hasMenu, inScope, mayUseClass, requireUser } from './session';
 
-// The bank shows answers, so only admins may read or change it. The one exception is reading
-// the class tree, which anyone signed in needs to build an exam; it holds names and counts only.
+// The bank shows answers, so only admins, and users an admin gave a bank menu, may read or change it.
+// The one exception is reading the class tree, which anyone signed in needs to build an exam; it holds
+// names and counts only. A user limited to some classes works on those classes only.
 // Questions are archived, never deleted, so past attempts keep them and a later
 // sync from the local bank (matched on question_hash) does not bring them back.
 export const bank = new Hono<AppEnv>();
 bank.use('*', requireUser);
-bank.use('*', (c, next) => (c.req.method === 'GET' && c.req.path.endsWith('/bank/classes') ? next() : requireAdmin(c, next)));
+bank.use('*', async (c, next) => {
+  const menus = menusFor(c.req.method, c.req.path.replace(/^\/api\/bank/, ''));
+  if (menus === 'anyone') return next();
+  return hasMenu(c, ...menus) ? next() : c.json({ error: 'forbidden' }, 403);
+});
+
+/**
+ * The menus whose users may make a request. Lists that other pages pick from (tags, source exams) need any
+ * bank menu; a tag may also be made on a question's page; a subject's page adds its chapters and topics.
+ */
+function menusFor(method: string, path: string): BankMenu[] | 'anyone' {
+  const section = path.split('/')[1] ?? '';
+  const reading = method === 'GET';
+  switch (section) {
+    case 'classes': return reading ? 'anyone' : ['classes'];
+    case 'subjects':
+    case 'chapters': return ['subjects'];
+    case 'subject-topics': return ['subjects', 'subject-topics'];
+    case 'topics': return reading ? [...BANK_MENUS] : method === 'POST' ? ['topics', 'questions'] : ['topics'];
+    case 'sources': return reading ? [...BANK_MENUS] : ['sources'];
+    case 'questions': return ['questions'];
+    case 'imports':
+    case 'drafts': return ['add'];
+    default: return [];
+  }
+}
 
 const PAGE_SIZE = 20;
 
@@ -242,8 +268,11 @@ bank.delete('/sources/:id', async (c) => {
 
 // Questions
 
-/** The WHERE clause and its ?1–?10 parameters for the question list filters, shared by the list and the print view. */
-function questionFilter(query: Record<string, string>) {
+/**
+ * The WHERE clause and its ?1–?11 parameters for the question list filters, shared by the list and the print view.
+ * scope is the classes the user may work on (see classScope).
+ */
+function questionFilter(query: Record<string, string>, scope: string | null) {
   const search = (query.search ?? '').trim().slice(0, 200);
   const type = query.type === 'mcq' || query.type === 'written' ? query.type : '';
   // topic=1,2 and source=3,-1: any listed one matches; source -1 means no known source exam.
@@ -282,10 +311,11 @@ function questionFilter(query: Record<string, string>) {
            OR (?5 = 1 AND NOT EXISTS (SELECT 1 FROM question_exam_origin AS m WHERE m.question_id = q.id))
            OR EXISTS (SELECT 1 FROM question_exam_origin AS m
                       WHERE m.question_id = q.id AND m.exam_origin_id IN (SELECT value FROM json_each(?4))))
-      AND (q.archived_at IS NOT NULL) = ?6`;
+      AND (q.archived_at IS NOT NULL) = ?6
+      AND ${inScope('q.class_id', '?11')}`;
   const params = [
     search, type, JSON.stringify(topics), JSON.stringify(sources), unknownSource, archived,
-    classId, JSON.stringify(subjectIds), JSON.stringify(chapterIds), JSON.stringify(subjectTopicIds),
+    classId, JSON.stringify(subjectIds), JSON.stringify(chapterIds), JSON.stringify(subjectTopicIds), scope,
   ];
   return { where, params };
 }
@@ -293,7 +323,7 @@ function questionFilter(query: Record<string, string>) {
 bank.get('/questions', async (c) => {
   const query = c.req.query();
   const page = Math.max(1, Number.parseInt(query.page ?? '1', 10) || 1);
-  const { where, params } = questionFilter(query);
+  const { where, params } = questionFilter(query, await classScope(c));
   const [rows, count] = await c.env.DB.batch<any>([
     c.env.DB.prepare(
       `SELECT q.id, q.question_type, q.prompt, q.archived_at,
@@ -308,7 +338,7 @@ bank.get('/questions', async (c) => {
        LEFT JOIN subject AS s ON s.id = q.subject_id
        LEFT JOIN chapter AS h ON h.id = q.chapter_id
        ${where}
-       ORDER BY q.id DESC LIMIT ?11 OFFSET ?12`,
+       ORDER BY q.id DESC LIMIT ?12 OFFSET ?13`,
     ).bind(...params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
     c.env.DB.prepare(`SELECT count(*) AS n FROM question AS q ${where}`).bind(...params),
   ]);
@@ -342,7 +372,7 @@ bank.get('/questions/print', async (c) => {
   const page = Math.max(1, Number.parseInt(query.page ?? '1', 10) || 1);
   const size = Number(query.size);
   const PRINT_PAGE_SIZE = PRINT_PART_SIZES.includes(size) ? size : 100;
-  const { where, params } = questionFilter(query);
+  const { where, params } = questionFilter(query, await classScope(c));
   const [rows, count] = await c.env.DB.batch<any>([
     c.env.DB.prepare(
       `SELECT q.id, q.question_type, q.prompt, q.options_json, q.answer, q.explanation,
@@ -353,7 +383,7 @@ bank.get('/questions/print', async (c) => {
        LEFT JOIN chapter AS h ON h.id = q.chapter_id
        ${where}
        ORDER BY k.position, k.id, s.id IS NULL, s.position, s.id, h.id IS NULL, h.position, h.id, q.id
-       LIMIT ?11 OFFSET ?12`,
+       LIMIT ?12 OFFSET ?13`,
     ).bind(...params, PRINT_PAGE_SIZE, (page - 1) * PRINT_PAGE_SIZE),
     c.env.DB.prepare(`SELECT count(*) AS n FROM question AS q ${where}`).bind(...params),
   ]);
@@ -417,7 +447,7 @@ bank.get('/questions/:id', async (c) => {
     ).bind(id),
   ]);
   const q = question.results[0];
-  if (!q) return c.json({ error: 'not_found' }, 404);
+  if (!q || !await mayUseClass(c, q.class_id)) return c.json({ error: 'not_found' }, 404);
   const detail: QuestionDetail = {
     id: q.id,
     classId: q.class_id,
@@ -578,6 +608,7 @@ function linkStatements(db: D1Database, questionId: string, q: QuestionInput, bi
 bank.post('/questions', async (c) => {
   const q = parseQuestion(await c.req.json().catch(() => null));
   if (!q) return c.json({ error: 'invalid' }, 400);
+  if (!await mayUseClass(c, q.classId)) return c.json({ error: 'class_scope' }, 403);
   const db = c.env.DB;
   const hashes = await identityHashes(q.type, q.prompt, q.options);
   const hash = hashes[0];
@@ -604,12 +635,13 @@ bank.put('/questions/:id', async (c) => {
   const db = c.env.DB;
 
   const current = await db.prepare(
-    `SELECT question_type, options_json,
+    `SELECT question_type, options_json, class_id,
             EXISTS (SELECT 1 FROM attempt_question WHERE question_id = ?1)
             OR EXISTS (SELECT 1 FROM exam_question WHERE question_id = ?1) AS in_use
      FROM question WHERE id = ?1`,
-  ).bind(id).first<{ question_type: string; options_json: string | null; in_use: number }>();
-  if (!current) return c.json({ error: 'not_found' }, 404);
+  ).bind(id).first<{ question_type: string; options_json: string | null; class_id: number; in_use: number }>();
+  if (!current || !await mayUseClass(c, current.class_id)) return c.json({ error: 'not_found' }, 404);
+  if (!await mayUseClass(c, q.classId)) return c.json({ error: 'class_scope' }, 403);
   // Attempts store the options they showed, so a used question keeps its type and options.
   const optionsJson = q.options && JSON.stringify(q.options);
   const reshaped = current.question_type !== q.type
@@ -645,11 +677,13 @@ bank.post('/questions/placement', async (c) => {
   if (!questionIds?.length || !isInt(body.classId, 1, Number.MAX_SAFE_INTEGER)
     || !optional(body.subjectId) || !optional(body.chapterId)
     || (body.chapterId !== null && body.subjectId === null)) return c.json({ error: 'invalid' }, 400);
+  if (!await mayUseClass(c, body.classId)) return c.json({ error: 'class_scope' }, 403);
   try {
+    // Questions of classes the user may not use stay where they are.
     const { meta } = await c.env.DB.prepare(
       `UPDATE question SET class_id = ?2, subject_id = ?3, chapter_id = ?4
-       WHERE id IN (SELECT value FROM json_each(?1))`,
-    ).bind(JSON.stringify(questionIds), body.classId, body.subjectId, body.chapterId).run();
+       WHERE id IN (SELECT value FROM json_each(?1)) AND ${inScope('class_id', '?5')}`,
+    ).bind(JSON.stringify(questionIds), body.classId, body.subjectId, body.chapterId, await classScope(c)).run();
     return c.json({ moved: meta.changes });
   } catch (error) {
     const failure = constraintError(error);
@@ -667,7 +701,9 @@ bank.put('/questions/:id/topics', async (c) => {
   if (id === null) return c.json({ error: 'not_found' }, 404);
   if (!topicIds) return c.json({ error: 'invalid' }, 400);
   const db = c.env.DB;
-  if (!await db.prepare('SELECT 1 FROM question WHERE id = ?1').bind(id).first()) return c.json({ error: 'not_found' }, 404);
+  if (!await db.prepare(`SELECT 1 FROM question WHERE id = ?1 AND ${inScope('class_id', '?2')}`).bind(id, await classScope(c)).first()) {
+    return c.json({ error: 'not_found' }, 404);
+  }
   try {
     await db.batch([
       db.prepare('DELETE FROM question_topic WHERE question_id = ?1').bind(id),
@@ -685,8 +721,8 @@ bank.delete('/questions/:id', async (c) => {
   const id = routeId(c.req.param('id'));
   if (id === null) return c.json({ error: 'not_found' }, 404);
   const { meta } = await c.env.DB.prepare(
-    `UPDATE question SET archived_at = datetime('now') WHERE id = ?1 AND archived_at IS NULL`,
-  ).bind(id).run();
+    `UPDATE question SET archived_at = datetime('now') WHERE id = ?1 AND archived_at IS NULL AND ${inScope('class_id', '?2')}`,
+  ).bind(id, await classScope(c)).run();
   return meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
 });
 
@@ -694,7 +730,7 @@ bank.post('/questions/:id/restore', async (c) => {
   const id = routeId(c.req.param('id'));
   if (id === null) return c.json({ error: 'not_found' }, 404);
   const { meta } = await c.env.DB.prepare(
-    'UPDATE question SET archived_at = NULL WHERE id = ?1 AND archived_at IS NOT NULL',
-  ).bind(id).run();
+    `UPDATE question SET archived_at = NULL WHERE id = ?1 AND archived_at IS NOT NULL AND ${inScope('class_id', '?2')}`,
+  ).bind(id, await classScope(c)).run();
   return meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
 });

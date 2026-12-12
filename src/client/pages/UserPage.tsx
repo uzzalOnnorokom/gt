@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { AllowedEmail, ClassNode } from '../../shared/types';
+import { type AllowedEmail, BANK_MENUS, type BankMenu, type ClassNode } from '../../shared/types';
 import { api } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
 import { Pagination } from '../components';
 import { useConfirm } from '../confirm';
-import { useI18n } from '../i18n';
+import { type TextKey, useI18n } from '../i18n';
 import { localMode } from '../local';
 import { href, navigate } from '../router';
 
@@ -21,6 +21,17 @@ export function dayFromIso(iso: string | null) {
 }
 
 export const userHref = (email: string) => `#/admin/users/${encodeURIComponent(email)}`;
+
+/** Each bank menu's name, as the sidebar shows it. */
+export const MENU_LABELS: Record<BankMenu, TextKey> = {
+  questions: 'navQuestions',
+  classes: 'navClassList',
+  subjects: 'navSubjectList',
+  'subject-topics': 'subjectTopics',
+  topics: 'navBankTopics',
+  sources: 'navSources',
+  add: 'navAddQuestions',
+};
 
 export function UserPage({ email, query }: { email: string; query: URLSearchParams }) {
   const { t } = useI18n();
@@ -50,6 +61,7 @@ export function UserPage({ email, query }: { email: string; query: URLSearchPara
 function SettingsCard({ entry, classes, onSaved }: { entry: AllowedEmail; classes: ClassNode[]; onSaved: () => void }) {
   const { t } = useI18n();
   const [classIds, setClassIds] = useState(entry.classIds);
+  const [menus, setMenus] = useState(entry.menus);
   const [enabled, setEnabled] = useState(entry.upload.enabled);
   const [from, setFrom] = useState(dayFromIso(entry.upload.from));
   const [to, setTo] = useState(dayFromIso(entry.upload.to));
@@ -57,6 +69,7 @@ function SettingsCard({ entry, classes, onSaved }: { entry: AllowedEmail; classe
   const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
 
   const toggle = (id: number) => setClassIds(classIds.includes(id) ? classIds.filter((x) => x !== id) : [...classIds, id]);
+  const toggleMenu = (menu: BankMenu) => setMenus(menus.includes(menu) ? menus.filter((x) => x !== menu) : [...menus, menu]);
   const badRange = from !== '' && to !== '' && from > to;
 
   const save = async () => {
@@ -65,6 +78,7 @@ function SettingsCard({ entry, classes, onSaved }: { entry: AllowedEmail; classe
     try {
       await Promise.all([
         api.admin.setEmailClasses(entry.email, classIds),
+        api.admin.setEmailMenus(entry.email, menus),
         api.admin.setEmailUpload(entry.email, { enabled, from: dayStartIso(from), to: dayEndIso(to) }),
       ]);
       setMessage({ text: t('saved') });
@@ -93,6 +107,16 @@ function SettingsCard({ entry, classes, onSaved }: { entry: AllowedEmail; classe
           <label key={k.id} className="check">
             <input type="checkbox" checked={classIds.includes(k.id)} onChange={() => toggle(k.id)} />
             {k.name}
+          </label>
+        ))}
+      </div>
+      <h2>{t('colMenus')}</h2>
+      <p className="muted small">{t('menusHint')}</p>
+      <div className="class-checks">
+        {BANK_MENUS.map((menu) => (
+          <label key={menu} className="check">
+            <input type="checkbox" checked={menus.includes(menu)} onChange={() => toggleMenu(menu)} />
+            {t(MENU_LABELS[menu])}
           </label>
         ))}
       </div>

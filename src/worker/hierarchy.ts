@@ -1,11 +1,39 @@
 import { Hono, type Context } from 'hono';
 import type { ClassNode } from '../shared/types';
 import { constraintError, isInt, routeId, text } from './bank';
-import { type AppEnv, classScope, inScope } from './session';
+import { type AppEnv, classScope, inScope, mayUseClass } from './session';
 
 // Classes, their subjects and the subjects' chapters and topics. Mounted under the bank router, which lets
-// any signed-in user read the tree (GET /classes) and requires an admin for everything else.
+// any signed-in user read the tree (GET /classes) and checks the menu for everything else.
 export const hierarchy = new Hono<AppEnv>();
+
+// A user limited to some classes changes only what is inside them, and adds no classes.
+hierarchy.use('*', async (c, next) => {
+  const [, section, rawId] = c.req.path.replace(/^\/api\/bank/, '').split('/');
+  // Mounted at the bank's root, so this sees other bank paths too.
+  if (!['classes', 'subjects', 'chapters', 'subject-topics'].includes(section)) return next();
+  if (c.req.method === 'GET' || (await classScope(c)) === null) return next();
+  const db = c.env.DB;
+  const classOf = async (sql: string, id: unknown) =>
+    isInt(id, 1, Number.MAX_SAFE_INTEGER) ? (await db.prepare(sql).bind(id).first<{ class_id: number }>())?.class_id : undefined;
+  const subjectClass = 'SELECT class_id FROM subject WHERE id = ?1';
+  let classId: number | undefined;
+  if (rawId === undefined) {
+    const body = await c.req.json().catch(() => null);
+    if (section === 'subjects') classId = isInt(body?.classId, 1, Number.MAX_SAFE_INTEGER) ? body.classId : undefined;
+    else if (section === 'chapters' || section === 'subject-topics') classId = await classOf(subjectClass, body?.subjectId);
+  } else {
+    const id = routeId(rawId);
+    if (section === 'classes') classId = id ?? undefined;
+    else if (section === 'subjects') classId = await classOf(subjectClass, id);
+    else if (section === 'chapters') {
+      classId = await classOf('SELECT s.class_id FROM chapter AS h JOIN subject AS s ON s.id = h.subject_id WHERE h.id = ?1', id);
+    } else if (section === 'subject-topics') {
+      classId = await classOf('SELECT s.class_id FROM subject_topic AS t JOIN subject AS s ON s.id = t.subject_id WHERE t.id = ?1', id);
+    }
+  }
+  return (await mayUseClass(c, classId)) ? next() : c.json({ error: 'class_scope' }, 403);
+});
 
 const COUNTS = `count(q.id) AS question_count, count(q.id) FILTER (WHERE q.question_type = 'mcq') AS mcq_count`;
 

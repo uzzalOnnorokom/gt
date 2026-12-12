@@ -1,9 +1,13 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
-import type { UploadRule } from '../shared/types';
+import { BANK_MENUS, type BankMenu, type UploadRule } from '../shared/types';
 
 // classIds is set only on the device, from the user the server confirmed (see src/local/worker.ts).
-export type AppEnv = { Bindings: Env; Variables: { userId: number; isAdmin: boolean; classIds?: number[] | null } };
+// menus: the question bank menus this user may use (every one for admins).
+export type AppEnv = {
+  Bindings: Env;
+  Variables: { userId: number; isAdmin: boolean; menus: BankMenu[]; classIds?: number[] | null };
+};
 
 const SESSION_COOKIE = 'session';
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
@@ -89,9 +93,10 @@ export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   const userId = await sessionUserId(c);
   if (userId === null) return c.json({ error: 'unauthorized' }, 401);
   const user = await c.env.DB.prepare(
-    `SELECT u.email, EXISTS (SELECT 1 FROM allowed_email AS a WHERE a.email = lower(u.email)) AS allowed
+    `SELECT u.email, EXISTS (SELECT 1 FROM allowed_email AS a WHERE a.email = lower(u.email)) AS allowed,
+            (SELECT json_group_array(m.menu) FROM allowed_email_menu AS m WHERE m.email = lower(u.email)) AS menus_json
      FROM app_user AS u WHERE u.id = ?1`,
-  ).bind(userId).first<{ email: string | null; allowed: number }>();
+  ).bind(userId).first<{ email: string | null; allowed: number; menus_json: string }>();
   if (!user) return c.json({ error: 'unauthorized' }, 401);
   const isAdmin = isAdminEmail(c.env, user.email);
   if (!isAdmin && !user.allowed) {
@@ -100,6 +105,7 @@ export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   }
   c.set('userId', userId);
   c.set('isAdmin', isAdmin);
+  c.set('menus', isAdmin ? [...BANK_MENUS] : JSON.parse(user.menus_json));
   await next();
 };
 
@@ -153,3 +159,12 @@ export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!c.get('isAdmin')) return c.json({ error: 'forbidden' }, 403);
   await next();
 };
+
+/** Whether this user may use any of these question bank menus. */
+export const hasMenu = (c: Context<AppEnv>, ...menus: BankMenu[]) => menus.some((m) => c.get('menus').includes(m));
+
+/** Whether a user limited to some classes may work on this one. */
+export async function mayUseClass(c: Context<AppEnv>, classId: number | null | undefined) {
+  const scope = await classScope(c);
+  return scope === null || (typeof classId === 'number' && (JSON.parse(scope) as number[]).includes(classId));
+}

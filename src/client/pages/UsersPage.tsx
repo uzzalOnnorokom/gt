@@ -4,11 +4,11 @@ import { api } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
 import { useConfirm } from '../confirm';
 import { useI18n } from '../i18n';
-import { userHref } from './UserPage';
+import { MENU_LABELS, userHref } from './UserPage';
 
 /**
- * Admins choose which Google emails may sign in. Each email's own page (UserPage) sets its classes and
- * whose app results upload, and lists the results that arrived.
+ * Admins choose which Google emails may sign in. Each email's own page (UserPage) sets its classes,
+ * question bank menus and whose app results upload, and lists the results that arrived.
  */
 export function UsersPage() {
   const { t, date } = useI18n();
@@ -26,6 +26,9 @@ export function UsersPage() {
   const classNames = (entry: AllowedEmail) => (entry.isAdmin || entry.classIds.length === 0
     ? t('allClasses')
     : classes.filter((k) => entry.classIds.includes(k.id)).map((k) => k.name).join(', '));
+
+  const menuNames = (entry: AllowedEmail) => (entry.isAdmin ? t('allMenus')
+    : entry.menus.length === 0 ? '—' : entry.menus.map((m) => t(MENU_LABELS[m])).join(', '));
 
   const uploadText = (entry: AllowedEmail) => {
     if (entry.isAdmin) return t('uploadAlways');
@@ -98,7 +101,7 @@ export function UsersPage() {
           <table className="table">
             <thead>
               <tr>
-                <th>{t('colEmail')}</th><th>{t('colStatus')}</th><th>{t('colClasses')}</th><th>{t('colUpload')}</th>
+                <th>{t('colEmail')}</th><th>{t('colStatus')}</th><th>{t('colClasses')}</th><th>{t('colMenus')}</th><th>{t('colUpload')}</th>
                 <th>{t('colAdded')}</th><th aria-label="actions" />
               </tr>
             </thead>
@@ -115,6 +118,7 @@ export function UsersPage() {
                       : <span className="muted">{t('notSignedIn')}</span>}
                   </td>
                   <td className="small">{classNames(entry)}</td>
+                  <td className="small">{menuNames(entry)}</td>
                   <td className="small">{uploadText(entry)}</td>
                   <td className="muted small">
                     {entry.isAdmin ? t('fromConfig') : `${entry.addedBy ?? '—'} · ${entry.addedAt ? date(entry.addedAt) : ''}`}

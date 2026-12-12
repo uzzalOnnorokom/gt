@@ -1,7 +1,12 @@
 // Shapes shared by the Worker API and the React client.
 
+/** Question bank menus an admin may give a user, each with everything in it. The Admin menu is never given. */
+export const BANK_MENUS = ['questions', 'classes', 'subjects', 'subject-topics', 'topics', 'sources', 'add'] as const;
+export type BankMenu = (typeof BANK_MENUS)[number];
+
 /**
  * classIds: the only classes the user may see, or null for all (admins, and users given no classes).
+ * menus: the question bank menus the user may use; every one for admins.
  * resultUpload: which results the app sends to the site, or null when it sends none.
  */
 export type User = {
@@ -10,6 +15,7 @@ export type User = {
   email: string | null;
   isAdmin: boolean;
   classIds: number[] | null;
+  menus: BankMenu[];
   resultUpload: UploadRule | null;
 };
 
@@ -23,6 +29,8 @@ export type AllowedEmail = {
   userName: string | null;
   // The classes this email may use; empty for every class.
   classIds: number[];
+  // The question bank menus this email may use.
+  menus: BankMenu[];
   // Whether the app sends this user's results to the site, and for which time range (ISO; null = open).
   upload: { enabled: boolean } & UploadRule;
 };

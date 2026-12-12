@@ -47,7 +47,9 @@ Migration `0006` put the original 1,166 questions in "Govt IT Exam". It gave eac
 
 ## Question bank pages and admins
 
-The sidebar's Question bank section lists questions, classes, subjects, topics and source exams. Only admins see it, because it shows answers and explanations; the server refuses these requests from anyone else. The one exception is the class tree (names and counts only), which every signed-in user needs to create an exam. Questions can be filtered by text, class, subject, chapter, type, topic, source exam or unknown source.
+The sidebar's Question bank section lists questions, classes, subjects, topics and source exams. Admins see all of it. Other users see only the menus an admin ticked on their user page (see below), because it shows answers and explanations; the server refuses the other requests. The one exception is the class tree (names and counts only), which every signed-in user needs to create an exam. Questions can be filtered by text, class, subject, chapter, type, topic, source exam or unknown source.
+
+**Menu permission.** On a user's page (**Admin → Users → open**) an admin ticks the question bank menus that user may use: Questions, Class, Subject, Topic, Tag, Source exams and Add questions (`allowed_email_menu`, migration `0013`). A ticked menu gives everything in it: seeing, adding, editing and deleting. Subject also covers that subject's chapters and topics, and Questions covers making a tag from a question's page. Lists that other pages pick from (tags, source exams) are readable with any menu. If the user is limited to some classes, they see and change only those classes there too; they cannot add a class, and names of other classes count as unknown in Add questions. Users and Sync are never given out, and only admins change menus. `menusFor()` in `src/worker/bank.ts` maps each request to its menus.
 
 Admins can also add, edit and delete. List admin Google emails, separated by commas, in `ADMIN_EMAILS` in `wrangler.jsonc`, then restart `npm run dev` or redeploy. Only emails that Google has verified count.
 

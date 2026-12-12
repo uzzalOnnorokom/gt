@@ -18,9 +18,10 @@ import {
   routeId,
   text,
 } from './bank';
-import type { AppEnv } from './session';
+import { type AppEnv, classScope, inScope, mayUseClass } from './session';
 
-// Mounted under the bank router, whose middleware already requires an admin.
+// Mounted under the bank router, whose middleware requires the Add questions menu. A user limited to some
+// classes sees only imports into those classes, and only rows in them are approved.
 export const imports = new Hono<AppEnv>();
 
 const MAX_ROWS_PER_IMPORT = 500;
@@ -217,7 +218,7 @@ export async function hashesOf(draft: QuestionInput) {
 }
 
 const SUMMARY_SELECT = `
-  SELECT i.id, i.file_name, i.created_at, u.display_name,
+  SELECT i.id, i.file_name, i.created_at, i.default_class_id, u.display_name,
          k.name || coalesce(' › ' || s.name, '') AS default_placement,
          CASE WHEN e.id IS NULL THEN NULL ELSE e.organization_name || ' ' || e.exam_year || ' — ' || e.exam_title END AS default_source,
          count(r.id) AS total,
@@ -230,6 +231,12 @@ const SUMMARY_SELECT = `
   LEFT JOIN subject AS s ON s.id = i.default_subject_id
   LEFT JOIN exam_origin AS e ON e.id = i.default_exam_origin_id
   LEFT JOIN question_import_row AS r ON r.import_id = i.id`;
+
+/** Whether the import exists and its class is one the user may work on. */
+async function importInScope(c: Context<AppEnv>, id: number) {
+  const row = await c.env.DB.prepare('SELECT default_class_id FROM question_import WHERE id = ?1').bind(id).first<{ default_class_id: number | null }>();
+  return row !== null && (await mayUseClass(c, row.default_class_id));
+}
 
 const toSummary = (r: any): ImportSummary => ({
   id: r.id,
@@ -246,8 +253,9 @@ const toSummary = (r: any): ImportSummary => ({
 
 imports.get('/', async (c) => {
   const { results } = await c.env.DB.prepare(
-    `${SUMMARY_SELECT} GROUP BY i.id ORDER BY i.created_at DESC, i.id DESC LIMIT 100`,
-  ).all<any>();
+    `${SUMMARY_SELECT} WHERE ${inScope('i.default_class_id', '?1')}
+     GROUP BY i.id ORDER BY i.created_at DESC, i.id DESC LIMIT 100`,
+  ).bind(await classScope(c)).all<any>();
   return c.json(results.map(toSummary));
 });
 
@@ -259,6 +267,7 @@ imports.post('/', async (c) => {
   if (!fileName || !isInt(body.defaultClassId, 1, Number.MAX_SAFE_INTEGER)
     || !optionalId(body.defaultSubjectId) || !optionalId(body.defaultExamOriginId)
     || (defaultSourceUrl !== null && !isUrl(defaultSourceUrl))) return c.json({ error: 'invalid' }, 400);
+  if (!await mayUseClass(c, body.defaultClassId)) return c.json({ error: 'class_scope' }, 403);
   try {
     // Inserts nothing unless the class exists and the default subject (if any) belongs to it.
     const row = await c.env.DB.prepare(
@@ -295,13 +304,18 @@ imports.post('/:id/rows', async (c) => {
     ...lookupStatements(db),
   ]);
   const info = batchInfo.results[0];
-  if (!info) return c.json({ error: 'not_found' }, 404);
+  if (!info || !await mayUseClass(c, info.default_class_id)) return c.json({ error: 'not_found' }, 404);
+  const scope = await classScope(c);
+  const allowed: number[] | null = scope && JSON.parse(scope);
   // An import whose default class was deleted can take no more rows.
   if (!info.default_class_id) return c.json({ error: 'invalid' }, 400);
   if (info.row_count + rows.length > MAX_ROWS_PER_IMPORT) return c.json({ error: 'too_many_rows' }, 413);
 
   const lookups = lookupsFrom(
-    { topics: topics.results, exams: exams.results, classes: classes.results, subjects: subjects.results, chapters: chapters.results },
+    {
+      topics: topics.results, exams: exams.results, subjects: subjects.results, chapters: chapters.results,
+      classes: classes.results.filter((k: any) => !allowed || allowed.includes(k.id)),
+    },
     {
       classId: info.default_class_id,
       subject: info.default_subject_id ? { id: info.default_subject_id, classId: info.default_subject_class_id } : null,
@@ -341,7 +355,7 @@ imports.get('/:id', async (c) => {
        FROM question_import_row AS r WHERE r.import_id = ?1 ORDER BY r.row_number`,
     ).bind(id),
   ]);
-  if (!summary.results[0]) return c.json({ error: 'not_found' }, 404);
+  if (!summary.results[0] || !await mayUseClass(c, summary.results[0].default_class_id)) return c.json({ error: 'not_found' }, 404);
   const detail: ImportDetail = {
     ...toSummary(summary.results[0]),
     rows: rows.results.map((r) => {
@@ -367,7 +381,7 @@ imports.put('/:id/rows/:rowId', async (c) => {
   const id = routeId(c.req.param('id'));
   const rowId = routeId(c.req.param('rowId'));
   const body = await c.req.json().catch(() => null);
-  if (id === null || rowId === null) return c.json({ error: 'not_found' }, 404);
+  if (id === null || rowId === null || !await importInScope(c, id)) return c.json({ error: 'not_found' }, 404);
   const checked = checkQuestion(body?.data);
   if (!checked.input) return c.json({ error: 'invalid', problems: checked.problems }, 400);
   const { hash, hashesJson } = await hashesOf(checked.input);
@@ -398,11 +412,13 @@ imports.post('/:id/approve', async (c) => {
   const result: ApproveResult = { approved: [], skipped: [] };
   const seen = new Set<string>();
   const statements: D1PreparedStatement[] = [];
+  const scope = await classScope(c);
+  const allowed: number[] | null = scope && JSON.parse(scope);
   for (const row of results) {
     const hashes: string[] = JSON.parse(row.hashes_json);
     const checked = checkQuestion(JSON.parse(row.data_json));
     if (row.status !== 'pending') result.skipped.push({ id: row.id, reason: 'not_pending' });
-    else if (!checked.input) result.skipped.push({ id: row.id, reason: 'problems' });
+    else if (!checked.input || (allowed && !allowed.includes(checked.input.classId))) result.skipped.push({ id: row.id, reason: 'problems' });
     else if (row.duplicate_of || hashes.some((h) => seen.has(h))) result.skipped.push({ id: row.id, reason: 'duplicate' });
     else {
       hashes.forEach((h) => seen.add(h));
@@ -433,7 +449,7 @@ const setStatus = (from: ImportRowStatus, to: ImportRowStatus) => async (c: Cont
   const id = routeId(c.req.param('id') ?? '');
   const body = await c.req.json().catch(() => null);
   const rowIds = idList(body?.rowIds, MAX_ROWS_PER_IMPORT);
-  if (id === null) return c.json({ error: 'not_found' }, 404);
+  if (id === null || !await importInScope(c, id)) return c.json({ error: 'not_found' }, 404);
   if (!rowIds) return c.json({ error: 'invalid' }, 400);
   const { meta } = await c.env.DB.prepare(
     `UPDATE question_import_row SET status = ?3, reviewed_at = CASE WHEN ?3 = 'pending' THEN NULL ELSE datetime('now') END
@@ -448,7 +464,7 @@ imports.post('/:id/reopen', setStatus('rejected', 'pending'));
 // Removes the import and its waiting rows; questions already approved stay in the bank.
 imports.delete('/:id', async (c) => {
   const id = routeId(c.req.param('id'));
-  if (id === null) return c.json({ error: 'not_found' }, 404);
+  if (id === null || !await importInScope(c, id)) return c.json({ error: 'not_found' }, 404);
   const { meta } = await c.env.DB.prepare('DELETE FROM question_import WHERE id = ?1').bind(id).run();
   return meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
 });

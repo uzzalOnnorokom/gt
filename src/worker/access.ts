@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { AllowedEmail, UploadedPage } from '../shared/types';
+import { type AllowedEmail, BANK_MENUS, type UploadedPage } from '../shared/types';
 import { type AppEnv, adminEmails, d1Time, isoTime, requireAdmin, requireUser } from './session';
 
 // Admins manage who may sign in. Admins themselves come from ADMIN_EMAILS and are always allowed.
@@ -16,6 +16,7 @@ access.get('/allowed-emails', async (c) => {
     `SELECT e.email, e.created_at, adder.display_name AS added_by,
             (SELECT u.display_name FROM app_user AS u WHERE lower(u.email) = e.email) AS user_name,
             (SELECT json_group_array(k.class_id) FROM allowed_email_class AS k WHERE k.email = e.email) AS classes_json,
+            (SELECT json_group_array(m.menu) FROM allowed_email_menu AS m WHERE m.email = e.email) AS menus_json,
             e.upload_enabled, e.upload_from, e.upload_to
      FROM (SELECT email, created_at, added_by_user_id, upload_enabled, upload_from, upload_to FROM allowed_email
            UNION ALL SELECT value, NULL, NULL, 1, NULL, NULL FROM json_each(?1)) AS e
@@ -35,6 +36,7 @@ access.get('/allowed-emails', async (c) => {
       addedBy: r.added_by,
       userName: r.user_name,
       classIds: JSON.parse(r.classes_json),
+      menus: admins.includes(r.email) ? [...BANK_MENUS] : JSON.parse(r.menus_json),
       upload: {
         enabled: r.upload_enabled === 1,
         from: r.upload_from && isoTime(r.upload_from),
@@ -87,6 +89,25 @@ access.put('/allowed-emails/:email/classes', async (c) => {
       `INSERT INTO allowed_email_class (email, class_id)
        SELECT ?1, id FROM class WHERE id IN (SELECT value FROM json_each(?2)) ON CONFLICT DO NOTHING`,
     ).bind(email, JSON.stringify(ids)),
+  ]);
+  return c.body(null, 204);
+});
+
+// The question bank menus an allowed email may use, each with everything in it.
+access.put('/allowed-emails/:email/menus', async (c) => {
+  const email = decodeURIComponent(c.req.param('email')).trim().toLowerCase();
+  const body = await c.req.json().catch(() => null);
+  const menus = body?.menus;
+  if (!Array.isArray(menus) || !menus.every((m) => BANK_MENUS.includes(m))) return c.json({ error: 'invalid' }, 400);
+  const db = c.env.DB;
+  if (!await db.prepare('SELECT 1 FROM allowed_email WHERE email = ?1').bind(email).first()) {
+    return c.json({ error: 'not_found' }, 404);
+  }
+  await db.batch([
+    db.prepare('DELETE FROM allowed_email_menu WHERE email = ?1').bind(email),
+    db.prepare(
+      `INSERT INTO allowed_email_menu (email, menu) SELECT ?1, value FROM json_each(?2) WHERE true ON CONFLICT DO NOTHING`,
+    ).bind(email, JSON.stringify(menus)),
   ]);
   return c.body(null, 204);
 });

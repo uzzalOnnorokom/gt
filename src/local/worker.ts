@@ -23,6 +23,8 @@ app.use('*', async (c, next) => {
   if (!user) return c.json({ error: 'unauthorized' }, 401);
   c.set('userId', user.id);
   c.set('isAdmin', user.isAdmin);
+  // A user cached before menus existed has none until the next sign-in check.
+  c.set('menus', user.menus ?? []);
   // The device has the whole bank but not who may see which class, so the server's answer decides.
   c.set('classIds', user.classIds);
   await next();

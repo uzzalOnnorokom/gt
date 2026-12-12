@@ -7,7 +7,7 @@ import { href, navigate } from '../../router';
 import { NameDialog, useDeleteNode, type NameDialogState } from './placementShared';
 
 /** Subjects of every class, or of the class in ?class=. */
-export function SubjectsPage({ query, isAdmin }: { query: URLSearchParams; isAdmin: boolean }) {
+export function SubjectsPage({ query, canEdit }: { query: URLSearchParams; canEdit: boolean }) {
   const { t, num } = useI18n();
   const { data: classes, error, reload } = useLoad(api.bank.classes);
   const [search, setSearch] = useState('');
@@ -40,7 +40,7 @@ export function SubjectsPage({ query, isAdmin }: { query: URLSearchParams; isAdm
           <h1>{t('navSubjectList')}</h1>
           <span className="muted small">{num(subjects.length)}</span>
         </div>
-        {isAdmin && classes.length > 0 && (
+        {canEdit && classes.length > 0 && (
           <button type="button" className="btn primary" onClick={() => setDialog({ mode: 'create', level: 'subjects', classId })}>
             + {t('newSubject')}
           </button>
@@ -83,7 +83,7 @@ export function SubjectsPage({ query, isAdmin }: { query: URLSearchParams; isAdm
                     <td className="num">{num(s.mcqCount)}</td>
                     <td className="row-actions">
                       <a className="btn ghost small" href={`#/bank/subjects/${s.id}`}>{t('viewChapters')}</a>
-                      {isAdmin && (
+                      {canEdit && (
                         <>
                           <button type="button" className="btn ghost small"
                             onClick={() => setDialog({ mode: 'rename', level: 'subjects', id: s.id, name: s.name })}>{t('edit')}</button>

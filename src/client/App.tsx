@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { User } from '../shared/types';
+import { BANK_MENUS, type BankMenu, type User } from '../shared/types';
 import { api, setSubmittedHandler, setUnauthorizedHandler } from './api';
 import { Loading } from './common';
 import { useI18n, type TextKey } from './i18n';
@@ -31,8 +31,9 @@ import { type Route, useRoute } from './router';
 
 type MenuItem = { key: string; label: TextKey; href: string; icon: string };
 
-// Admin-only groups are hidden from other users; the server refuses their requests anyway.
-const MENU: { label: TextKey; adminOnly?: boolean; items: MenuItem[] }[] = [
+// The Admin group is for admins only. Of the question bank, a user sees the menus an admin gave them
+// (an item's key is its BankMenu). The server refuses other requests anyway.
+const MENU: { label: TextKey; adminOnly?: boolean; bank?: boolean; items: MenuItem[] }[] = [
   {
     label: 'menuPractice',
     items: [
@@ -44,7 +45,7 @@ const MENU: { label: TextKey; adminOnly?: boolean; items: MenuItem[] }[] = [
   },
   {
     label: 'menuBank',
-    adminOnly: true,
+    bank: true,
     items: [
       { key: 'questions', label: 'navQuestions', href: '#/bank/questions', icon: '❓' },
       { key: 'classes', label: 'navClassList', href: '#/bank/classes', icon: '🎓' },
@@ -65,6 +66,12 @@ const MENU: { label: TextKey; adminOnly?: boolean; items: MenuItem[] }[] = [
   },
 ];
 
+/** The menu a bank page belongs to: its first path part, except Excel import (a tab of Add questions) and questions. */
+function bankMenuOf(sub: string | undefined): BankMenu {
+  if (sub === 'imports') return 'add';
+  return (BANK_MENUS as readonly string[]).includes(sub ?? '') ? (sub as BankMenu) : 'questions';
+}
+
 function activeMenu([section, sub]: string[]) {
   // Excel import is a tab of Add questions.
   if (section === 'bank') return sub === 'imports' ? 'add' : sub ?? 'questions';
@@ -73,25 +80,28 @@ function activeMenu([section, sub]: string[]) {
   return 'exams';
 }
 
+const can = (user: User, menu: BankMenu) => user.menus.includes(menu);
+
 function renderPage({ path, query }: Route, user: User) {
   const [section, a, b, c] = path;
-  if (section === 'bank' && user.isAdmin) {
-    if (a === 'classes') return <ClassesPage isAdmin={user.isAdmin} />;
+  // A bank page needs its menu; every bank page edits what it shows (see BANK_MENUS).
+  if (section === 'bank' && can(user, bankMenuOf(a))) {
+    if (a === 'classes') return <ClassesPage canEdit />;
     if (a === 'subjects') {
-      return b ? <SubjectPage key={b} subjectId={Number(b)} isAdmin={user.isAdmin} /> : <SubjectsPage query={query} isAdmin={user.isAdmin} />;
+      return b ? <SubjectPage key={b} subjectId={Number(b)} canEdit /> : <SubjectsPage query={query} canEdit />;
     }
-    if (a === 'topics') return <TopicsPage isAdmin={user.isAdmin} />;
-    if (a === 'subject-topics') return <SubjectTopicsPage query={query} isAdmin={user.isAdmin} />;
-    if (a === 'sources') return <SourcesPage isAdmin={user.isAdmin} />;
+    if (a === 'topics') return <TopicsPage canEdit />;
+    if (a === 'subject-topics') return <SubjectTopicsPage query={query} canEdit />;
+    if (a === 'sources') return <SourcesPage canEdit />;
     if (a === 'add') return <AddQuestionsPage query={query} />;
-    if (a === 'imports' && user.isAdmin) {
+    if (a === 'imports') {
       return b ? <ImportReviewPage key={b} importId={Number(b)} /> : <ImportsPage />;
     }
     if (b === 'print') return <PrintQuestionsPage query={query} />;
-    if (b === 'new' && user.isAdmin) return <QuestionFormPage key="new" />;
-    if (b && c === 'edit' && user.isAdmin) return <QuestionFormPage key={b} questionId={Number(b)} />;
-    if (b) return <QuestionPage key={b} questionId={Number(b)} isAdmin={user.isAdmin} />;
-    return <QuestionsPage query={query} isAdmin={user.isAdmin} />;
+    if (b === 'new') return <QuestionFormPage key="new" />;
+    if (b && c === 'edit') return <QuestionFormPage key={b} questionId={Number(b)} />;
+    if (b) return <QuestionPage key={b} questionId={Number(b)} canEdit />;
+    return <QuestionsPage query={query} canEdit />;
   }
   if (section === 'admin' && a === 'users' && user.isAdmin) {
     return b ? <UserPage key={b} email={decodeURIComponent(b)} query={query} /> : <UsersPage />;
@@ -173,7 +183,10 @@ export function App() {
           {t('appName')}
         </a>
         <nav className="menu">
-          {MENU.filter((group) => !group.adminOnly || user.isAdmin).map((group) => (
+          {MENU.map((group) => ({
+            ...group,
+            items: group.bank ? group.items.filter((item) => can(user, item.key as BankMenu)) : group.items,
+          })).filter((group) => (!group.adminOnly || user.isAdmin) && group.items.length > 0).map((group) => (
             <div key={group.label} className="menu-group">
               <span className="menu-label">{t(group.label)}</span>
               {group.items.map((item) => (

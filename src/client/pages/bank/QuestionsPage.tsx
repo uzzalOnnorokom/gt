@@ -9,7 +9,7 @@ import { sourceName } from './SourcesPage';
 
 const SEARCH_DELAY_MS = 350;
 
-export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAdmin: boolean }) {
+export function QuestionsPage({ query, canEdit }: { query: URLSearchParams; canEdit: boolean }) {
   const { t, num } = useI18n();
   const queryKey = query.toString();
   const { data: page, error, reload } = useLoad(() => api.bank.questions(query), [queryKey]);
@@ -83,7 +83,7 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
           <h1>{t('navQuestions')}</h1>
           {page && <span className="muted small">{t('questionsN', { n: page.total })}</span>}
         </div>
-        {isAdmin && <a className="btn primary" href="#/bank/questions/new">+ {t('newQuestion')}</a>}
+        {canEdit && <a className="btn primary" href="#/bank/questions/new">+ {t('newQuestion')}</a>}
       </div>
 
       <div className="search-row">
@@ -149,7 +149,7 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
           selected={sourceIds}
           onChange={(ids) => setIds('source', ids)}
         />
-        {isAdmin && (
+        {canEdit && (
           <select value={query.get('status') ?? ''} onChange={(e) => setFilter('status', e.target.value)}>
             <option value="">{t('statusActive')}</option>
             <option value="archived">{t('statusArchived')}</option>
@@ -176,7 +176,7 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
         </div>
       )}
 
-      {isAdmin && page && page.items.length > 0 && (
+      {canEdit && page && page.items.length > 0 && (
         <div className="bulk-bar card">
           <label>
             <input
@@ -198,8 +198,8 @@ export function QuestionsPage({ query, isAdmin }: { query: URLSearchParams; isAd
         <>
           <ul className="question-rows">
             {page.items.map((q) => (
-              <li key={q.id} className={isAdmin ? 'selectable' : undefined}>
-                {isAdmin && (
+              <li key={q.id} className={canEdit ? 'selectable' : undefined}>
+                {canEdit && (
                   <input type="checkbox" className="row-check" aria-label={`#${q.id}`}
                     checked={selected.includes(q.id)} onChange={() => toggle(q.id)} />
                 )}

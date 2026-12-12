@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n';
 import { href } from '../../router';
 import { NameDialog, useDeleteNode, type NameDialogState } from './placementShared';
 
-export function ClassesPage({ isAdmin }: { isAdmin: boolean }) {
+export function ClassesPage({ canEdit }: { canEdit: boolean }) {
   const { t, num } = useI18n();
   const { data: classes, error, reload } = useLoad(api.bank.classes);
   const [dialog, setDialog] = useState<NameDialogState | null>(null);
@@ -29,7 +29,7 @@ export function ClassesPage({ isAdmin }: { isAdmin: boolean }) {
           <h1>{t('navClassList')}</h1>
           <p className="muted">{t('classesIntro')}</p>
         </div>
-        {isAdmin && (
+        {canEdit && (
           <button type="button" className="btn primary" onClick={() => setDialog({ mode: 'create', level: 'classes' })}>
             + {t('newClass')}
           </button>
@@ -60,7 +60,7 @@ export function ClassesPage({ isAdmin }: { isAdmin: boolean }) {
                   <td className="num">{num(k.mcqCount)}</td>
                   <td className="row-actions">
                     <a className="btn ghost small" href={href('/bank/subjects', { class: k.id })}>{t('viewSubjects')}</a>
-                    {isAdmin && (
+                    {canEdit && (
                       <>
                         <button type="button" className="btn ghost small"
                           onClick={() => setDialog({ mode: 'rename', level: 'classes', id: k.id, name: k.name })}>{t('edit')}</button>

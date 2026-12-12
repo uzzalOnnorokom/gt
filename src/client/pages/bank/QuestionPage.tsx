@@ -66,7 +66,7 @@ function TagEditor({ questionId, topics, onSaved }: {
   );
 }
 
-export function QuestionPage({ questionId, isAdmin }: { questionId: number; isAdmin: boolean }) {
+export function QuestionPage({ questionId, canEdit }: { questionId: number; canEdit: boolean }) {
   const { t, lang } = useI18n();
   const ask = useConfirm();
   const { data: q, error, reload } = useLoad(() => api.bank.question(questionId), [questionId]);
@@ -105,7 +105,7 @@ export function QuestionPage({ questionId, isAdmin }: { questionId: number; isAd
             {q.chapterId && <> › <a href={href('/bank/questions', { class: q.classId, subject: q.subjectId, chapter: q.chapterId })}>{q.chapterName}</a></>}
           </nav>
         </div>
-        {isAdmin && (
+        {canEdit && (
           <div className="actions">
             <a className="btn ghost" href={`#/bank/questions/${q.id}/edit`}>{t('edit')}</a>
             <button type="button" className={q.archivedAt ? 'btn ghost' : 'btn ghost danger'} disabled={busy} onClick={toggleArchive}>
@@ -157,7 +157,7 @@ export function QuestionPage({ questionId, isAdmin }: { questionId: number; isAd
             </div>
           ) : <p className="muted">—</p>}
           <h2 className="spaced">{t('navBankTopics')}</h2>
-          {isAdmin ? <TagEditor questionId={q.id} topics={q.topics} onSaved={reload} /> : q.topics.length ? (
+          {canEdit ? <TagEditor questionId={q.id} topics={q.topics} onSaved={reload} /> : q.topics.length ? (
             <div className="chips">
               {q.topics.map((topic) => (
                 <a key={topic.id} className="chip link-chip" href={href('/bank/questions', { topic: topic.id })}>{topic.name}</a>

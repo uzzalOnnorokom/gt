@@ -2,13 +2,13 @@ import { Hono } from 'hono';
 import type { DraftCheck, DraftRow, DraftSaveResult, ImportNote, QuestionInput, QuestionProblem } from '../shared/types';
 import { checkQuestion, insertQuestionStatements, isInt } from './bank';
 import { draftFromRow, hashesOf, type LookupRows, lookupsFrom, lookupStatements } from './imports';
-import type { AppEnv } from './session';
+import { type AppEnv, classScope } from './session';
 
 // Questions written in markup or the form on the "Add questions" page. The page sends them as rows of named
 // cells, like Excel rows, so they are read by the same code (draftFromRow). /check says what saving would do;
 // /save adds the good ones straight to the bank. Unlike an Excel import, every class, subject, chapter, tag and
 // source must already exist: an unknown name stops that question, with the closest existing name suggested.
-// Mounted under the bank router, whose middleware requires an admin.
+// Mounted under the bank router, whose middleware requires the Add questions menu.
 export const drafts = new Hono<AppEnv>();
 
 // Small requests keep each one inside the Free plan's 10 ms of CPU.
@@ -50,11 +50,16 @@ function closest(value: string, candidates: string[]): string | undefined {
 
 type Prepared = { row: DraftRow; input: QuestionInput | null; problems: QuestionProblem[]; notes: ImportNote[]; hash: string; hashes: string[] };
 
-/** Reads the rows against the bank's names, suggests names for unknown ones, and hashes the questions. */
-async function prepare(db: D1Database, rows: DraftRow[]): Promise<Prepared[]> {
+/**
+ * Reads the rows against the bank's names, suggests names for unknown ones, and hashes the questions.
+ * Classes outside scope (see classScope) count as unknown.
+ */
+async function prepare(db: D1Database, rows: DraftRow[], scope: string | null): Promise<Prepared[]> {
   const [topics, exams, classes, subjects, chapters] = await db.batch<any>(lookupStatements(db));
+  const allowed: number[] | null = scope && JSON.parse(scope);
   const lookupRows: LookupRows = {
-    topics: topics.results, exams: exams.results, classes: classes.results, subjects: subjects.results, chapters: chapters.results,
+    topics: topics.results, exams: exams.results, subjects: subjects.results, chapters: chapters.results,
+    classes: classes.results.filter((k) => !allowed || allowed.includes(k.id)),
   };
   const lookups = lookupsFrom(lookupRows, { classId: 0, subject: null, examId: null, sourceUrl: null });
   return Promise.all(rows.map(async (row) => {
@@ -91,7 +96,7 @@ const blocking = (notes: ImportNote[]) => notes.some((n) => n.code !== 'unknown_
 drafts.post('/check', async (c) => {
   const rows = parseRows(await c.req.json().catch(() => null), MAX_CHECK);
   if (!rows) return c.json({ error: 'invalid' }, 400);
-  const prepared = await prepare(c.env.DB, rows);
+  const prepared = await prepare(c.env.DB, rows, await classScope(c));
   const dupes = await duplicates(c.env.DB, prepared);
   const body: DraftCheck[] = prepared.map((p, i) => ({
     rowNumber: p.row.rowNumber, problems: p.problems, notes: p.notes, duplicateOf: dupes[i], hashes: p.hashes,
@@ -103,7 +108,7 @@ drafts.post('/save', async (c) => {
   const rows = parseRows(await c.req.json().catch(() => null), MAX_SAVE);
   if (!rows) return c.json({ error: 'invalid' }, 400);
   const db = c.env.DB;
-  const prepared = await prepare(db, rows);
+  const prepared = await prepare(db, rows, await classScope(c));
   const dupes = await duplicates(db, prepared);
   const result: DraftSaveResult = { saved: [], skipped: [] };
   const seen = new Set<string>();

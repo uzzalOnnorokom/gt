@@ -10,7 +10,7 @@ import { href } from '../../router';
 export const slugify = (value: string) =>
   value.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
 
-export function TopicsPage({ isAdmin }: { isAdmin: boolean }) {
+export function TopicsPage({ canEdit }: { canEdit: boolean }) {
   const { t, num } = useI18n();
   const ask = useConfirm();
   const { data: topics, error, reload } = useLoad(api.bank.topics);
@@ -49,7 +49,7 @@ export function TopicsPage({ isAdmin }: { isAdmin: boolean }) {
           <h1>{t('navBankTopics')}</h1>
           <span className="muted small">{num(topics.length)}</span>
         </div>
-        {isAdmin && <button type="button" className="btn primary" onClick={() => setEditing('new')}>+ {t('newTopic')}</button>}
+        {canEdit && <button type="button" className="btn primary" onClick={() => setEditing('new')}>+ {t('newTopic')}</button>}
       </div>
       {message && <div className="notice error">{message}</div>}
 
@@ -70,7 +70,7 @@ export function TopicsPage({ isAdmin }: { isAdmin: boolean }) {
               <th>{t('category')}</th>
               <th className="num">{t('colQuestions')}</th>
               <th className="num">{t('colMcq')}</th>
-              {isAdmin && <th aria-label="actions" />}
+              {canEdit && <th aria-label="actions" />}
             </tr>
           </thead>
           <tbody>
@@ -83,7 +83,7 @@ export function TopicsPage({ isAdmin }: { isAdmin: boolean }) {
                 <td><span className={`badge category-${topic.category}`}>{t(`category_${topic.category}`)}</span></td>
                 <td className="num">{num(topic.questionCount)}</td>
                 <td className="num">{num(topic.mcqCount)}</td>
-                {isAdmin && (
+                {canEdit && (
                   <td className="row-actions">
                     <button type="button" className="btn ghost small" onClick={() => setEditing(topic)}>{t('edit')}</button>
                     <button type="button" className="btn ghost small danger" onClick={() => remove(topic)}>{t('delete')}</button>
