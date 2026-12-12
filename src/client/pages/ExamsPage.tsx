@@ -19,7 +19,9 @@ export function ExamsPage() {
   if (!exams) return <Loading />;
 
   const current = exams.filter((e) => e.activeAttemptId || e.attemptCount === 0);
-  const previous = exams.filter((e) => !e.activeAttemptId && e.attemptCount > 0);
+  // Only earlier exams that can be taken again; those that used up their attempts stay in History.
+  const previous = exams.filter((e) => !e.activeAttemptId && e.attemptCount > 0
+    && (e.maxAttempts === null || e.attemptCount < e.maxAttempts));
   const chosen = previous.find((e) => String(e.id) === previousId);
 
   const start = async (exam: ExamSummary) => {
