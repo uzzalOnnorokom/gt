@@ -6,6 +6,7 @@ import { auth } from './auth';
 import { bank } from './bank';
 import { hierarchy } from './hierarchy';
 import { imports } from './imports';
+import { results } from './results';
 import type { AppEnv } from './session';
 import { sync } from './sync';
 
@@ -30,6 +31,7 @@ bank.route('/imports', imports);
 bank.route('/', hierarchy);
 app.route('/api/bank', bank);
 app.route('/api/sync', sync);
+app.route('/api/results', results);
 app.route('/api', api);
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));

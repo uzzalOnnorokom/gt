@@ -5,7 +5,19 @@ import { LoadError, Loading, useLoad } from '../common';
 import { useConfirm } from '../confirm';
 import { useI18n } from '../i18n';
 
-/** Admins choose which Google emails may sign in, and which classes each may use. */
+type Editing = { email: string; classIds: number[]; uploadEnabled: boolean; uploadFrom: string; uploadTo: string };
+
+// Upload ranges are whole days in the admin's time zone: from the start of the first day to the end of the last.
+// The date inputs hold 'YYYY-MM-DD'; the server stores UTC times.
+const dayStartIso = (day: string) => (day ? new Date(`${day}T00:00:00`).toISOString() : null);
+const dayEndIso = (day: string) => (day ? new Date(`${day}T23:59:59`).toISOString() : null);
+function dayFromIso(iso: string | null) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Admins choose which Google emails may sign in, which classes each may use, and whose app results upload. */
 export function UsersPage() {
   const { t, date } = useI18n();
   const ask = useConfirm();
@@ -15,8 +27,8 @@ export function UsersPage() {
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
-  // The email whose classes are being changed, and the classes ticked so far.
-  const [editing, setEditing] = useState<{ email: string; classIds: number[] } | null>(null);
+  // The email being changed: its ticked classes, and whether and from which dates its app results upload.
+  const [editing, setEditing] = useState<Editing | null>(null);
 
   if (error || classesError) return <LoadError onRetry={() => { reload(); reloadClasses(); }} />;
   if (!emails || !classes) return <Loading />;
@@ -25,11 +37,34 @@ export function UsersPage() {
     ? t('allClasses')
     : classes.filter((k) => entry.classIds.includes(k.id)).map((k) => k.name).join(', '));
 
-  const saveClasses = async () => {
+  const uploadText = (entry: AllowedEmail) => {
+    if (entry.isAdmin) return t('uploadAlways');
+    if (!entry.upload.enabled) return t('uploadOff');
+    const { from, to } = entry.upload;
+    if (!from && !to) return t('uploadOnAll');
+    return t('uploadOnRange', { from: from ? date(from) : '…', to: to ? date(to) : '…' });
+  };
+
+  const startEditing = (entry: AllowedEmail) => setEditing({
+    email: entry.email,
+    classIds: entry.classIds,
+    uploadEnabled: entry.upload.enabled,
+    uploadFrom: dayFromIso(entry.upload.from),
+    uploadTo: dayFromIso(entry.upload.to),
+  });
+
+  const save = async () => {
     if (!editing) return;
     setBusy(true);
     try {
-      await api.admin.setEmailClasses(editing.email, editing.classIds);
+      await Promise.all([
+        api.admin.setEmailClasses(editing.email, editing.classIds),
+        api.admin.setEmailUpload(editing.email, {
+          enabled: editing.uploadEnabled,
+          from: dayStartIso(editing.uploadFrom),
+          to: dayEndIso(editing.uploadTo),
+        }),
+      ]);
       setEditing(null);
       reload();
     } catch {
@@ -106,8 +141,8 @@ export function UsersPage() {
           <table className="table">
             <thead>
               <tr>
-                <th>{t('colEmail')}</th><th>{t('colStatus')}</th><th>{t('colClasses')}</th><th>{t('colAdded')}</th>
-                <th aria-label="actions" />
+                <th>{t('colEmail')}</th><th>{t('colStatus')}</th><th>{t('colClasses')}</th><th>{t('colUpload')}</th>
+                <th>{t('colAdded')}</th><th aria-label="actions" />
               </tr>
             </thead>
             <tbody>
@@ -126,8 +161,15 @@ export function UsersPage() {
                   <td className="small">
                     {classNames(entry)}
                     {!entry.isAdmin && editing?.email !== entry.email && (
-                      <button type="button" className="btn ghost small class-change"
-                        onClick={() => setEditing({ email: entry.email, classIds: entry.classIds })}>
+                      <button type="button" className="btn ghost small class-change" onClick={() => startEditing(entry)}>
+                        {t('changeClasses')}
+                      </button>
+                    )}
+                  </td>
+                  <td className="small">
+                    {uploadText(entry)}
+                    {!entry.isAdmin && editing?.email !== entry.email && (
+                      <button type="button" className="btn ghost small class-change" onClick={() => startEditing(entry)}>
                         {t('changeClasses')}
                       </button>
                     )}
@@ -143,7 +185,8 @@ export function UsersPage() {
                 </tr>
                 {editing?.email === entry.email && (
                   <tr className="class-editor">
-                    <td colSpan={5}>
+                    <td colSpan={6}>
+                      <h3>{t('colClasses')}</h3>
                       <p className="muted small">{t('classesHint')}</p>
                       <div className="class-checks">
                         {classes.map((k) => (
@@ -153,9 +196,31 @@ export function UsersPage() {
                           </label>
                         ))}
                       </div>
+                      <h3>{t('colUpload')}</h3>
+                      <p className="muted small">{t('uploadHint')}</p>
+                      <div className="class-checks">
+                        <label className="check">
+                          <input type="checkbox" checked={editing.uploadEnabled}
+                            onChange={(e) => setEditing({ ...editing, uploadEnabled: e.target.checked })} />
+                          {t('uploadEnabled')}
+                        </label>
+                        <label className="check">
+                          {t('uploadFrom')}
+                          <input type="date" value={editing.uploadFrom} disabled={!editing.uploadEnabled}
+                            onChange={(e) => setEditing({ ...editing, uploadFrom: e.target.value })} />
+                        </label>
+                        <label className="check">
+                          {t('uploadTo')}
+                          <input type="date" value={editing.uploadTo} disabled={!editing.uploadEnabled}
+                            onChange={(e) => setEditing({ ...editing, uploadTo: e.target.value })} />
+                        </label>
+                      </div>
                       <div className="actions">
                         <button type="button" className="btn ghost" onClick={() => setEditing(null)}>{t('cancel')}</button>
-                        <button type="button" className="btn primary" disabled={busy} onClick={saveClasses}>{t('save')}</button>
+                        <button type="button" className="btn primary" onClick={save}
+                          disabled={busy || (editing.uploadFrom !== '' && editing.uploadTo !== '' && editing.uploadFrom > editing.uploadTo)}>
+                          {t('save')}
+                        </button>
                       </div>
                     </td>
                   </tr>

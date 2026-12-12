@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
+import type { UploadRule } from '../shared/types';
 
 // classIds is set only on the device, from the user the server confirmed (see src/local/worker.ts).
 export type AppEnv = { Bindings: Env; Variables: { userId: number; isAdmin: boolean; classIds?: number[] | null } };
@@ -117,6 +118,31 @@ export async function classScope(c: Context<AppEnv>): Promise<string | null> {
     ids = results.map((r) => r.class_id);
   }
   return ids?.length ? JSON.stringify(ids) : null;
+}
+
+/** An ISO or D1 time from the client as D1's UTC text ('YYYY-MM-DD HH:MM:SS', with milliseconds if asked), or null. */
+export function d1Time(value: unknown, milliseconds = false): string | null {
+  // D1's own text, as the app sends it, has no zone and is UTC; Date.parse would read it as local time.
+  const text = typeof value === 'string' && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)?$/.test(value)
+    ? `${value.replace(' ', 'T')}Z` : value;
+  const time = typeof text === 'string' ? Date.parse(text) : Number.NaN;
+  if (Number.isNaN(time)) return null;
+  return new Date(time).toISOString().replace('T', ' ').slice(0, milliseconds ? 23 : 19);
+}
+
+export const isoTime = (value: string) => `${value.replace(' ', 'T')}Z`;
+
+/** Which of this user's app results upload: everything for admins, the Users page setting for others, or null for none. */
+export async function uploadRule(c: Context<AppEnv>): Promise<UploadRule | null> {
+  if (c.get('isAdmin')) return { from: null, to: null };
+  const row = await c.env.DB.prepare(
+    `SELECT a.upload_from, a.upload_to FROM allowed_email AS a
+     JOIN app_user AS u ON lower(u.email) = a.email WHERE u.id = ?1 AND a.upload_enabled = 1`,
+  ).bind(c.get('userId')).first<{ upload_from: string | null; upload_to: string | null }>();
+  return row && {
+    from: row.upload_from && isoTime(row.upload_from),
+    to: row.upload_to && isoTime(row.upload_to),
+  };
 }
 
 /** SQL that is true when `column` is a class the scope bound as `param` allows. */

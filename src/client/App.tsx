@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { User } from '../shared/types';
-import { api, setUnauthorizedHandler } from './api';
+import { api, setSubmittedHandler, setUnauthorizedHandler } from './api';
 import { Loading } from './common';
 import { useI18n, type TextKey } from './i18n';
 import { localMode } from './local';
@@ -23,7 +23,7 @@ import { LoginPage } from './pages/LoginPage';
 import { NewExamPage } from './pages/NewExamPage';
 import { ProgressPage } from './pages/ProgressPage';
 import { ReportPage } from './pages/ReportPage';
-import { startSync, SyncDataPage } from './pages/SyncDataPage';
+import { setUploadRule, startSync, startUpload, SyncDataPage } from './pages/SyncDataPage';
 import { UsersPage } from './pages/UsersPage';
 import { type Route, useRoute } from './router';
 
@@ -115,6 +115,7 @@ export function App() {
   const route = useRoute();
 
   useEffect(() => {
+    setSubmittedHandler(startUpload);
     setUnauthorizedHandler((code) => {
       setNotAllowed(code === 'not_allowed');
       setUser(null);
@@ -127,6 +128,12 @@ export function App() {
   useEffect(() => {
     if (localMode && user && !user.isAdmin) startSync();
   }, [user?.id]);
+
+  // The app sends finished results the admin allows to the site: on opening and after each submitted attempt.
+  useEffect(() => {
+    setUploadRule(localMode ? user?.resultUpload ?? null : null);
+    startUpload();
+  }, [user?.id, user?.resultUpload?.from, user?.resultUpload?.to, user?.resultUpload === null]);
 
   useEffect(() => setMenuOpen(false), [route]);
 

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { AllowedEmail } from '../shared/types';
-import { type AppEnv, adminEmails, requireAdmin, requireUser } from './session';
+import { type AppEnv, adminEmails, d1Time, isoTime, requireAdmin, requireUser } from './session';
 
 // Admins manage who may sign in. Admins themselves come from ADMIN_EMAILS and are always allowed.
 export const access = new Hono<AppEnv>();
@@ -15,9 +15,10 @@ access.get('/allowed-emails', async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT e.email, e.created_at, adder.display_name AS added_by,
             (SELECT u.display_name FROM app_user AS u WHERE lower(u.email) = e.email) AS user_name,
-            (SELECT json_group_array(k.class_id) FROM allowed_email_class AS k WHERE k.email = e.email) AS classes_json
-     FROM (SELECT email, created_at, added_by_user_id FROM allowed_email
-           UNION ALL SELECT value, NULL, NULL FROM json_each(?1)) AS e
+            (SELECT json_group_array(k.class_id) FROM allowed_email_class AS k WHERE k.email = e.email) AS classes_json,
+            e.upload_enabled, e.upload_from, e.upload_to
+     FROM (SELECT email, created_at, added_by_user_id, upload_enabled, upload_from, upload_to FROM allowed_email
+           UNION ALL SELECT value, NULL, NULL, 1, NULL, NULL FROM json_each(?1)) AS e
      LEFT JOIN app_user AS adder ON adder.id = e.added_by_user_id
      ORDER BY e.created_at IS NOT NULL, e.created_at DESC, e.email`,
   ).bind(JSON.stringify(admins)).all<any>();
@@ -34,6 +35,11 @@ access.get('/allowed-emails', async (c) => {
       addedBy: r.added_by,
       userName: r.user_name,
       classIds: JSON.parse(r.classes_json),
+      upload: {
+        enabled: r.upload_enabled === 1,
+        from: r.upload_from && isoTime(r.upload_from),
+        to: r.upload_to && isoTime(r.upload_to),
+      },
     });
   }
   return c.json(emails);
@@ -83,6 +89,22 @@ access.put('/allowed-emails/:email/classes', async (c) => {
     ).bind(email, JSON.stringify(ids)),
   ]);
   return c.body(null, 204);
+});
+
+// Whether the app sends this email's exam results to the site, and for attempts started in which range.
+// from and to are ISO times or null for an open end.
+access.put('/allowed-emails/:email/upload', async (c) => {
+  const email = decodeURIComponent(c.req.param('email')).trim().toLowerCase();
+  const body = await c.req.json().catch(() => null);
+  const from = body?.from == null ? null : d1Time(body.from);
+  const to = body?.to == null ? null : d1Time(body.to);
+  if (typeof body?.enabled !== 'boolean' || (body.from != null && !from) || (body.to != null && !to) || (from && to && from > to)) {
+    return c.json({ error: 'invalid' }, 400);
+  }
+  const { meta } = await c.env.DB.prepare(
+    'UPDATE allowed_email SET upload_enabled = ?2, upload_from = ?3, upload_to = ?4 WHERE email = ?1',
+  ).bind(email, body.enabled ? 1 : 0, from, to).run();
+  return meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
 });
 
 // Hard deletes. Unlike a user archiving their own exam, these remove every row, so the

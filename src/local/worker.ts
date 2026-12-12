@@ -9,6 +9,7 @@ import { localD1 } from './d1';
 import { openDatabase } from './db';
 import type { LocalMessage, LocalResponse, LocalState } from '../shared/local';
 import { applyPage, syncState } from './sync';
+import { markUploaded, pendingUploads, waitingResults } from './uploads';
 
 // The app's local server, in a Web Worker: the Worker's own routes over the phone's database.
 // The page sends messages (see src/client/local.ts) instead of calling fetch for these paths.
@@ -63,7 +64,12 @@ async function handle(message: LocalMessage) {
     case 'sync':
       return applyPage(db, message.page);
     case 'syncState':
-      return { ...syncState(db), persistent } satisfies LocalState;
+      return { ...syncState(db), persistent, waitingResults: waitingResults(db, user?.id ?? null) } satisfies LocalState;
+    case 'pendingUploads':
+      return user ? pendingUploads(db, user.id, message.rule, message.limit) : [];
+    case 'uploaded':
+      markUploaded(db, message.examId, message.attemptId, message.cloudExamId, message.cloudAttemptId);
+      return null;
   }
 }
 

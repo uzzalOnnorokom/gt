@@ -89,7 +89,17 @@ The planned Android app keeps the question bank in a local database and download
 
 `GET /api/sync/changes?after=<seq>&limit=<n>` returns the rows changed after `seq`, oldest first, up to 200 (or `limit`, at most 500). Changed questions come with all their link rows, which replace the old ones, and `deleted` lists removed ids. The app saves `next` and asks again while `more` is true. Starting from `after=0` returns the whole bank and the create-exam presets. Any signed-in user may read the feed, because the app keeps answers offline.
 
-Students' apps get changes only after an admin approves them. Admins publish from Admin → Sync on the site or in the app. Each publish records the newest `seq` in `sync_release` (migration `0010`), and the feed stops there for students. Admins' own apps read the whole feed, so they can check edits on their phone before publishing. A student's app syncs each time it opens. An admin's app syncs only from the Sync page.
+Students' apps get changes only after an admin approves them. Admins publish from Admin → Sync on the site or in the app. Each publish records a `seq` in `sync_release` (migration `0010`), and the feed stops there for students. Admins' own apps read the whole feed, so they can check edits on their phone before publishing. A student's app syncs each time it opens. An admin's app syncs only from the Sync page.
+
+The Sync page shows when the waiting changes were made. An admin can publish only the changes made up to a chosen time; later ones keep waiting. Because `seq` grows with `changed_at`, this publishes everything up to one `seq`. A row edited again after the chosen time keeps waiting with its newer edit, and students keep the version they have.
+
+### Results from the app
+
+Exams taken in the app are stored on the phone. On the Users page, an admin decides for each email whether the app sends that user's results to the site. The admin can also limit it to attempts started between two dates. Admins' own results are always sent. `GET /api/me` returns the rule as `resultUpload`, and the server checks it again on every upload.
+
+The app sends each finished attempt that the rule allows, with its exam, to `POST /api/results/upload`. It does this when it opens and after each submitted attempt. The site stores them as new exams and attempts under its own ids, and they appear in the user's history and reports like any other. `device_upload` (migration `0012`) maps a random id for each install, plus the phone's exam or attempt id, to the site's row. A resent attempt therefore gets its first ids back instead of a second copy, and later attempts at the same exam join it.
+
+On the phone, `local_upload` keeps the site's id for each sent exam and attempt. Attempts without a row there have not been sent yet. It is a separate table because the shared triggers do not let a finished attempt's row change. The site rejects attempts it can never take, for example ones with an unknown question or from a class the user may not use. The phone records those with id 0 and stops sending them.
 
 The app signs in by sending the ID token from the phone's Google sign-in to `POST /auth/google/token`, which returns a 90-day bearer token. The app sends that token as `Authorization: Bearer <token>`. CORS allows only the app's own origins.
 

@@ -1,5 +1,5 @@
-import type { LocalMessage, LocalResponse, LocalState, SyncState } from '../shared/local';
-import type { SyncPage, User } from '../shared/types';
+import type { LocalMessage, LocalResponse, LocalState, PendingUploads, SyncState } from '../shared/local';
+import type { ResultUpload, SyncPage, UploadResult, UploadRule, User } from '../shared/types';
 
 // Local mode keeps the question bank on the device and answers exams, attempts, reports and bank
 // reading from it, through the Worker's own routes running in a Web Worker (src/local).
@@ -23,6 +23,7 @@ export const isLocalPath = (method: string, path: string) =>
   && path !== '/api/me'
   && (!path.startsWith('/api/admin/') || /^\/api\/admin\/(attempts|exams)\//.test(path))
   && !path.startsWith('/api/sync/')
+  && !path.startsWith('/api/results/')
   && !path.startsWith('/api/bank/imports')
   && (!path.startsWith('/api/bank/') || method === 'GET');
 
@@ -85,8 +86,33 @@ export async function syncLocal(fetchPage: (after: number) => Promise<SyncPage>,
   let state = await localState();
   for (;;) {
     const page = await fetchPage(state.seq);
-    state = { ...(await call<SyncState>({ type: 'sync', page })), persistent: state.persistent };
+    state = { ...state, ...(await call<SyncState>({ type: 'sync', page })) };
     onPage?.(state);
     if (!page.more) return state;
+  }
+}
+
+/**
+ * Sends this user's finished attempts that the rule allows and the site does not have yet, a few at a time.
+ * Returns how many were stored. Stops at the first network or server error and tries again next time.
+ */
+export async function uploadLocal(rule: UploadRule, send: (upload: ResultUpload) => Promise<UploadResult>) {
+  let stored = 0;
+  for (;;) {
+    const batch = await call<PendingUploads>({ type: 'pendingUploads', rule, limit: 10 });
+    for (const upload of batch) {
+      const result = await send(upload);
+      const rejected = 'rejected' in result;
+      if (rejected) console.warn('The site rejected a result', upload.attempt.localId, result.rejected);
+      await call<null>({
+        type: 'uploaded',
+        examId: upload.exam.localId,
+        attemptId: upload.attempt.localId,
+        cloudExamId: rejected ? null : result.examId,
+        cloudAttemptId: rejected ? 0 : result.attemptId,
+      });
+      if (!rejected) stored++;
+    }
+    if (batch.length < 10) return stored;
   }
 }

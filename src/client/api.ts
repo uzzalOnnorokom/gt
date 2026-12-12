@@ -23,8 +23,10 @@ import type {
   Report,
   ReportQuestionPage,
   SourceInput,
+  ResultUpload,
   SyncPage,
   SyncStatus,
+  UploadResult,
   TopicInput,
   TopicPerformance,
   User,
@@ -46,6 +48,12 @@ export type PlacementLevel = 'classes' | 'subjects' | 'chapters' | 'subject-topi
 let onUnauthorized: (code: string) => void = () => {};
 export const setUnauthorizedHandler = (handler: (code: string) => void) => {
   onUnauthorized = handler;
+};
+
+// Called after an attempt is submitted; the app uses it to send the result to the site.
+let onSubmitted: () => void = () => {};
+export const setSubmittedHandler = (handler: () => void) => {
+  onSubmitted = handler;
 };
 
 async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
@@ -101,7 +109,10 @@ export const api = {
   saveAnswers: (id: number, answers: AnswerChange[], keepalive = false) =>
     request<void>('PUT', `/api/attempts/${id}/answers`, { answers }, keepalive),
   submit: (id: number, answers: AnswerChange[]) =>
-    request<AttemptResult>('POST', `/api/attempts/${id}/submit`, { answers }),
+    request<AttemptResult>('POST', `/api/attempts/${id}/submit`, { answers }).then((result) => {
+      onSubmitted();
+      return result;
+    }),
   history: (query: URLSearchParams) => request<HistoryPage>('GET', `/api/attempts?${query}`),
   topicStats: () => request<TopicPerformance[]>('GET', '/api/stats/topics'),
   report: (query: URLSearchParams) => request<Report>('GET', `/api/report?${query}`),
@@ -151,6 +162,8 @@ export const api = {
       request<void>('DELETE', `/api/admin/allowed-emails/${encodeURIComponent(email)}`),
     setEmailClasses: (email: string, classIds: number[]) =>
       request<void>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/classes`, { classIds }),
+    setEmailUpload: (email: string, upload: AllowedEmail['upload']) =>
+      request<void>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/upload`, upload),
     // Hard deletes: nothing of the attempt, or of the exam and all its attempts, is kept.
     deleteAttempt: (id: number) => request<void>('DELETE', `/api/admin/attempts/${id}`),
     deleteExam: (id: number) => request<{ attempts: number }>('DELETE', `/api/admin/exams/${id}`),
@@ -158,8 +171,21 @@ export const api = {
 
   sync: {
     changes: (after: number) => request<SyncPage>('GET', `/api/sync/changes?after=${after}&limit=500`),
-    status: () => request<SyncStatus>('GET', '/api/sync/status'),
-    publish: () => request<SyncStatus>('POST', '/api/sync/publish'),
+    // until (ISO): also count, or publish only, the changes made by then.
+    status: (until?: string) =>
+      request<SyncStatus>('GET', `/api/sync/status${until ? `?until=${encodeURIComponent(until)}` : ''}`),
+    publish: (until?: string) => request<SyncStatus>('POST', '/api/sync/publish', until ? { until } : {}),
+  },
+
+  results: {
+    // A 409 means the site will never take this attempt; the app records that and stops sending it.
+    upload: (upload: ResultUpload) =>
+      request<UploadResult>('POST', '/api/results/upload', upload).catch((error) => {
+        if (error instanceof ApiError && error.status === 409 && typeof error.body.rejected === 'string') {
+          return { rejected: error.body.rejected };
+        }
+        throw error;
+      }),
   },
 
   imports: {

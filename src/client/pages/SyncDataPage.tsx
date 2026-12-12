@@ -1,18 +1,28 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { LocalState } from '../../shared/local';
+import type { SyncStatus, UploadRule } from '../../shared/types';
 import { api, ApiError } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
-import { localMode, localState, syncLocal } from '../local';
+import { localMode, localState, syncLocal, uploadLocal } from '../local';
 import { useI18n } from '../i18n';
 
-// The admin's Sync page. Publishing lets students' apps download the bank's changes so far
-// (GET /api/sync/changes stops at the latest publish for them). In the app, the page also brings
-// this device's bank up to date; admins' devices get unpublished changes too, to check them first.
+// The admin's Sync page. Publishing lets students' apps download the bank's changes so far, or those made by a
+// chosen time (GET /api/sync/changes stops at the latest publish for them). In the app, the page also brings
+// this device's bank up to date (admins' devices get unpublished changes too, to check them first) and sends
+// this device's finished results to the site.
 
-type DeviceSync = { running: boolean; state: LocalState | null; error: string | null };
+type DeviceSync = {
+  running: boolean;
+  state: LocalState | null;
+  error: string | null;
+  uploading: boolean;
+  uploadError: string | null;
+};
 
-let device: DeviceSync = { running: false, state: null, error: null };
+let device: DeviceSync = { running: false, state: null, error: null, uploading: false, uploadError: null };
 const listeners = new Set<() => void>();
+// Which results the signed-in user's app sends to the site (from /api/me), or null for none.
+let uploadRule: UploadRule | null = null;
 
 function update(change: Partial<DeviceSync>) {
   device = { ...device, ...change };
@@ -24,6 +34,10 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
+// fetch rejects with a TypeError when the server cannot be reached.
+const errorCode = (error: unknown) =>
+  (error instanceof ApiError ? error.code : error instanceof TypeError ? 'offline' : 'failed');
+
 /** Downloads the changes this user may have. Students' apps call it on opening; admins start it here. */
 export function startSync() {
   if (device.running) return;
@@ -32,10 +46,28 @@ export function startSync() {
     (state) => update({ running: false, state }),
     (error) => {
       console.error('Sync failed', error);
-      // fetch rejects with a TypeError when the server cannot be reached.
-      update({ running: false, error: error instanceof ApiError ? error.code : error instanceof TypeError ? 'offline' : 'failed' });
+      update({ running: false, error: errorCode(error) });
     },
   );
+}
+
+export function setUploadRule(rule: UploadRule | null) {
+  uploadRule = rule;
+}
+
+/** Sends the finished results the rule allows. The app calls it on opening and after each submitted attempt. */
+export function startUpload() {
+  if (!localMode || !uploadRule || device.uploading) return;
+  update({ uploading: true, uploadError: null });
+  uploadLocal(uploadRule, api.results.upload)
+    .then(() => localState())
+    .then(
+      (state) => update({ uploading: false, state }),
+      (error) => {
+        console.error('Result upload failed', error);
+        update({ uploading: false, uploadError: errorCode(error) });
+      },
+    );
 }
 
 export function SyncDataPage() {
@@ -54,19 +86,41 @@ export function SyncDataPage() {
   );
 }
 
+// A datetime-local input's value ("2026-12-12T10:30") in the viewer's time zone, as ISO, or undefined.
+const isoFromInput = (value: string) => (value ? new Date(value).toISOString() : undefined);
+
 function PublishCard() {
   const { t, date } = useI18n();
   const { data: status, error, reload, setData } = useLoad(api.sync.status);
+  const [until, setUntil] = useState('');
+  const [preview, setPreview] = useState<SyncStatus | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [failed, setFailed] = useState(false);
+
+  // How many waiting changes were made by the chosen time.
+  useEffect(() => {
+    setPreview(null);
+    const iso = isoFromInput(until);
+    if (!iso) return;
+    let current = true;
+    api.sync.status(iso).then((s) => current && setPreview(s), () => {});
+    return () => {
+      current = false;
+    };
+  }, [until, status?.publishedSeq]);
+
   if (error) return <LoadError onRetry={reload} />;
   if (!status) return <Loading />;
+
+  const limited = until !== '';
+  const willPublish = limited ? preview?.pendingUntil ?? null : status.pending;
 
   const publish = async () => {
     setPublishing(true);
     setFailed(false);
     try {
-      setData(await api.sync.publish());
+      setData(await api.sync.publish(isoFromInput(until)));
+      setUntil('');
     } catch {
       setFailed(true);
     } finally {
@@ -78,11 +132,32 @@ function PublishCard() {
     <div className="card sync-card">
       <div className="sync-card-head">
         <h2>{t('syncPublishTitle')}</h2>
-        <button type="button" className="btn primary" disabled={publishing || status.pending === 0} onClick={publish}>
-          {publishing ? t('syncPublishing') : t('syncPublish')}
+        <button type="button" className="btn primary" disabled={publishing || !willPublish} onClick={publish}>
+          {publishing ? t('syncPublishing') : limited ? t('syncPublishUntil') : t('syncPublish')}
         </button>
       </div>
       <p><strong>{status.pending ? t('syncPendingN', { n: status.pending }) : t('syncNothingPending')}</strong></p>
+      {status.oldestPendingAt && status.newestPendingAt && (
+        <p className="muted small">
+          {t('syncPendingRange', { from: date(status.oldestPendingAt), to: date(status.newestPendingAt) })}
+        </p>
+      )}
+      {status.pending > 0 && (
+        <div className="sync-until">
+          <label className="field">
+            <span>{t('syncUntilLabel')}</span>
+            <input type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} />
+          </label>
+          {limited && (
+            <p className="small">
+              {preview === null ? '…' : t('syncUntilCount', { n: preview.pendingUntil ?? 0, rest: status.pending - (preview.pendingUntil ?? 0) })}
+              {' '}
+              <button type="button" className="btn ghost small" onClick={() => setUntil('')}>{t('syncUntilClear')}</button>
+            </p>
+          )}
+          <p className="muted small">{t('syncUntilHint')}</p>
+        </div>
+      )}
       <p className="muted small">
         {status.publishedAt
           ? t('syncPublishedAt', { at: date(status.publishedAt), by: status.publishedBy ?? '—' })
@@ -95,7 +170,7 @@ function PublishCard() {
 
 function DeviceCard() {
   const { t, date } = useI18n();
-  const { running, state, error } = useSyncExternalStore(subscribe, () => device);
+  const { running, state, error, uploading, uploadError } = useSyncExternalStore(subscribe, () => device);
 
   useEffect(() => {
     if (!state) localState().then((s) => update({ state: s }), () => {});
@@ -119,6 +194,18 @@ function DeviceCard() {
             {' · '}
             {t('syncChangeN', { n: state.seq })}
           </p>
+          <div className="sync-card-head">
+            <p className="small">
+              {state.waitingResults ? t('syncResultsWaitingN', { n: state.waitingResults }) : t('syncResultsAllSent')}
+            </p>
+            {state.waitingResults > 0 && uploadRule && (
+              <button type="button" className="btn small" disabled={uploading} onClick={startUpload}>
+                {uploading ? t('syncResultsSending') : t('syncResultsSend')}
+              </button>
+            )}
+          </div>
+          {!uploadRule && state.waitingResults > 0 && <p className="muted small">{t('syncResultsNotAllowed')}</p>}
+          {uploadError && <div className="notice error"><span>{uploadError === 'offline' ? t('syncOffline') : t('genericError')}</span></div>}
         </>
       )}
     </div>

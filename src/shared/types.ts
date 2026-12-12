@@ -1,7 +1,17 @@
 // Shapes shared by the Worker API and the React client.
 
-/** classIds: the only classes the user may see, or null for all (admins, and users given no classes). */
-export type User = { id: number; displayName: string; email: string | null; isAdmin: boolean; classIds: number[] | null };
+/**
+ * classIds: the only classes the user may see, or null for all (admins, and users given no classes).
+ * resultUpload: which results the app sends to the site, or null when it sends none.
+ */
+export type User = {
+  id: number;
+  displayName: string;
+  email: string | null;
+  isAdmin: boolean;
+  classIds: number[] | null;
+  resultUpload: UploadRule | null;
+};
 
 /** An email that may sign in. Admins come from ADMIN_EMAILS and have no addedAt. */
 export type AllowedEmail = {
@@ -13,6 +23,8 @@ export type AllowedEmail = {
   userName: string | null;
   // The classes this email may use; empty for every class.
   classIds: number[];
+  // Whether the app sends this user's results to the site, and for which time range (ISO; null = open).
+  upload: { enabled: boolean } & UploadRule;
 };
 
 // Class → subject → chapter. Every question has a class; subject and chapter are optional.
@@ -293,7 +305,61 @@ export type SyncStatus = {
   publishedBy: string | null;
   latestSeq: number;
   pending: number;
+  // When the oldest and newest waiting changes were made (ISO), or null when nothing waits.
+  oldestPendingAt: string | null;
+  newestPendingAt: string | null;
+  // With ?until=: how many waiting changes were made by then and would be published.
+  pendingUntil: number | null;
 };
+
+/** Which of a user's app results upload: attempts started from `from` to `to` (ISO; null leaves that end open). */
+export type UploadRule = { from: string | null; to: string | null };
+
+/** A finished attempt taken in the app, with its exam, sent to POST /api/results/upload. Times are D1 UTC text. */
+export type ResultUpload = {
+  deviceId: string;
+  exam: {
+    localId: number;
+    title: string;
+    classId: number;
+    questionSetMode: QuestionSetMode;
+    questionCount: number;
+    durationSeconds: number;
+    marksPerCorrect: number;
+    negativeMarks: number;
+    shuffleQuestions: boolean;
+    shuffleOptions: boolean;
+    maxAttempts: number | null;
+    createdAt: string;
+    archivedAt: string | null;
+    subjectIds: number[];
+    chapterIds: number[];
+    topicIds: number[];
+    sourceIds: number[];
+    // A fixed exam's question set, in position order; empty for per-attempt exams.
+    questionIds: number[];
+  };
+  attempt: {
+    localId: number;
+    status: 'submitted' | 'expired';
+    startedAt: string;
+    deadlineAt: string;
+    endedAt: string;
+    marksPerCorrect: number;
+    negativeMarks: number;
+    questions: {
+      position: number;
+      questionId: number;
+      optionOrder: string[];
+      selectedOption: string | null;
+      answeredAt: string | null;
+      markedForReview: boolean;
+    }[];
+  };
+};
+
+/** The site's ids for an uploaded attempt; `rejected` when the site cannot take it and the app should stop trying. */
+export type UploadResult = { examId: number; attemptId: number } | { rejected: string };
 
 export type QuestionOccurrence = { examOriginId: number; sourceUrl: string; locator: string };
 

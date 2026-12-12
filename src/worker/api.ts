@@ -15,7 +15,7 @@ import type {
   TopicPerformance,
   User,
 } from '../shared/types';
-import { type AppEnv, classScope, inScope, requireUser } from './session';
+import { type AppEnv, classScope, inScope, requireUser, uploadRule } from './session';
 
 export const api = new Hono<AppEnv>();
 api.use('*', requireUser);
@@ -137,6 +137,7 @@ api.get('/me', async (c) => {
     email: user.email,
     isAdmin: c.get('isAdmin'),
     classIds: classes && JSON.parse(classes),
+    resultUpload: await uploadRule(c),
   };
   return c.json(body);
 });

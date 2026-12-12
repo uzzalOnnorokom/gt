@@ -58,6 +58,15 @@ function migrate(db: Database) {
     db.exec(`DROP TRIGGER "${trigger}"`);
   }
   db.exec('CREATE TABLE IF NOT EXISTS local_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT');
+  // The site's id for each exam and attempt sent to it (0: the site rejected the attempt). A separate table,
+  // because the triggers shared with the site keep a finished attempt's row from changing.
+  db.exec(`CREATE TABLE IF NOT EXISTS local_upload (
+    kind TEXT NOT NULL CHECK (kind IN ('exam', 'attempt')),
+    local_id INTEGER NOT NULL,
+    cloud_id INTEGER NOT NULL,
+    uploaded_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (kind, local_id)
+  ) STRICT`);
 }
 
 export const getMeta = (db: Database, key: string) =>

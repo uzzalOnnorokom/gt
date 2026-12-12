@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { SyncPage, SyncStatus, SyncTable } from '../shared/types';
 import { SYNC_TABLES } from '../shared/types';
-import { type AppEnv, requireAdmin, requireUser } from './session';
+import { type AppEnv, d1Time, isoTime, requireAdmin, requireUser } from './session';
 
 // The change feed for the Android app's local database (migration 0009).
 // The app sends the highest seq it has applied and gets the rows changed after it, oldest first.
@@ -90,31 +90,50 @@ sync.get('/changes', async (c) => {
   return c.json(body);
 });
 
-async function status(db: D1Database): Promise<SyncStatus> {
+/** until: D1 time text; counts the waiting changes made by then. */
+async function status(db: D1Database, until: string | null = null): Promise<SyncStatus> {
   const row = await db.prepare(
     `SELECT r.seq, r.published_at, u.display_name AS published_by,
             (SELECT coalesce(max(seq), 0) FROM sync_change) AS latest,
-            (SELECT count(*) FROM sync_change WHERE seq > coalesce(r.seq, 0)) AS pending
+            w.pending, w.oldest, w.newest, w.until_count
      FROM (SELECT 1) LEFT JOIN (SELECT * FROM sync_release ORDER BY id DESC LIMIT 1) AS r ON true
-     LEFT JOIN app_user AS u ON u.id = r.published_by_user_id`,
-  ).first<{ seq: number | null; published_at: string | null; published_by: string | null; latest: number; pending: number }>();
+     LEFT JOIN app_user AS u ON u.id = r.published_by_user_id
+     LEFT JOIN (SELECT count(*) AS pending, min(changed_at) AS oldest, max(changed_at) AS newest,
+                       count(*) FILTER (WHERE changed_at <= ?1) AS until_count
+                FROM sync_change WHERE seq > coalesce(${PUBLISHED_SEQ}, 0)) AS w ON true`,
+  ).bind(until).first<{
+    seq: number | null; published_at: string | null; published_by: string | null; latest: number;
+    pending: number; oldest: string | null; newest: string | null; until_count: number;
+  }>();
   return {
     publishedSeq: row!.seq ?? 0,
-    publishedAt: row!.published_at && `${row!.published_at.replace(' ', 'T')}Z`,
+    publishedAt: row!.published_at && isoTime(row!.published_at),
     publishedBy: row!.published_by,
     latestSeq: row!.latest,
     pending: row!.pending,
+    oldestPendingAt: row!.oldest && isoTime(row!.oldest),
+    newestPendingAt: row!.newest && isoTime(row!.newest),
+    pendingUntil: until === null ? null : row!.until_count,
   };
 }
 
 // What students' apps would get now, and how many changed rows wait for the next publish.
-sync.get('/status', requireAdmin, async (c) => c.json(await status(c.env.DB)));
+// ?until=<ISO time> also counts the waiting changes made by then.
+sync.get('/status', requireAdmin, async (c) => c.json(await status(c.env.DB, d1Time(c.req.query('until'), true))));
 
-// Lets students' apps download every change made so far.
+// Lets students' apps download the changes made so far, or with {until: <ISO time>} only those made by then.
+// seq grows with time, so "made by then" is everything up to one seq. A row changed again after that time
+// keeps waiting with its newer change, and students keep the version they have.
 sync.post('/publish', requireAdmin, async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const until = body?.until == null ? null : d1Time(body.until, true);
+  if (body?.until != null && !until) return c.json({ error: 'invalid' }, 400);
   await c.env.DB.prepare(
     `INSERT INTO sync_release (seq, published_by_user_id)
-     SELECT coalesce(max(seq), 0), ?1 FROM sync_change`,
-  ).bind(c.get('userId')).run();
+     SELECT max(coalesce(${PUBLISHED_SEQ}, 0), coalesce(max(seq), 0)), ?1 FROM sync_change
+     WHERE ?2 IS NULL OR changed_at <= ?2
+     -- Nothing new to publish: keep the last release.
+     HAVING max(coalesce(${PUBLISHED_SEQ}, 0), coalesce(max(seq), 0)) > coalesce(${PUBLISHED_SEQ}, 0)`,
+  ).bind(c.get('userId'), until).run();
   return c.json(await status(c.env.DB));
 });
