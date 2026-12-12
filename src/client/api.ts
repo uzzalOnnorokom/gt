@@ -32,7 +32,7 @@ import type {
   TopicPerformance,
   User,
 } from '../shared/types';
-import { cachedUser, isLocalPath, localFetch, localMode, rememberUser } from './local';
+import { cachedUser, isLocalPath, localFetch, localMode, rememberUser, wipeLocal } from './local';
 import { isNative, nativeSignOut, serverFetch } from './native';
 
 export class ApiError extends Error {
@@ -70,6 +70,9 @@ async function request<T>(method: string, path: string, body?: unknown, keepaliv
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const code = data.error ?? 'server_error';
+    // The site has taken this user off the allowed list: the device keeps none of their data.
+    // Other 401s (an expired sign-in) only sign out and keep the data for the next sign-in.
+    if (response.status === 401 && code === 'not_allowed' && localMode) await wipeLocal().catch(() => {});
     if (response.status === 401) onUnauthorized(code);
     throw new ApiError(response.status, code, data);
   }

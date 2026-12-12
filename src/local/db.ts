@@ -69,6 +69,26 @@ function migrate(db: Database) {
   ) STRICT`);
 }
 
+/**
+ * Empties every table: the bank, exams, attempts, results not yet sent, and the sync position. The app does this
+ * when the site says the user may no longer sign in, so a removed user's phone keeps nothing. The schema stays,
+ * and VACUUM rewrites the file so the deleted rows are gone from it too.
+ */
+export function wipe(db: Database) {
+  const tables = db.selectValues(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'd1_migrations'`,
+  ) as string[];
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.transaction(() => {
+      for (const table of tables) db.exec(`DELETE FROM "${table}"`);
+    });
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+  db.exec('VACUUM');
+}
+
 export const getMeta = (db: Database, key: string) =>
   db.selectValue('SELECT value FROM local_meta WHERE key = ?1', [key]) as string | undefined;
 

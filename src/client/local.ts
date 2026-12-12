@@ -81,6 +81,12 @@ export async function rememberUser(user: User | null) {
 
 export const localState = () => call<LocalState>({ type: 'syncState' });
 
+/** Removes everything the device holds: its database and the remembered user. */
+export async function wipeLocal() {
+  await rememberUser(null);
+  await call<null>({ type: 'wipe' });
+}
+
 /** Pulls the change feed page by page until the device is up to date, reporting each page. */
 export async function syncLocal(fetchPage: (after: number) => Promise<SyncPage>, onPage?: (state: LocalState) => void) {
   let state = await localState();

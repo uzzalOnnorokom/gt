@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
+import { wipeLocal } from '../local';
 import { isNative, nativeSignIn } from '../native';
 
 export function LoginPage({ languageToggle, notAllowed, onSignedIn }: {
@@ -20,6 +21,8 @@ export function LoginPage({ languageToggle, notAllowed, onSignedIn }: {
     setBusy(true);
     setAppError(null);
     const result = await nativeSignIn();
+    // A phone whose user was removed while it was offline is cleared on the next refused sign-in.
+    if (result === 'not_allowed') await wipeLocal().catch(() => {});
     setBusy(false);
     if (result === null) onSignedIn();
     else if (result !== 'cancelled') setAppError(result);

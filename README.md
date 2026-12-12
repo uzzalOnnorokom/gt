@@ -111,6 +111,8 @@ In local mode the same React app runs on the device's own database. `src/local` 
 
 `src/client/local.ts` decides which requests stay on the device. Changes to the bank, imports, who may sign in, `/api/me` and the change feed always go to the server.
 
+When the site answers `not_allowed` because the user was taken off the allowed list, the device empties its database: the bank, exams, attempts and unsent results. It also forgets the user. This happens on any request, and on a refused sign-in in the app. An expired sign-in (`unauthorized`) only signs the user out and keeps the data.
+
 The Android app always runs in local mode. To try local mode in a browser, set `localStorage['examghor.local'] = '1'` and reload.
 
 On the device, triggers that only the server needs are dropped: the change-feed triggers and the placement checks. Foreign keys are switched off while a feed page is applied, because a question can arrive before its renamed chapter.

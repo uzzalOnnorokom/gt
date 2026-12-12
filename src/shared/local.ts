@@ -7,6 +7,8 @@ export type LocalMessage =
   | { type: 'signIn'; user: User }
   | { type: 'sync'; page: SyncPage }
   | { type: 'syncState' }
+  // Empties the device's database; sent when the site says this user may no longer sign in.
+  | { type: 'wipe' }
   // Finished attempts of the signed-in user that the rule allows and the site does not have yet.
   | { type: 'pendingUploads'; rule: UploadRule; limit: number }
   // cloudAttemptId 0 marks an attempt the site rejected, so the app stops sending it.

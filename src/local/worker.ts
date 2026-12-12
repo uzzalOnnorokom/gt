@@ -6,7 +6,7 @@ import { bank } from '../worker/bank';
 import { hierarchy } from '../worker/hierarchy';
 import type { AppEnv } from '../worker/session';
 import { localD1 } from './d1';
-import { openDatabase } from './db';
+import { openDatabase, wipe } from './db';
 import type { LocalMessage, LocalResponse, LocalState } from '../shared/local';
 import { applyPage, syncState } from './sync';
 import { markUploaded, pendingUploads, waitingResults } from './uploads';
@@ -67,6 +67,10 @@ async function handle(message: LocalMessage) {
       return { ...syncState(db), persistent, waitingResults: waitingResults(db, user?.id ?? null) } satisfies LocalState;
     case 'pendingUploads':
       return user ? pendingUploads(db, user.id, message.rule, message.limit) : [];
+    case 'wipe':
+      wipe(db);
+      user = null;
+      return null;
     case 'uploaded':
       markUploaded(db, message.examId, message.attemptId, message.cloudExamId, message.cloudAttemptId);
       return null;
