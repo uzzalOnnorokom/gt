@@ -125,6 +125,10 @@ const en = {
 
   newExam: 'New exam',
   noExams: 'No exams yet. Create your first one — by default it picks random MCQs from the whole bank.',
+  noRunningExams: 'No exam is running. Create a new one, or take an earlier one again from the list below.',
+  previousExams: 'Take an earlier exam again',
+  previousExamsHint: 'Exams you have finished are kept here. Pick one to start it again or delete it.',
+  choosePreviousExam: 'Choose an earlier exam ({n})',
   questionsN: '{n} questions',
   minutesN: '{n} min',
   negativeN: '−{n} per wrong',
@@ -592,6 +596,10 @@ const bn: Dictionary = {
 
   newExam: 'নতুন পরীক্ষা',
   noExams: 'এখনো কোনো পরীক্ষা নেই। প্রথমটা বানাও — কিছু না বাছলে পুরো ব্যাংক থেকে random MCQ আসবে।',
+  noRunningExams: 'এখন কোনো পরীক্ষা চলছে না। নতুন পরীক্ষা বানাও, অথবা নিচের তালিকা থেকে আগের কোনোটা আবার দাও।',
+  previousExams: 'আগের পরীক্ষা আবার দাও',
+  previousExamsHint: 'যে পরীক্ষাগুলো শেষ করেছ সেগুলো এখানে থাকে। একটা বেছে নিয়ে আবার শুরু করো বা মুছে ফেলো।',
+  choosePreviousExam: 'আগের পরীক্ষা বাছো ({n}টি)',
   questionsN: '{n}টি প্রশ্ন',
   minutesN: '{n} মিনিট',
   negativeN: 'প্রতি ভুলে −{n}',

@@ -6,14 +6,21 @@ import { useConfirm } from '../confirm';
 import { useI18n } from '../i18n';
 import { navigate } from '../router';
 
+// The page lists only the exams in hand: those with a running attempt, and new ones not started yet.
+// Exams already taken are picked from a list to take again.
 export function ExamsPage() {
   const { t } = useI18n();
   const ask = useConfirm();
   const { data: exams, error, reload } = useLoad(api.exams);
   const [message, setMessage] = useState<string | null>(null);
+  const [previousId, setPreviousId] = useState('');
 
   if (error) return <LoadError onRetry={reload} />;
   if (!exams) return <Loading />;
+
+  const current = exams.filter((e) => e.activeAttemptId || e.attemptCount === 0);
+  const previous = exams.filter((e) => !e.activeAttemptId && e.attemptCount > 0);
+  const chosen = previous.find((e) => String(e.id) === previousId);
 
   const start = async (exam: ExamSummary) => {
     setMessage(null);
@@ -28,6 +35,7 @@ export function ExamsPage() {
   const archive = async (exam: ExamSummary) => {
     if (!await ask({ message: t('archiveConfirm', { title: exam.title }), tone: 'danger' })) return;
     await api.archiveExam(exam.id).catch(() => setMessage(t('genericError')));
+    setPreviousId('');
     reload();
   };
 
@@ -44,9 +52,35 @@ export function ExamsPage() {
           <a className="btn primary" href="#/new">{t('newExam')}</a>
         </div>
       ) : (
-        <ul className="cards">
-          {exams.map((exam) => <ExamCard key={exam.id} exam={exam} onStart={start} onArchive={archive} />)}
-        </ul>
+        <>
+          {current.length === 0 ? (
+            <div className="empty"><p>{t('noRunningExams')}</p></div>
+          ) : (
+            <ul className="cards">
+              {current.map((exam) => <ExamCard key={exam.id} exam={exam} onStart={start} onArchive={archive} />)}
+            </ul>
+          )}
+
+          {previous.length > 0 && (
+            <div className="card previous-exams">
+              <h2>{t('previousExams')}</h2>
+              <p className="muted small">{t('previousExamsHint')}</p>
+              <select value={previousId} onChange={(e) => setPreviousId(e.target.value)}>
+                <option value="">{t('choosePreviousExam', { n: previous.length })}</option>
+                {previous.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {`${e.title} · ${e.className} · ${t('questionsN', { n: e.questionCount })} · ${t('attemptsN', { n: e.attemptCount })}`}
+                  </option>
+                ))}
+              </select>
+              {chosen && (
+                <ul className="cards">
+                  <ExamCard key={chosen.id} exam={chosen} onStart={start} onArchive={archive} />
+                </ul>
+              )}
+            </div>
+          )}
+        </>
       )}
     </section>
   );

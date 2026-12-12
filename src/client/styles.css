@@ -283,6 +283,10 @@ p { margin: 0.25rem 0; }
 
 /* Exams */
 .cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.9rem; }
+.previous-exams { margin-top: 1.25rem; padding: 16px 20px; }
+.previous-exams h2 { margin: 0 0 0.25rem; font-size: 1.05rem; }
+.previous-exams select { width: 100%; max-width: 40rem; margin: 0.5rem 0 0.9rem; }
+.previous-exams .exam-card { box-shadow: none; border: 1px solid var(--border); }
 .exam-card {
   display: flex;
   justify-content: space-between;
