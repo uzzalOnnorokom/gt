@@ -410,8 +410,30 @@ export type ImportRowStatus = 'pending' | 'approved' | 'rejected';
 
 /** A spreadsheet value the import could not match; the row can still be approved. */
 export type ImportNote = {
-  code: 'unknown_topic' | 'unknown_source' | 'unknown_type' | 'unknown_class' | 'unknown_subject' | 'unknown_chapter';
+  code: 'unknown_topic' | 'unknown_source' | 'unknown_type' | 'unknown_class' | 'unknown_subject' | 'unknown_chapter'
+    | 'missing_class';
   value: string;
+  // For markup: the existing name closest to an unknown one.
+  suggestion?: string;
+};
+
+/** One question written in markup or the form, as cells like an Excel row (see src/client/questionMarkup.ts). */
+export type DraftRow = { rowNumber: number; cells: Record<string, string> };
+
+/** What saving a draft would do. A draft saves only with no problems, no notes but unknown_type, and no duplicate. */
+export type DraftCheck = {
+  rowNumber: number;
+  problems: QuestionProblem[];
+  notes: ImportNote[];
+  // The bank question it repeats, if any.
+  duplicateOf: number | null;
+  // Its identity hashes, so the page can find repeats within the drafts too.
+  hashes: string[];
+};
+
+export type DraftSaveResult = {
+  saved: { rowNumber: number; questionId: number }[];
+  skipped: { rowNumber: number; reason: 'problems' | 'unknown_name' | 'duplicate' }[];
 };
 
 export type NewImport = {

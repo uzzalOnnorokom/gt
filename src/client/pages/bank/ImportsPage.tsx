@@ -5,6 +5,7 @@ import { LoadError, Loading, useLoad } from '../../common';
 import { useI18n, type TextKey } from '../../i18n';
 import { navigate } from '../../router';
 import { PlacementSelect, type Placement } from '../../components';
+import { AddTabs } from './AddQuestionsPage';
 import { sourceName } from './SourcesPage';
 
 const MAX_ROWS = 500;
@@ -127,6 +128,7 @@ export function ImportsPage() {
           <p className="muted">{t('importIntro')}</p>
         </div>
       </div>
+      <AddTabs active="excel" />
 
       <div className="card form-card">
         <div className="page-head compact-head">

@@ -5,6 +5,7 @@ import { Loading } from './common';
 import { useI18n, type TextKey } from './i18n';
 import { localMode } from './local';
 import { AttemptPage } from './pages/AttemptPage';
+import { AddQuestionsPage } from './pages/bank/AddQuestionsPage';
 import { ClassesPage } from './pages/bank/ClassesPage';
 import { ImportReviewPage } from './pages/bank/ImportReviewPage';
 import { ImportsPage } from './pages/bank/ImportsPage';
@@ -51,7 +52,7 @@ const MENU: { label: TextKey; adminOnly?: boolean; items: MenuItem[] }[] = [
       { key: 'subject-topics', label: 'subjectTopics', href: '#/bank/subject-topics', icon: '🧩' },
       { key: 'topics', label: 'navBankTopics', href: '#/bank/topics', icon: '🏷️' },
       { key: 'sources', label: 'navSources', href: '#/bank/sources', icon: '🏛️' },
-      { key: 'imports', label: 'navImport', href: '#/bank/imports', icon: '📥' },
+      { key: 'add', label: 'navAddQuestions', href: '#/bank/add', icon: '➕' },
     ],
   },
   {
@@ -65,7 +66,8 @@ const MENU: { label: TextKey; adminOnly?: boolean; items: MenuItem[] }[] = [
 ];
 
 function activeMenu([section, sub]: string[]) {
-  if (section === 'bank') return sub ?? 'questions';
+  // Excel import is a tab of Add questions.
+  if (section === 'bank') return sub === 'imports' ? 'add' : sub ?? 'questions';
   if (section === 'admin') return sub;
   if (section === 'history' || section === 'progress' || section === 'report') return section;
   return 'exams';
@@ -81,6 +83,7 @@ function renderPage({ path, query }: Route, user: User) {
     if (a === 'topics') return <TopicsPage isAdmin={user.isAdmin} />;
     if (a === 'subject-topics') return <SubjectTopicsPage query={query} isAdmin={user.isAdmin} />;
     if (a === 'sources') return <SourcesPage isAdmin={user.isAdmin} />;
+    if (a === 'add') return <AddQuestionsPage query={query} />;
     if (a === 'imports' && user.isAdmin) {
       return b ? <ImportReviewPage key={b} importId={Number(b)} /> : <ImportsPage />;
     }

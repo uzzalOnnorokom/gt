@@ -12,6 +12,9 @@ import type {
   BankTopic,
   Catalog,
   ClassNode,
+  DraftCheck,
+  DraftRow,
+  DraftSaveResult,
   ExamSummary,
   HistoryPage,
   PlacementChange,
@@ -123,6 +126,9 @@ export const api = {
   reportQuestions: (query: URLSearchParams) => request<ReportQuestionPage>('GET', `/api/report/questions?${query}`),
 
   bank: {
+    // Questions written in markup or the form: what saving would do, and saving (50 and 25 rows at most).
+    checkDrafts: (rows: DraftRow[]) => request<DraftCheck[]>('POST', '/api/bank/drafts/check', { rows }),
+    saveDrafts: (rows: DraftRow[]) => request<DraftSaveResult>('POST', '/api/bank/drafts/save', { rows }),
     classes: () => request<ClassNode[]>('GET', '/api/bank/classes'),
     createClass: (name: string) => request<{ id: number }>('POST', '/api/bank/classes', { name }),
     createSubject: (classId: number, name: string) => request<{ id: number }>('POST', '/api/bank/subjects', { classId, name }),

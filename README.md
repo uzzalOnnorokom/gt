@@ -63,6 +63,24 @@ The **PDF** button on the Questions page opens the questions that match the curr
 
 [docs/adding-questions.md](docs/adding-questions.md) is the step-by-step procedure, written for an AI model or a person. The model writes a JSON file; `node scripts/add-questions.mjs <file.json>` checks it and writes insert-only SQL, which is run locally and then against the live database. [docs/examples/class11-finance.json](docs/examples/class11-finance.json) is a full example.
 
+## Add questions with markup or the form
+
+Question bank → **Add questions** has three tabs: Markup, Form and Excel.
+
+- **Markup:** a text box for questions in a simple plain-text format. The rules are in [docs/markup-guide.md](docs/markup-guide.md) and under "Markup rules" on the page. The format is lenient, so AI output with Markdown bold or `**সঠিক উত্তর:**` pastes as it is. **Copy the AI guide** puts the rules on the clipboard together with the site's current classes, subjects, chapters and tags, ready to give to Gemini or another model.
+- **Form:** each question is a card with a question box, options with a radio button for the correct one, an explanation, and per-question tags and chapter. Enter in the last option adds an option; Ctrl+Enter adds a question.
+- **Excel:** the import described below.
+
+**Preview** shows every question as the site will show it, with what saving would do:
+- **will be added**
+- **already in the bank**, or the same as a question above it
+- **has errors**: for example an answer that matches no option, LaTeX or Markdown left in, or a class, subject, chapter, tag or source exam the site does not have
+- **with a warning**: for example a question that refers to another one
+
+Names are never created: an unknown name stops the question. The page suggests the closest existing name and can replace it everywhere in the text. **Save** adds only the good questions, straight to the bank, 25 per request. It asks first when some will be left out. Drafts are kept in the browser until cleared.
+
+Both tabs turn questions into rows of named cells, like Excel rows. `src/client/questionMarkup.ts` reads the markup. The server reads the cells with the Excel import's own code, through `POST /api/bank/drafts/check` and `/save` (`src/worker/drafts.ts`). The tabs convert into each other: **Open in the form** and **Show as markup**. Saved questions reach students' apps after the next Publish.
+
 ## Import questions from Excel
 
 Admins see **Excel import** under Question bank. The page lists the columns a file needs and has a downloadable template. Row 1 holds the column titles and each later row is one question, up to 500 per file.

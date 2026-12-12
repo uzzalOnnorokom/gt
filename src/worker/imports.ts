@@ -63,7 +63,7 @@ function optionIndex(key: string) {
   return /\d/.test(mark) ? Number(mark) - 1 : OPTION_LETTERS.indexOf(mark);
 }
 
-type Lookups = {
+export type Lookups = {
   // Keyed by lower-case name; subjects by `${classId}:${name}`, chapters by `${subjectId}:${name}`.
   classByName: Map<string, number>;
   subjectByName: Map<string, number>;
@@ -78,8 +78,44 @@ type Lookups = {
   defaultSourceUrl: string | null;
 };
 
+/** The tables that names in a sheet or in markup are matched against, in one batch. */
+export const lookupStatements = (db: D1Database) => [
+  db.prepare('SELECT id, slug, name FROM topic'),
+  db.prepare('SELECT id, exam_key, source_url FROM exam_origin'),
+  db.prepare('SELECT id, name FROM class'),
+  db.prepare('SELECT id, class_id, name FROM subject'),
+  db.prepare('SELECT id, subject_id, name FROM chapter'),
+];
+
+export type LookupRows = { topics: any[]; exams: any[]; classes: any[]; subjects: any[]; chapters: any[] };
+
+/** defaultClassId 0 means a row must name its class. */
+export function lookupsFrom(rows: LookupRows, defaults: {
+  classId: number;
+  subject: { id: number; classId: number } | null;
+  examId: number | null;
+  sourceUrl: string | null;
+}): Lookups {
+  const examById = new Map<number, { id: number; url: string }>(
+    rows.exams.map((e) => [e.id, { id: e.id, url: e.source_url }]),
+  );
+  return {
+    classByName: new Map(rows.classes.map((k) => [k.name.toLowerCase(), k.id])),
+    subjectByName: new Map(rows.subjects.map((s) => [`${s.class_id}:${s.name.toLowerCase()}`, s.id])),
+    chapterByName: new Map(rows.chapters.map((h) => [`${h.subject_id}:${h.name.toLowerCase()}`, h.id])),
+    defaultClassId: defaults.classId,
+    defaultSubject: defaults.subject,
+    topicBySlug: new Map(rows.topics.map((t) => [t.slug.toLowerCase(), t.id])),
+    topicByName: new Map(rows.topics.map((t) => [t.name.toLowerCase(), t.id])),
+    examByKey: new Map(rows.exams.map((e) => [e.exam_key.toLowerCase(), { id: e.id, url: e.source_url }])),
+    examById,
+    defaultExam: defaults.examId ? examById.get(defaults.examId) ?? null : null,
+    defaultSourceUrl: defaults.sourceUrl,
+  };
+}
+
 /** Turns one spreadsheet row into a question draft. The draft may still fail checkQuestion. */
-function draftFromRow(row: ImportSheetRow, lookups: Lookups): { draft: QuestionInput; notes: ImportNote[] } {
+export function draftFromRow(row: ImportSheetRow, lookups: Lookups): { draft: QuestionInput; notes: ImportNote[] } {
   const notes: ImportNote[] = [];
   const fields: Record<string, string> = {};
   const options: string[] = [];
@@ -118,6 +154,8 @@ function draftFromRow(row: ImportSheetRow, lookups: Lookups): { draft: QuestionI
     const id = lookups.classByName.get(fields.className.toLowerCase());
     if (id) classId = id;
     else notes.push({ code: 'unknown_class', value: fields.className });
+  } else if (!classId) {
+    notes.push({ code: 'missing_class', value: '' });
   }
   let subjectId = lookups.defaultSubject?.classId === classId ? lookups.defaultSubject.id : null;
   if (fields.subjectName) {
@@ -173,7 +211,7 @@ function draftFromRow(row: ImportSheetRow, lookups: Lookups): { draft: QuestionI
   };
 }
 
-async function hashesOf(draft: QuestionInput) {
+export async function hashesOf(draft: QuestionInput) {
   const hashes = await identityHashes(draft.type, draft.prompt ?? '', draft.type === 'mcq' ? draft.options ?? [] : null);
   return { hash: hashes[0], hashesJson: JSON.stringify(hashes) };
 }
@@ -254,11 +292,7 @@ imports.post('/:id/rows', async (c) => {
               (SELECT count(*) FROM question_import_row WHERE import_id = i.id) AS row_count
        FROM question_import AS i WHERE i.id = ?1`,
     ).bind(id),
-    db.prepare('SELECT id, slug, name FROM topic'),
-    db.prepare('SELECT id, exam_key, source_url FROM exam_origin'),
-    db.prepare('SELECT id, name FROM class'),
-    db.prepare('SELECT id, class_id, name FROM subject'),
-    db.prepare('SELECT id, subject_id, name FROM chapter'),
+    ...lookupStatements(db),
   ]);
   const info = batchInfo.results[0];
   if (!info) return c.json({ error: 'not_found' }, 404);
@@ -266,22 +300,15 @@ imports.post('/:id/rows', async (c) => {
   if (!info.default_class_id) return c.json({ error: 'invalid' }, 400);
   if (info.row_count + rows.length > MAX_ROWS_PER_IMPORT) return c.json({ error: 'too_many_rows' }, 413);
 
-  const examById = new Map<number, { id: number; url: string }>(
-    exams.results.map((e) => [e.id, { id: e.id, url: e.source_url }]),
+  const lookups = lookupsFrom(
+    { topics: topics.results, exams: exams.results, classes: classes.results, subjects: subjects.results, chapters: chapters.results },
+    {
+      classId: info.default_class_id,
+      subject: info.default_subject_id ? { id: info.default_subject_id, classId: info.default_subject_class_id } : null,
+      examId: info.default_exam_origin_id,
+      sourceUrl: info.default_source_url,
+    },
   );
-  const lookups: Lookups = {
-    classByName: new Map(classes.results.map((k) => [k.name.toLowerCase(), k.id])),
-    subjectByName: new Map(subjects.results.map((s) => [`${s.class_id}:${s.name.toLowerCase()}`, s.id])),
-    chapterByName: new Map(chapters.results.map((h) => [`${h.subject_id}:${h.name.toLowerCase()}`, h.id])),
-    defaultClassId: info.default_class_id,
-    defaultSubject: info.default_subject_id ? { id: info.default_subject_id, classId: info.default_subject_class_id } : null,
-    topicBySlug: new Map(topics.results.map((t) => [t.slug.toLowerCase(), t.id])),
-    topicByName: new Map(topics.results.map((t) => [t.name.toLowerCase(), t.id])),
-    examByKey: new Map(exams.results.map((e) => [e.exam_key.toLowerCase(), { id: e.id, url: e.source_url }])),
-    examById,
-    defaultExam: info.default_exam_origin_id ? examById.get(info.default_exam_origin_id) ?? null : null,
-    defaultSourceUrl: info.default_source_url,
-  };
 
   const statements = await Promise.all(rows.map(async (row) => {
     const { draft, notes } = draftFromRow(row, lookups);
