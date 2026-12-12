@@ -843,11 +843,14 @@ textarea { width: 100%; resize: vertical; line-height: 1.5; }
 .users { display: grid; gap: 1rem; }
 .users .page-head, .users .toolbar { margin-bottom: 0; }
 .users .row-title { display: inline; margin-right: 0.4rem; }
-.users .class-change { margin-left: 0.4rem; }
-.class-editor td { background: var(--primary-soft); }
-.class-editor p { margin: 0 0 0.5rem; }
-.class-editor h3 { margin: 0.25rem 0 0.35rem; font-size: 0.95rem; }
-.class-editor input[type="date"] { margin-left: 0.4rem; }
+.users .row-actions { white-space: nowrap; }
+.user-page h1 { word-break: break-all; }
+.user-page .sync-card h2 { margin: 0.5rem 0 0.35rem; font-size: 1.05rem; }
+.user-page .sync-card h2:first-child { margin-top: 0; }
+.user-page input[type="date"] { margin-left: 0.4rem; }
+.user-page .filters { flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; }
+.user-page .filters .check { display: flex; align-items: center; gap: 0.4rem; }
+.user-page code { font-size: 0.8rem; }
 .sync-until { margin: 0.5rem 0 0.75rem; }
 .sync-until .field { max-width: 22rem; }
 .sync-until p { margin: 0.35rem 0; }

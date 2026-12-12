@@ -24,6 +24,7 @@ import { NewExamPage } from './pages/NewExamPage';
 import { ProgressPage } from './pages/ProgressPage';
 import { ReportPage } from './pages/ReportPage';
 import { setUploadRule, startSync, startUpload, SyncDataPage } from './pages/SyncDataPage';
+import { UserPage } from './pages/UserPage';
 import { UsersPage } from './pages/UsersPage';
 import { type Route, useRoute } from './router';
 
@@ -89,7 +90,9 @@ function renderPage({ path, query }: Route, user: User) {
     if (b) return <QuestionPage key={b} questionId={Number(b)} isAdmin={user.isAdmin} />;
     return <QuestionsPage query={query} isAdmin={user.isAdmin} />;
   }
-  if (section === 'admin' && a === 'users' && user.isAdmin) return <UsersPage />;
+  if (section === 'admin' && a === 'users' && user.isAdmin) {
+    return b ? <UserPage key={b} email={decodeURIComponent(b)} query={query} /> : <UsersPage />;
+  }
   if (section === 'admin' && a === 'sync' && user.isAdmin) return <SyncDataPage />;
   switch (section) {
     case 'new':

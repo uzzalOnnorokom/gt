@@ -358,6 +358,25 @@ export type ResultUpload = {
   };
 };
 
+/** A result one user's app sent to the site, as admins see it on that user's page. */
+export type UploadedResult = {
+  attemptId: number;
+  examId: number;
+  examTitle: string;
+  status: AttemptStatus;
+  startedAt: string;
+  uploadedAt: string;
+  questionCount: number;
+  correctCount: number;
+  wrongCount: number;
+  skippedCount: number;
+  fullMarks: number;
+  score: number;
+  device: string;
+};
+
+export type UploadedPage = { items: UploadedResult[]; total: number; page: number; pageSize: number };
+
 /** The site's ids for an uploaded attempt; `rejected` when the site cannot take it and the app should stop trying. */
 export type UploadResult = { examId: number; attemptId: number } | { rejected: string };
 

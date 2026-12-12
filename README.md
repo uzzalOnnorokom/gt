@@ -95,11 +95,13 @@ The Sync page shows when the waiting changes were made. An admin can publish onl
 
 ### Results from the app
 
-Exams taken in the app are stored on the phone. On the Users page, an admin decides for each email whether the app sends that user's results to the site. The admin can also limit it to attempts started between two dates. Admins' own results are always sent. `GET /api/me` returns the rule as `resultUpload`, and the server checks it again on every upload.
+Exams taken in the app are stored on the phone. Each email on the Users page has its own page, at `#/admin/users/<email>`. There an admin sets the user's classes and decides whether the app sends that user's results to the site. The admin can also limit it to attempts started between two dates. Admins' own results are always sent. `GET /api/me` returns the rule as `resultUpload`, and the server checks it again on every upload.
 
 The app sends each finished attempt that the rule allows, with its exam, to `POST /api/results/upload`. It does this when it opens and after each submitted attempt. The site stores them as new exams and attempts under its own ids, and they appear in the user's history and reports like any other. `device_upload` (migration `0012`) maps a random id for each install, plus the phone's exam or attempt id, to the site's row. A resent attempt therefore gets its first ids back instead of a second copy, and later attempts at the same exam join it.
 
 On the phone, `local_upload` keeps the site's id for each sent exam and attempt. Attempts without a row there have not been sent yet. It is a separate table because the shared triggers do not let a finished attempt's row change. The site rejects attempts it can never take, for example ones with an unknown question or from a class the user may not use. The phone records those with id 0 and stops sending them.
+
+The user's page also lists the results that arrived from the app, newest first. They can be filtered by the day they arrived (`GET /api/admin/uploads`). An admin can tick results and delete them from the site (`POST /api/admin/uploads/delete`). Deleting removes the attempts and their answers, and any exam from the app that has no attempts left. Attempts taken on the site are never touched. The phone keeps its copy and, having sent it once, does not send it again.
 
 The app signs in by sending the ID token from the phone's Google sign-in to `POST /auth/google/token`, which returns a 90-day bearer token. The app sends that token as `Authorization: Bearer <token>`. CORS allows only the app's own origins.
 

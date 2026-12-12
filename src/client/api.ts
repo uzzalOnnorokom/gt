@@ -26,6 +26,7 @@ import type {
   ResultUpload,
   SyncPage,
   SyncStatus,
+  UploadedPage,
   UploadResult,
   TopicInput,
   TopicPerformance,
@@ -164,6 +165,10 @@ export const api = {
       request<void>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/classes`, { classIds }),
     setEmailUpload: (email: string, upload: AllowedEmail['upload']) =>
       request<void>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/upload`, upload),
+    // Results one user's app sent to the site; query has email, and optionally from, to (ISO) and page.
+    uploads: (query: URLSearchParams) => request<UploadedPage>('GET', `/api/admin/uploads?${query}`),
+    deleteUploads: (attemptIds: number[]) =>
+      request<{ attempts: number; exams: number }>('POST', '/api/admin/uploads/delete', { attemptIds }),
     // Hard deletes: nothing of the attempt, or of the exam and all its attempts, is kept.
     deleteAttempt: (id: number) => request<void>('DELETE', `/api/admin/attempts/${id}`),
     deleteExam: (id: number) => request<{ attempts: number }>('DELETE', `/api/admin/exams/${id}`),

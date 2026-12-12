@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { AllowedEmail } from '../shared/types';
+import type { AllowedEmail, UploadedPage } from '../shared/types';
 import { type AppEnv, adminEmails, d1Time, isoTime, requireAdmin, requireUser } from './session';
 
 // Admins manage who may sign in. Admins themselves come from ADMIN_EMAILS and are always allowed.
@@ -105,6 +105,93 @@ access.put('/allowed-emails/:email/upload', async (c) => {
     'UPDATE allowed_email SET upload_enabled = ?2, upload_from = ?3, upload_to = ?4 WHERE email = ?1',
   ).bind(email, body.enabled ? 1 : 0, from, to).run();
   return meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
+});
+
+// Results that one user's app sent to the site (POST /api/results/upload), newest first.
+// from and to (ISO) filter by when they arrived.
+const UPLOADS_PAGE_SIZE = 50;
+
+access.get('/uploads', async (c) => {
+  const query = c.req.query();
+  const email = (query.email ?? '').trim().toLowerCase();
+  const from = query.from ? d1Time(query.from) : null;
+  const to = query.to ? d1Time(query.to) : null;
+  const page = Math.max(1, Number.parseInt(query.page ?? '1', 10) || 1);
+  if (!email || (query.from && !from) || (query.to && !to)) return c.json({ error: 'invalid' }, 400);
+  const db = c.env.DB;
+  const where = `FROM device_upload AS d
+    JOIN app_user AS u ON u.id = d.user_id AND lower(u.email) = ?1
+    JOIN exam_attempt_result AS r ON r.attempt_id = d.cloud_id
+    WHERE d.kind = 'attempt' AND (?2 IS NULL OR d.uploaded_at >= ?2) AND (?3 IS NULL OR d.uploaded_at <= ?3)`;
+  const [rows, count] = await db.batch<any>([
+    db.prepare(
+      `SELECT r.attempt_id, r.exam_id, r.exam_title, r.status, r.started_at, r.question_count, r.correct_count,
+              r.wrong_count, r.skipped_count, r.full_marks, r.score, d.uploaded_at, d.device_id
+       ${where} ORDER BY d.uploaded_at DESC, r.attempt_id DESC LIMIT ?4 OFFSET ?5`,
+    ).bind(email, from, to, UPLOADS_PAGE_SIZE, (page - 1) * UPLOADS_PAGE_SIZE),
+    db.prepare(`SELECT count(*) AS n ${where}`).bind(email, from, to),
+  ]);
+  const body: UploadedPage = {
+    items: rows.results.map((r) => ({
+      attemptId: r.attempt_id,
+      examId: r.exam_id,
+      examTitle: r.exam_title,
+      status: r.status,
+      startedAt: isoTime(r.started_at),
+      uploadedAt: isoTime(r.uploaded_at),
+      questionCount: r.question_count,
+      correctCount: r.correct_count,
+      wrongCount: r.wrong_count,
+      skippedCount: r.skipped_count,
+      fullMarks: r.full_marks,
+      score: r.score,
+      // Enough of the install id to tell phones apart.
+      device: r.device_id.slice(0, 8),
+    })),
+    total: count.results[0].n,
+    page,
+    pageSize: UPLOADS_PAGE_SIZE,
+  };
+  return c.json(body);
+});
+
+// Deletes results that came from the app, with their answers. An exam that came from the app is deleted too once
+// none of its attempts are left. Attempts taken on the site are not touched. The phone keeps its copy and,
+// having sent it once, does not send it again.
+access.post('/uploads/delete', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const ids = body?.attemptIds;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every((id) => Number.isInteger(id) && id > 0)) {
+    return c.json({ error: 'invalid' }, 400);
+  }
+  const db = c.env.DB;
+  // Only attempts that came from the app, and the exams they belong to.
+  const found = await db.prepare(
+    `SELECT json_group_array(a.id) AS attempts, json_group_array(DISTINCT a.exam_id) AS exams
+     FROM exam_attempt AS a JOIN device_upload AS d ON d.kind = 'attempt' AND d.cloud_id = a.id
+     WHERE a.id IN (SELECT value FROM json_each(?1))`,
+  ).bind(JSON.stringify(ids)).first<{ attempts: string; exams: string }>();
+  // Of those exams, the ones that came from the app and have no attempts left once these are gone.
+  const emptyExams = `(SELECT d.cloud_id FROM device_upload AS d
+                       WHERE d.kind = 'exam' AND d.cloud_id IN (SELECT value FROM json_each(?2))
+                         AND NOT EXISTS (SELECT 1 FROM exam_attempt AS a WHERE a.exam_id = d.cloud_id))`;
+  const attempts = '(SELECT value FROM json_each(?1))';
+  const bind = (sql: string) => db.prepare(sql).bind(found!.attempts, found!.exams);
+  const results = await db.batch([
+    bind(`DELETE FROM attempt_question WHERE attempt_id IN ${attempts} AND ?2 = ?2`),
+    bind(`DELETE FROM exam_attempt WHERE id IN ${attempts} AND ?2 = ?2`),
+    bind(`DELETE FROM device_upload WHERE kind = 'attempt' AND cloud_id IN ${attempts} AND ?2 = ?2`),
+    bind(`DELETE FROM exam_question WHERE exam_id IN ${emptyExams} AND ?1 = ?1`),
+    bind(`DELETE FROM exam_subject_filter WHERE exam_id IN ${emptyExams} AND ?1 = ?1`),
+    bind(`DELETE FROM exam_chapter_filter WHERE exam_id IN ${emptyExams} AND ?1 = ?1`),
+    bind(`DELETE FROM exam_topic_filter WHERE exam_id IN ${emptyExams} AND ?1 = ?1`),
+    bind(`DELETE FROM exam_source_filter WHERE exam_id IN ${emptyExams} AND ?1 = ?1`),
+    // The exam goes before its mapping, which emptyExams needs to find it.
+    bind(`DELETE FROM exam WHERE id IN ${emptyExams} AND ?1 = ?1`),
+    bind(`DELETE FROM device_upload WHERE kind = 'exam' AND cloud_id IN (SELECT value FROM json_each(?2))
+          AND cloud_id NOT IN (SELECT id FROM exam) AND ?1 = ?1`),
+  ]);
+  return c.json({ attempts: results[1].meta.changes, exams: results[8].meta.changes });
 });
 
 // Hard deletes. Unlike a user archiving their own exam, these remove every row, so the
