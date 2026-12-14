@@ -8,7 +8,12 @@ import type { SyncState } from '../shared/local';
 // Insert order: question_exam_source refers to question_exam_origin. Deletes go in reverse.
 const LINK_TABLES: SyncLinkTable[] = [
   'question_exam_origin', 'question_exam_source', 'question_unattributed_source', 'question_topic', 'question_subject_topic',
+  'concept_topic', 'concept_question',
 ];
+
+/** The table each link table's rows belong to, and the column naming that row. */
+const linkOwner = (link: SyncLinkTable): ['question' | 'concept', string] =>
+  (link.startsWith('concept_') ? ['concept', 'concept_id'] : ['question', 'question_id']);
 
 // The bank rows a fresh database has from the migrations' seed data, children first.
 const BANK_TABLES: string[] = [...[...LINK_TABLES].reverse(), ...[...SYNC_TABLES].reverse(), 'exam_time_preset'];
@@ -39,8 +44,11 @@ function insertRow(db: Database, table: string, row: Record<string, unknown>, up
 function deleteRow(db: Database, table: SyncTable, id: number) {
   try {
     db.transaction('DEFERRED', () => {
-      if (table === 'question') {
-        for (const link of [...LINK_TABLES].reverse()) run(db, `DELETE FROM ${link} WHERE question_id = ?1`, [id]);
+      if (table === 'question' || table === 'concept') {
+        for (const link of [...LINK_TABLES].reverse()) {
+          const [owner, column] = linkOwner(link);
+          if (owner === table) run(db, `DELETE FROM ${link} WHERE ${column} = ?1`, [id]);
+        }
       }
       run(db, `DELETE FROM ${table} WHERE id = ?1`, [id]);
     });
@@ -64,7 +72,7 @@ export function applyPage(db: Database, page: SyncPage): SyncState {
   }
   // Deletes go last, children first, so rows changed in this page no longer refer to them.
   for (const table of [...SYNC_TABLES].reverse()) {
-    for (const id of page.deleted[table]) deleteRow(db, table, id);
+    for (const id of page.deleted[table] ?? []) deleteRow(db, table, id);
   }
   if (!page.more) {
     const broken = db.selectObjects('PRAGMA foreign_key_check');
@@ -85,14 +93,15 @@ function upsertPage(db: Database, page: SyncPage) {
     for (const preset of page.presets) insertRow(db, 'exam_time_preset', preset, false);
   }
   for (const table of SYNC_TABLES) {
-    for (const row of page.rows[table]) insertRow(db, table, row, true);
+    for (const row of page.rows[table] ?? []) insertRow(db, table, row, true);
   }
-  // Each changed question comes with all of its links, which replace the ones kept here.
-  const questionIds = page.rows.question.map((q) => q.id as number);
+  // Each changed question and concept comes with all of its links, which replace the ones kept here.
+  // A server older than the concepts sends no concept rows or links.
   for (const link of [...LINK_TABLES].reverse()) {
-    for (const id of questionIds) run(db, `DELETE FROM ${link} WHERE question_id = ?1`, [id]);
+    const [owner, column] = linkOwner(link);
+    for (const row of page.rows[owner] ?? []) run(db, `DELETE FROM ${link} WHERE ${column} = ?1`, [row.id as number]);
   }
   for (const link of LINK_TABLES) {
-    for (const row of page.links[link]) insertRow(db, link, row, false);
+    for (const row of page.links[link] ?? []) insertRow(db, link, row, false);
   }
 }

@@ -21,7 +21,7 @@ const parseRows = (body: any, max: number): DraftRow[] | null =>
     ? body.rows : null;
 
 // Names compare equal without case, spaces, punctuation or zero-width joiners.
-const squash = (s: string) => s.normalize('NFC').toLowerCase().replace(/[\s‌‍:：()（）[\]\-–—_.,'"`’]/g, '');
+export const squash = (s: string) => s.normalize('NFC').toLowerCase().replace(/[\s‌‍:：()（）[\]\-–—_.,'"`’]/g, '');
 
 function distance(a: string, b: string) {
   const row = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -38,7 +38,7 @@ function distance(a: string, b: string) {
 }
 
 /** The candidate closest to an unknown name, if it is close enough to be a slip. */
-function closest(value: string, candidates: string[]): string | undefined {
+export function closest(value: string, candidates: string[]): string | undefined {
   const target = squash(value);
   let best: { name: string; d: number } | undefined;
   for (const name of candidates) {

@@ -76,7 +76,10 @@ Explanation: Multiplication comes first: 5 × 2 + 1 = 11.
 `;
 
 /** The guide with the site's current names, which the copy button puts on the clipboard. */
-export function guideWithNames(classes: ClassNode[], topics: BankTopic[]) {
+export const guideWithNames = (classes: ClassNode[], topics: BankTopic[]) => MARKUP_GUIDE + siteNames(classes, topics);
+
+/** The site's classes, subjects, chapters and tag slugs, for the end of a guide given to an AI tool. */
+export function siteNames(classes: ClassNode[], topics: BankTopic[]) {
   const lines = ['', '## সাইটে থাকা নাম (শুধু এগুলোই ব্যবহার করবে)', ''];
   for (const k of classes) {
     lines.push(`@class: ${k.name}`);
@@ -86,5 +89,5 @@ export function guideWithNames(classes: ClassNode[], topics: BankTopic[]) {
     }
   }
   lines.push('', 'Tag-এর slug:', topics.map((t) => t.slug).sort().join(', '));
-  return MARKUP_GUIDE + lines.join('\n');
+  return lines.join('\n');
 }

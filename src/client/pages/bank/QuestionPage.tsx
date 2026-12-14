@@ -6,6 +6,7 @@ import { useConfirm } from '../../confirm';
 import { useI18n } from '../../i18n';
 import { InlineText, QuestionText } from '../../questionText';
 import { href } from '../../router';
+import { QuestionConcepts } from '../ConceptsPage';
 import { slugify } from './TopicsPage';
 
 /** Adds and removes a question's topic tags; each change saves at once. */
@@ -167,7 +168,9 @@ export function QuestionPage({ questionId, canEdit }: { questionId: number; canE
         </div>
 
         <div className="card detail-card">
-          <h2>{t('appearsIn')}</h2>
+          <h2>{t('navConcepts')}</h2>
+          <QuestionConcepts questionId={q.id} classId={q.classId} concepts={q.concepts} canEdit={canEdit} onSaved={reload} />
+          <h2 className="spaced">{t('appearsIn')}</h2>
           {q.sourceDetails.length === 0 ? <p className="muted">{t('noSources')}</p> : (
             <ul className="source-list">
               {q.sourceDetails.map((s) => (

@@ -28,6 +28,7 @@ bank.use('*', async (c, next) => {
 /**
  * The menus whose users may make a request. Lists that other pages pick from (tags, source exams) need any
  * bank menu; a tag may also be made on a question's page; a subject's page adds its chapters and topics.
+ * A question's own concepts (PUT /questions/:id/concepts) go with the Questions menu.
  */
 function menusFor(method: string, path: string): BankMenu[] | 'anyone' {
   const section = path.split('/')[1] ?? '';
@@ -39,9 +40,11 @@ function menusFor(method: string, path: string): BankMenu[] | 'anyone' {
     case 'subject-topics': return ['subjects', 'subject-topics'];
     case 'topics': return reading ? [...BANK_MENUS] : method === 'POST' ? ['topics', 'questions'] : ['topics'];
     case 'sources': return reading ? [...BANK_MENUS] : ['sources'];
-    case 'questions': return ['questions'];
+    // The Concept menu searches questions to link; the list shows no answers.
+    case 'questions': return method === 'GET' && path === '/questions' ? ['questions', 'concepts'] : ['questions'];
     case 'imports':
     case 'drafts': return ['add'];
+    case 'concepts': return ['concepts'];
     default: return [];
   }
 }
@@ -163,6 +166,7 @@ bank.delete('/topics/:id', async (c) => {
     // Only deleted exams can still name the topic; their attempts keep their own question lists.
     db.prepare('DELETE FROM exam_topic_filter WHERE topic_id = ?1').bind(id),
     db.prepare('DELETE FROM question_topic WHERE topic_id = ?1').bind(id),
+    db.prepare('DELETE FROM concept_topic WHERE topic_id = ?1').bind(id),
     db.prepare('DELETE FROM topic WHERE id = ?1').bind(id),
   ]);
   return c.body(null, 204);
@@ -410,7 +414,7 @@ bank.get('/questions/:id', async (c) => {
   const id = routeId(c.req.param('id'));
   if (id === null) return c.json({ error: 'not_found' }, 404);
   const db = c.env.DB;
-  const [question, topics, subjectTopics, sources, others] = await db.batch<any>([
+  const [question, topics, subjectTopics, sources, others, concepts] = await db.batch<any>([
     db.prepare(
       `SELECT q.*, k.name AS class_name, s.name AS subject_name, h.name AS chapter_name,
               EXISTS (SELECT 1 FROM attempt_question WHERE question_id = q.id)
@@ -444,6 +448,10 @@ bank.get('/questions/:id', async (c) => {
        WHERE s.question_id = ?1 AND (s.source_url <> m.source_url OR s.source_locator <> m.source_locator)
        UNION ALL
        SELECT source_url, source_locator, NULL FROM question_unattributed_source WHERE question_id = ?1`,
+    ).bind(id),
+    db.prepare(
+      `SELECT c.id, c.title FROM concept_question AS cq JOIN concept AS c ON c.id = cq.concept_id
+       WHERE cq.question_id = ?1 ORDER BY c.title`,
     ).bind(id),
   ]);
   const q = question.results[0];
@@ -479,6 +487,7 @@ bank.get('/questions/:id', async (c) => {
       title: s.exam_title,
     })),
     otherSources: others.results.map((s) => ({ sourceUrl: s.source_url, locator: s.source_locator, examTitle: s.exam_title })),
+    concepts: concepts.results,
   };
   return c.json(detail);
 });
@@ -714,6 +723,35 @@ bank.put('/questions/:id/topics', async (c) => {
     const failure = constraintError(error);
     return c.json({ error: failure.error }, failure.status);
   }
+  return c.body(null, 204);
+});
+
+// Replaces the concepts a question is linked to, from the question's page. Concepts outside the user's classes
+// are neither added nor removed.
+bank.put('/questions/:id/concepts', async (c) => {
+  const id = routeId(c.req.param('id'));
+  const body = await c.req.json().catch(() => null);
+  const conceptIds = Array.isArray(body?.conceptIds) && body.conceptIds.length <= 100
+    && body.conceptIds.every((x: unknown) => isInt(x, 1, Number.MAX_SAFE_INTEGER))
+    ? [...new Set<number>(body.conceptIds)] : null;
+  if (id === null) return c.json({ error: 'not_found' }, 404);
+  if (!conceptIds) return c.json({ error: 'invalid' }, 400);
+  const db = c.env.DB;
+  const scope = await classScope(c);
+  if (!await db.prepare(`SELECT 1 FROM question WHERE id = ?1 AND ${inScope('class_id', '?2')}`).bind(id, scope).first()) {
+    return c.json({ error: 'not_found' }, 404);
+  }
+  await db.batch([
+    db.prepare(
+      `DELETE FROM concept_question WHERE question_id = ?1 AND concept_id NOT IN (SELECT value FROM json_each(?2))
+       AND concept_id IN (SELECT id FROM concept WHERE ${inScope('class_id', '?3')})`,
+    ).bind(id, JSON.stringify(conceptIds), scope),
+    db.prepare(
+      `INSERT INTO concept_question (concept_id, question_id)
+       SELECT c.id, ?1 FROM concept AS c WHERE c.id IN (SELECT value FROM json_each(?2)) AND ${inScope('c.class_id', '?3')}
+       ON CONFLICT DO NOTHING`,
+    ).bind(id, JSON.stringify(conceptIds), scope),
+  ]);
   return c.body(null, 204);
 });
 

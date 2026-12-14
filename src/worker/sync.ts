@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { SyncPage, SyncStatus, SyncTable } from '../shared/types';
+import type { SyncLinkTable, SyncPage, SyncStatus, SyncTable } from '../shared/types';
 import { SYNC_TABLES } from '../shared/types';
 import { type AppEnv, d1Time, isoTime, requireAdmin, requireUser } from './session';
 
@@ -26,16 +26,20 @@ const COLUMNS: Record<SyncTable, string> = {
   exam_origin: 'id, exam_key, exam_year, organization_name, exam_title, exam_date, source_url, updated_at',
   question: `id, question_type, prompt, options_json, answer, explanation, answer_origin, answer_source_url,
              class_id, subject_id, chapter_id, archived_at, updated_at`,
+  concept: 'id, title, body, class_id, subject_id, chapter_id, created_at, updated_at',
 };
 
-// A question's link rows travel with it: the app replaces all of them for each changed question.
+// A question's and a concept's link rows travel with it: the app replaces all of them for each changed one.
+// Each link table: its columns, the table it belongs to, and the column naming that row.
 const LINKS = {
-  question_topic: 'question_id, topic_id',
-  question_subject_topic: 'question_id, subject_topic_id',
-  question_exam_origin: 'question_id, exam_origin_id, source_url, source_locator',
-  question_exam_source: 'question_id, exam_origin_id, source_url, source_locator',
-  question_unattributed_source: 'question_id, source_url, source_locator',
-} as const;
+  question_topic: ['question_id, topic_id', 'question', 'question_id'],
+  question_subject_topic: ['question_id, subject_topic_id', 'question', 'question_id'],
+  question_exam_origin: ['question_id, exam_origin_id, source_url, source_locator', 'question', 'question_id'],
+  question_exam_source: ['question_id, exam_origin_id, source_url, source_locator', 'question', 'question_id'],
+  question_unattributed_source: ['question_id, source_url, source_locator', 'question', 'question_id'],
+  concept_topic: ['concept_id, topic_id', 'concept', 'concept_id'],
+  concept_question: ['concept_id, question_id', 'concept', 'concept_id'],
+} as const satisfies Record<SyncLinkTable, readonly [string, SyncTable, string]>;
 
 sync.get('/changes', async (c) => {
   const after = Math.max(0, Number.parseInt(c.req.query('after') ?? '0', 10) || 0);
@@ -51,17 +55,16 @@ sync.get('/changes', async (c) => {
   const deleted = Object.fromEntries(SYNC_TABLES.map((t) => [t, [] as number[]])) as Record<SyncTable, number[]>;
   for (const row of feed.results) (row.op === 'delete' ? deleted : upserts)[row.table_name].push(row.row_id);
 
-  // One batch: the changed rows of each table, then the links of the changed questions.
+  // One batch: the changed rows of each table, then the links of the changed questions and concepts.
   const tables = SYNC_TABLES.filter((t) => upserts[t].length > 0);
-  const questionIds = JSON.stringify(upserts.question);
-  const linkNames = upserts.question.length ? (Object.keys(LINKS) as (keyof typeof LINKS)[]) : [];
+  const linkNames = (Object.keys(LINKS) as SyncLinkTable[]).filter((l) => upserts[LINKS[l][1]].length > 0);
   const statements = [
     ...tables.map((t) => db.prepare(
       `SELECT ${COLUMNS[t]} FROM ${t} WHERE id IN (SELECT value FROM json_each(?1)) ORDER BY id`,
     ).bind(JSON.stringify(upserts[t]))),
     ...linkNames.map((l) => db.prepare(
-      `SELECT ${LINKS[l]} FROM ${l} WHERE question_id IN (SELECT value FROM json_each(?1))`,
-    ).bind(questionIds)),
+      `SELECT ${LINKS[l][0]} FROM ${l} WHERE ${LINKS[l][2]} IN (SELECT value FROM json_each(?1))`,
+    ).bind(JSON.stringify(upserts[LINKS[l][1]]))),
   ];
   if (after === 0) {
     statements.push(db.prepare('SELECT id, slug, name, question_count, duration_seconds, is_default FROM exam_time_preset'));

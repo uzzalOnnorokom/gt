@@ -15,6 +15,7 @@ import { QuestionPage } from './pages/bank/QuestionPage';
 import { QuestionsPage } from './pages/bank/QuestionsPage';
 import { SourcesPage } from './pages/bank/SourcesPage';
 import { SubjectPage } from './pages/bank/SubjectPage';
+import { AddConceptsPage, ConceptFormPage, ConceptPage, ConceptsPage } from './pages/ConceptsPage';
 import { SubjectsPage } from './pages/bank/SubjectsPage';
 import { SubjectTopicsPage } from './pages/bank/SubjectTopicsPage';
 import { TopicsPage } from './pages/bank/TopicsPage';
@@ -41,6 +42,7 @@ const MENU: { label: TextKey; adminOnly?: boolean; bank?: boolean; items: MenuIt
       { key: 'history', label: 'navHistory', href: '#/history', icon: '🕘' },
       { key: 'progress', label: 'navProgress', href: '#/progress', icon: '📊' },
       { key: 'report', label: 'navReport', href: '#/report', icon: '📋' },
+      { key: 'learn', label: 'navLearn', href: '#/concepts', icon: '💡' },
     ],
   },
   {
@@ -54,6 +56,7 @@ const MENU: { label: TextKey; adminOnly?: boolean; bank?: boolean; items: MenuIt
       { key: 'topics', label: 'navBankTopics', href: '#/bank/topics', icon: '🏷️' },
       { key: 'sources', label: 'navSources', href: '#/bank/sources', icon: '🏛️' },
       { key: 'add', label: 'navAddQuestions', href: '#/bank/add', icon: '➕' },
+      { key: 'concepts', label: 'navConcepts', href: '#/bank/concepts', icon: '💡' },
     ],
   },
   {
@@ -77,6 +80,7 @@ function activeMenu([section, sub]: string[]) {
   if (section === 'bank') return sub === 'imports' ? 'add' : sub ?? 'questions';
   if (section === 'admin') return sub;
   if (section === 'history' || section === 'progress' || section === 'report') return section;
+  if (section === 'concepts') return 'learn';
   return 'exams';
 }
 
@@ -94,6 +98,13 @@ function renderPage({ path, query }: Route, user: User) {
     if (a === 'subject-topics') return <SubjectTopicsPage query={query} canEdit />;
     if (a === 'sources') return <SourcesPage canEdit />;
     if (a === 'add') return <AddQuestionsPage query={query} />;
+    if (a === 'concepts') {
+      if (b === 'new') return <ConceptFormPage key="new" />;
+      if (b === 'add') return <AddConceptsPage />;
+      if (b && c === 'edit') return <ConceptFormPage key={b} conceptId={Number(b)} />;
+      if (b) return <ConceptPage key={b} conceptId={Number(b)} canEdit canSeeQuestions={can(user, 'questions')} />;
+      return <ConceptsPage query={query} canEdit />;
+    }
     if (a === 'imports') {
       return b ? <ImportReviewPage key={b} importId={Number(b)} /> : <ImportsPage />;
     }
@@ -114,6 +125,10 @@ function renderPage({ path, query }: Route, user: User) {
       return <AttemptPage key={a} attemptId={Number(a)} isAdmin={user.isAdmin} />;
     case 'history':
       return <HistoryPage query={query} isAdmin={user.isAdmin} />;
+    case 'concepts':
+      return a
+        ? <ConceptPage key={a} conceptId={Number(a)} canEdit={false} canSeeQuestions={false} />
+        : <ConceptsPage query={query} canEdit={false} />;
     case 'progress':
       return <ProgressPage />;
     case 'report':

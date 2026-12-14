@@ -1,0 +1,607 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import type { BankTopic, ClassNode, ConceptDetail, ConceptDraftCheck, ConceptInput, QuestionListItem } from '../../shared/types';
+import { api, ApiError } from '../api';
+import { LoadError, Loading, useLoad } from '../common';
+import { MultiSelect, Pagination, PlacementSelect, placementText, type Placement } from '../components';
+import { CONCEPT_GUIDE, CONCEPT_SAMPLE, parseConcepts, type ParsedConcept } from '../conceptMarkup';
+import { useConfirm } from '../confirm';
+import { useI18n } from '../i18n';
+import { findMarkup } from '../markup';
+import { siteNames } from '../markupGuide';
+import { InlineText, QuestionText } from '../questionText';
+import { href, navigate } from '../router';
+import { MarkupWarning } from './bank/QuestionFormPage';
+
+// Concepts: everyone reads them under Practice (#/concepts); the Concept menu edits them (#/bank/concepts).
+// The same list and page serve both, with canEdit adding the editing tools.
+
+const base = (canEdit: boolean) => (canEdit ? '/bank/concepts' : '/concepts');
+
+export function ConceptsPage({ query, canEdit }: { query: URLSearchParams; canEdit: boolean }) {
+  const { t, num } = useI18n();
+  const queryKey = query.toString();
+  const { data: page, error, reload } = useLoad(() => api.concepts.list(query), [queryKey]);
+  const { data: classes } = useLoad(api.bank.classes);
+  const [search, setSearch] = useState(query.get('search') ?? '');
+  const placement: Placement = {
+    classId: Number(query.get('class')) || null,
+    subjectId: Number(query.get('subject')) || null,
+    chapterId: Number(query.get('chapter')) || null,
+  };
+  const go = (change: Record<string, string | number | null>) =>
+    navigate(base(canEdit), { ...Object.fromEntries(query), page: null, ...change });
+
+  return (
+    <section className="concepts-page">
+      <div className="page-head">
+        <div>
+          <h1>{t(canEdit ? 'navConcepts' : 'navLearn')}</h1>
+          <p className="muted small">{t(canEdit ? 'conceptsEditHint' : 'conceptsHint')}</p>
+        </div>
+        {canEdit && (
+          <div className="actions">
+            <a className="btn ghost" href="#/bank/concepts/add">{t('addConceptsMarkup')}</a>
+            <a className="btn primary" href="#/bank/concepts/new">+ {t('newConcept')}</a>
+          </div>
+        )}
+      </div>
+      <div className="card filters">
+        {classes && (
+          <PlacementSelect classes={classes} value={placement} classRequired={false}
+            onChange={(p) => go({ class: p.classId, subject: p.subjectId, chapter: p.chapterId })} />
+        )}
+        <form className="toolbar" onSubmit={(e) => { e.preventDefault(); go({ search: search.trim() || null }); }}>
+          <input type="search" placeholder={t('searchConcepts')} value={search} onChange={(e) => setSearch(e.target.value)} />
+          <button type="submit" className="btn ghost">{t('search')}</button>
+          {page && <span className="muted small toolbar-count">{t('conceptsCount', { n: page.total })}</span>}
+        </form>
+      </div>
+      {error ? <LoadError onRetry={reload} /> : !page ? <Loading /> : page.items.length === 0 ? (
+        <div className="empty"><p>{t('noConcepts')}</p></div>
+      ) : (
+        <>
+          <ul className="concept-list">
+            {page.items.map((c) => (
+              <li key={c.id} className="card concept-card">
+                <a className="row-title" href={`#${base(canEdit)}/${c.id}`}>{c.title}</a>
+                <p className="muted small">{placementText(c.className, c.subjectName, c.chapterName)}</p>
+                <div className="chips">
+                  {c.tags.map((tag) => <span key={tag} className="chip">{tag}</span>)}
+                  <span className="muted small">{t('conceptQuestionsN', { n: num(c.questionCount), m: num(c.mcqCount) })}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <Pagination page={page.page} pageSize={page.pageSize} total={page.total}
+            onPage={(p) => navigate(base(canEdit), { ...Object.fromEntries(query), page: p })} />
+        </>
+      )}
+    </section>
+  );
+}
+
+export function ConceptPage({ conceptId, canEdit, canSeeQuestions }: { conceptId: number; canEdit: boolean; canSeeQuestions: boolean }) {
+  const { t, num } = useI18n();
+  const ask = useConfirm();
+  const { data: concept, error, reload } = useLoad(() => api.concepts.get(conceptId), [conceptId]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  if (error) return <LoadError onRetry={reload} />;
+  if (!concept) return <Loading />;
+
+  // An exam of the linked MCQs, about a minute for each, started at once.
+  const practise = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const count = Math.min(200, concept.mcqCount);
+      const { id } = await api.createExam({
+        title: concept.title, classId: concept.classId, questionCount: count, durationMinutes: Math.min(240, count),
+        negativeMarks: 0, questionSetMode: 'fixed', maxAttempts: null,
+        subjectIds: [], chapterIds: [], topicIds: [], sourceIds: [], conceptId: concept.id,
+      });
+      const { attemptId } = await api.startAttempt(id);
+      navigate(`/attempt/${attemptId}`);
+    } catch {
+      setMessage(t('genericError'));
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!await ask({ message: t('deleteConceptConfirm', { name: concept.title }), tone: 'danger' })) return;
+    try {
+      await api.concepts.remove(concept.id);
+      navigate('/bank/concepts');
+    } catch {
+      setMessage(t('genericError'));
+    }
+  };
+
+  return (
+    <section className="concept-page">
+      <a className="back-link" href={`#${base(canEdit)}`}>← {t('backToList')}</a>
+      <div className="page-head">
+        <div className="title-line">
+          <h1>{concept.title}</h1>
+          <nav className="breadcrumb small">{placementText(concept.className, concept.subjectName, concept.chapterName)}</nav>
+        </div>
+        {canEdit && (
+          <div className="actions">
+            <a className="btn ghost" href={`#/bank/concepts/${concept.id}/edit`}>{t('edit')}</a>
+            <button type="button" className="btn ghost danger" onClick={remove}>{t('delete')}</button>
+          </div>
+        )}
+      </div>
+      {message && <div className="notice error">{message}</div>}
+      <article className="card detail-card concept-body">
+        {concept.tags.length > 0 && (
+          <div className="chips">{concept.tags.map((tag) => <span key={tag} className="chip">{tag}</span>)}</div>
+        )}
+        <QuestionText text={concept.body} />
+      </article>
+      <div className="card concept-practice">
+        <span>{t('conceptQuestionsN', { n: num(concept.questionCount), m: num(concept.mcqCount) })}</span>
+        <button type="button" className="btn primary" disabled={busy || concept.mcqCount === 0} onClick={practise}>
+          {concept.mcqCount ? t('practiseConcept', { n: num(Math.min(200, concept.mcqCount)) }) : t('practiseNone')}
+        </button>
+      </div>
+      {canEdit && concept.questions && (
+        <LinkedQuestions concept={concept} canSeeQuestions={canSeeQuestions} onSaved={reload} />
+      )}
+    </section>
+  );
+}
+
+/** The questions linked to a concept, with a search to link more. Each change saves at once. */
+function LinkedQuestions({ concept, canSeeQuestions, onSaved }: { concept: ConceptDetail; canSeeQuestions: boolean; onSaved: () => void }) {
+  const { t } = useI18n();
+  const linked = concept.questions ?? [];
+  const ids = linked.map((q) => q.id);
+  const [search, setSearch] = useState('');
+  const [found, setFound] = useState<QuestionListItem[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const save = async (next: number[]) => {
+    setSaving(true);
+    setFailed(false);
+    try {
+      await api.concepts.setQuestions(concept.id, next);
+      onSaved();
+    } catch {
+      setFailed(true);
+    }
+    setSaving(false);
+  };
+
+  const find = async (event: FormEvent) => {
+    event.preventDefault();
+    const words = search.trim();
+    // "#123" or a bare number finds that question.
+    const id = /^#?(\d+)$/.exec(words)?.[1];
+    const query = new URLSearchParams({ class: String(concept.classId), search: id ? '' : words });
+    if (concept.subjectId && !id) query.set('subject', String(concept.subjectId));
+    try {
+      const page = await api.bank.questions(query);
+      setFound(id ? page.items.filter((q) => q.id === Number(id)) : page.items);
+    } catch {
+      setFailed(true);
+    }
+  };
+
+  const title = (q: { id: number; prompt: string }) => (
+    <>
+      <span className="muted small mono">#{q.id}</span>{' '}
+      {canSeeQuestions ? <a href={`#/bank/questions/${q.id}`}><InlineText text={q.prompt.split('\n')[0]} /></a>
+        : <InlineText text={q.prompt.split('\n')[0]} />}
+    </>
+  );
+
+  return (
+    <div className="card detail-card linked-questions">
+      <h2>{t('linkedQuestions')}</h2>
+      {linked.length === 0 ? <p className="muted">{t('noLinkedQuestions')}</p> : (
+        <ul className="linked-list">
+          {linked.map((q) => (
+            <li key={q.id} className={q.archived ? 'archived' : ''}>
+              <span className={`badge type-${q.type}`}>{t(q.type === 'mcq' ? 'typeMcq' : 'typeWritten')}</span>
+              <span className="linked-text">{title(q)}{q.archived && <span className="badge expired">{t('statusArchived')}</span>}</span>
+              <button type="button" className="btn ghost small danger" disabled={saving}
+                onClick={() => save(ids.filter((x) => x !== q.id))}>{t('remove')}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form className="toolbar" onSubmit={find}>
+        <input type="search" placeholder={t('searchQuestionsToLink')} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <button type="submit" className="btn ghost">{t('search')}</button>
+      </form>
+      {found && (found.length === 0 ? <p className="muted small">{t('noQuestionsFound')}</p> : (
+        <ul className="linked-list">
+          {found.map((q) => (
+            <li key={q.id}>
+              <span className={`badge type-${q.type}`}>{t(q.type === 'mcq' ? 'typeMcq' : 'typeWritten')}</span>
+              <span className="linked-text">{title(q)}</span>
+              {ids.includes(q.id) ? <span className="muted small">{t('linkedAlready')}</span> : (
+                <button type="button" className="btn ghost small" disabled={saving} onClick={() => save([...ids, q.id])}>
+                  + {t('linkQuestion')}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      ))}
+      {failed && <p className="availability bad small">{t('genericError')}</p>}
+    </div>
+  );
+}
+
+/** Create a concept, or edit one when conceptId is given. */
+export function ConceptFormPage({ conceptId }: { conceptId?: number }) {
+  const { t } = useI18n();
+  const { data, error, reload } = useLoad(
+    () => Promise.all([api.bank.classes(), api.bank.topics(), conceptId === undefined ? Promise.resolve(null) : api.concepts.get(conceptId)]),
+    [conceptId],
+  );
+  if (error) return <LoadError onRetry={reload} />;
+  if (!data) return <Loading />;
+  const [classes, topics, concept] = data;
+  const back = concept ? `#/bank/concepts/${concept.id}` : '#/bank/concepts';
+  return (
+    <section className="concept-form-page">
+      <a className="back-link" href={back}>← {t('backToList')}</a>
+      <div className="page-head"><h1>{t(concept ? 'editConcept' : 'newConcept')}</h1></div>
+      <ConceptForm classes={classes} topics={topics} initial={concept} cancelHref={back} />
+    </section>
+  );
+}
+
+function ConceptForm({ classes, topics, initial, cancelHref }: {
+  classes: ClassNode[];
+  topics: BankTopic[];
+  initial: ConceptDetail | null;
+  cancelHref: string;
+}) {
+  const { t } = useI18n();
+  const [placement, setPlacement] = useState<Placement>({
+    classId: initial?.classId ?? classes[0]?.id ?? null,
+    subjectId: initial?.subjectId ?? null,
+    chapterId: initial?.chapterId ?? null,
+  });
+  const [title, setTitle] = useState(initial?.title ?? '');
+  const [body, setBody] = useState(initial?.body ?? '');
+  const [topicIds, setTopicIds] = useState<number[]>(initial?.topicIds ?? []);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const markup = findMarkup([title, body]);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    setMessage(null);
+    const input: ConceptInput = {
+      title: title.trim(), body, classId: placement.classId!, subjectId: placement.subjectId, chapterId: placement.chapterId,
+      topicIds, questionIds: initial?.questions?.map((q) => q.id) ?? [],
+    };
+    try {
+      if (initial) {
+        await api.concepts.update(initial.id, input);
+        navigate(`/bank/concepts/${initial.id}`);
+      } else {
+        const { id } = await api.concepts.create(input);
+        navigate(`/bank/concepts/${id}`);
+      }
+    } catch (e) {
+      setMessage(t(e instanceof ApiError && e.code === 'duplicate' ? 'conceptDuplicate' : 'genericError'));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form className="card form concept-form" onSubmit={submit}>
+      <PlacementSelect classes={classes} value={placement} onChange={setPlacement} />
+      <label className="field">
+        <span>{t('conceptTitle')}</span>
+        <input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
+      </label>
+      <label className="field">
+        <span>{t('conceptBody')}</span>
+        <textarea required rows={14} className="concept-textarea" value={body} onChange={(e) => setBody(e.target.value)} />
+        <span className="muted small">{t('conceptBodyHint')}</span>
+      </label>
+      <div className="field">
+        <span>{t('navBankTopics')}</span>
+        <MultiSelect label={t('navBankTopics')} allLabel={t('noneOption')} searchLabel={t('searchTopics')}
+          items={topics.map((x) => ({ id: x.id, label: x.name }))} selected={topicIds} onChange={setTopicIds} />
+      </div>
+      {markup.length > 0 && <MarkupWarning snippets={markup} />}
+      {body.trim() && (
+        <div className="concept-preview">
+          <strong>{t('conceptPreview')}</strong>
+          <h2>{title}</h2>
+          <QuestionText text={body} />
+        </div>
+      )}
+      {message && <div className="notice error">{message}</div>}
+      <div className="actions">
+        <a className="btn ghost" href={cancelHref}>{t('cancel')}</a>
+        <button type="submit" className="btn primary" disabled={saving}>{t('save')}</button>
+      </div>
+    </form>
+  );
+}
+
+// Add concepts in markup: preview each as the site will show it, then save the good ones.
+
+const MARKUP_KEY = 'examghor.addconcepts.markup';
+const CHECK_BATCH = 50;
+const SAVE_BATCH = 25;
+
+export function AddConceptsPage() {
+  const { t } = useI18n();
+  const ask = useConfirm();
+  const { data, error, reload } = useLoad(() => Promise.all([api.bank.classes(), api.bank.topics()]));
+  const [text, setText] = useState(() => {
+    try {
+      return localStorage.getItem(MARKUP_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const [preview, setPreview] = useState<{ id: number; concepts: ParsedConcept[]; stray: number[] } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    try {
+      localStorage.setItem(MARKUP_KEY, text);
+    } catch {
+      // Drafts are a convenience; without storage they last until the page closes.
+    }
+  }, [text]);
+
+  if (error) return <LoadError onRetry={reload} />;
+  if (!data) return <Loading />;
+  const [classes, topics] = data;
+
+  const show = () => {
+    const parsed = parseConcepts(text);
+    setPreview({ id: Date.now(), concepts: parsed.concepts, stray: parsed.strayLines });
+  };
+  const copyGuide = async () => {
+    await navigator.clipboard.writeText(CONCEPT_GUIDE + siteNames(classes, topics));
+    setCopied(true);
+  };
+  const goToLine = (line: number) => {
+    const el = area.current;
+    if (!el) return;
+    const at = text.split('\n').slice(0, line - 1).join('\n').length + (line > 1 ? 1 : 0);
+    el.focus();
+    el.setSelectionRange(at, at);
+  };
+  const replace = (from: string, to: string) => {
+    setText(text.split(from).join(to));
+    setPreview(null);
+  };
+  const clear = async () => {
+    if (text.trim() && !await ask({ message: t('markupClearConfirm'), tone: 'danger' })) return;
+    setText('');
+    setPreview(null);
+  };
+
+  return (
+    <section className="add-questions">
+      <a className="back-link" href="#/bank/concepts">← {t('backToList')}</a>
+      <div className="page-head">
+        <div>
+          <h1>{t('addConceptsMarkup')}</h1>
+          <p className="muted small">{t('conceptMarkupHint')}</p>
+        </div>
+      </div>
+      <div className="markup-editor">
+        <textarea ref={area} rows={16} className="markup-input" spellCheck={false} value={text} placeholder={CONCEPT_SAMPLE}
+          onChange={(e) => { setText(e.target.value); setPreview(null); }} />
+        <div className="actions">
+          <button type="button" className="btn primary" disabled={!text.trim()} onClick={show}>{t('preview')}</button>
+          <button type="button" className="btn ghost" onClick={copyGuide}>{copied ? t('markupGuideCopied') : t('markupCopyGuide')}</button>
+          {!text.trim() && <button type="button" className="btn ghost" onClick={() => setText(CONCEPT_SAMPLE)}>{t('markupSample')}</button>}
+          <button type="button" className="btn ghost danger" disabled={!text.trim()} onClick={clear}>{t('markupClear')}</button>
+        </div>
+      </div>
+      {preview && preview.stray.length > 0 && (
+        <div className="notice warn small">{t('conceptStrayLines', { v: preview.stray.slice(0, 10).join(', ') })}</div>
+      )}
+      {preview && (preview.concepts.length === 0
+        ? <div className="notice warn">{t('noConceptsParsed')}</div>
+        : <ConceptDraftPreview key={preview.id} concepts={preview.concepts} onGoToLine={goToLine} onReplace={replace} />)}
+    </section>
+  );
+}
+
+type DraftStatus = 'ok' | 'duplicate' | 'repeat' | 'bad' | 'saved';
+
+function ConceptDraftPreview({ concepts, onGoToLine, onReplace }: {
+  concepts: ParsedConcept[];
+  onGoToLine: (line: number) => void;
+  onReplace: (from: string, to: string) => void;
+}) {
+  const { t, num } = useI18n();
+  const ask = useConfirm();
+  const [checks, setChecks] = useState<Map<number, ConceptDraftCheck> | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [saved, setSaved] = useState<Map<number, number>>(new Map());
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const found = new Map<number, ConceptDraftCheck>();
+      for (let i = 0; i < concepts.length; i += CHECK_BATCH) {
+        const rows = concepts.slice(i, i + CHECK_BATCH).map(({ rowNumber, cells }) => ({ rowNumber, cells }));
+        for (const check of await api.concepts.checkDrafts(rows)) found.set(check.rowNumber, check);
+      }
+      if (live) setChecks(found);
+    })().catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [concepts]);
+
+  const view = useMemo(() => {
+    if (!checks) return null;
+    const first = new Map<string, number>();
+    return concepts.map((d) => {
+      const check = checks.get(d.rowNumber);
+      const markup = findMarkup([d.cells.title, d.cells.body]);
+      const key = `${d.cells.class}|${d.cells.title}`.toLowerCase();
+      const repeatOf = first.get(key);
+      if (repeatOf === undefined) first.set(key, d.rowNumber);
+      const status: DraftStatus = saved.has(d.rowNumber) ? 'saved'
+        : check?.problems.length || check?.notes.length ? 'bad'
+        : check?.duplicateOf ? 'duplicate' : repeatOf !== undefined ? 'repeat' : 'ok';
+      return { draft: d, check, markup, status, repeatOf };
+    });
+  }, [checks, concepts, saved]);
+
+  if (failed) return <div className="notice error">{t('genericError')}</div>;
+  if (!view) return <div className="notice info">{t('previewChecking')}</div>;
+
+  const savable = view.filter((v) => v.status === 'ok');
+  const count = (s: DraftStatus) => view.filter((v) => v.status === s).length;
+  const bad = count('bad') + count('duplicate') + count('repeat');
+
+  const save = async () => {
+    if (bad > 0 && !await ask({ message: t('conceptDraftsSaveConfirm', { n: savable.length, bad }) })) return;
+    setSaving(true);
+    setMessage(null);
+    const done = new Map(saved);
+    try {
+      for (let i = 0; i < savable.length; i += SAVE_BATCH) {
+        const rows = savable.slice(i, i + SAVE_BATCH).map((v) => ({ rowNumber: v.draft.rowNumber, cells: v.draft.cells }));
+        const result = await api.concepts.saveDrafts(rows);
+        for (const s of result.saved) done.set(s.rowNumber, s.conceptId);
+        setSaved(new Map(done));
+      }
+      setMessage({ text: t('conceptDraftsSaved', { n: done.size - saved.size }) });
+    } catch {
+      setMessage({ text: t('genericError'), bad: true });
+    }
+    setSaving(false);
+  };
+
+  return (
+    <div className="draft-preview">
+      <div className="card draft-summary">
+        <span>
+          {t('conceptDraftsSummary', { ok: count('ok'), dup: count('duplicate') + count('repeat'), bad: count('bad') })}
+          {count('saved') > 0 && ` · ${t('draftsSavedN', { n: count('saved') })}`}
+        </span>
+        <button type="button" className="btn primary" disabled={saving || savable.length === 0} onClick={save}>
+          {saving ? t('draftsSaving') : t('draftsSave', { n: savable.length })}
+        </button>
+      </div>
+      {message && <div className={message.bad ? 'notice error' : 'notice info'}>{message.text}</div>}
+      <ol className="draft-list">
+        {view.map(({ draft, check, markup, status, repeatOf }) => {
+          const { cells } = draft;
+          const tags = (cells.tags ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+          return (
+            <li key={draft.rowNumber} className={`card draft-card status-${status}`}>
+              <div className="draft-head">
+                <strong>{num(draft.rowNumber)}.</strong>
+                <button type="button" className="btn ghost small" onClick={() => onGoToLine(draft.line)}>{t('draftLine', { n: draft.line })}</button>
+                <span className={`badge draft-status ${status}`}>
+                  {status === 'ok' ? t('draftStatusOk')
+                    : status === 'saved' ? <a href={`#/bank/concepts/${saved.get(draft.rowNumber)}`}>{t('draftStatusSaved')}</a>
+                    : status === 'duplicate' ? t('conceptStatusDup')
+                    : status === 'repeat' ? t('draftStatusRepeat', { v: repeatOf! })
+                    : t('draftStatusBad')}
+                </span>
+              </div>
+              <p className="muted small draft-place">
+                {[cells.class, cells.subject, cells.chapter].filter(Boolean).join(' › ') || t('draftNoPlacement')}
+                {tags.map((tag) => <span key={tag} className="chip">{tag}</span>)}
+              </p>
+              <h3 className="concept-draft-title">{cells.title}</h3>
+              <QuestionText text={cells.body ?? ''} />
+              {(check?.problems.length || check?.notes.length || markup.length) ? (
+                <ul className="issues">
+                  {check?.problems.map((p) => <li key={p} className="issue bad">{t(`conceptProblem_${p as 'title'}`)}</li>)}
+                  {check?.notes.map((n) => (
+                    <li key={`${n.code}-${n.value}`} className="issue bad">
+                      {t(`draftNote_${n.code as Exclude<typeof n.code, 'unknown_type'>}`, { v: n.value })}
+                      {n.suggestion && (
+                        <>
+                          {' '}{t('draftSuggest', { v: n.suggestion })}
+                          {n.value && (
+                            <button type="button" className="btn ghost small" onClick={() => onReplace(n.value, n.suggestion!)}>
+                              {t('draftReplaceAll')}
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </li>
+                  ))}
+                  {markup.length > 0 && <li className="issue warn">{t('draftMarkupWarn', { v: markup.join('  ') })}</li>}
+                </ul>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+/** A question's concepts, on its page: chips, and a picker of its class's concepts. Each change saves at once. */
+export function QuestionConcepts({ questionId, classId, concepts, canEdit, onSaved }: {
+  questionId: number;
+  classId: number;
+  concepts: { id: number; title: string }[];
+  canEdit: boolean;
+  onSaved: () => void;
+}) {
+  const { t } = useI18n();
+  const { data: all } = useLoad(
+    () => (canEdit ? api.concepts.list(new URLSearchParams({ class: String(classId), size: '500' })) : Promise.resolve(null)),
+    [classId, canEdit],
+  );
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const ids = concepts.map((c) => c.id);
+  const save = async (next: number[]) => {
+    setSaving(true);
+    setFailed(false);
+    try {
+      await api.bank.setQuestionConcepts(questionId, next);
+      onSaved();
+    } catch {
+      setFailed(true);
+    }
+    setSaving(false);
+  };
+  return (
+    <div className="tag-editor">
+      <div className="chips">
+        {concepts.length === 0 && !canEdit && <p className="muted">—</p>}
+        {concepts.map((c) => (
+          <span key={c.id} className="chip tag">
+            <a href={`#/concepts/${c.id}`}>{c.title}</a>
+            {canEdit && (
+              <button type="button" aria-label={`${t('remove')} ${c.title}`} disabled={saving}
+                onClick={() => save(ids.filter((x) => x !== c.id))}>✕</button>
+            )}
+          </span>
+        ))}
+        {canEdit && all && (
+          <MultiSelect label={t('navConcepts')} allLabel={t('addConcept')} buttonLabel={`+ ${t('addConcept')}`}
+            searchLabel={t('searchConcepts')} items={all.items.map((c) => ({ id: c.id, label: c.title }))}
+            selected={ids} onChange={save} />
+        )}
+      </div>
+      {failed && <p className="availability bad small">{t('genericError')}</p>}
+    </div>
+  );
+}

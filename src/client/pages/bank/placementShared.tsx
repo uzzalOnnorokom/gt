@@ -90,6 +90,7 @@ export function useDeleteNode() {
       const n = Number(e.body.count);
       if (e.code === 'has_children') return t(level === 'classes' ? 'classHasSubjects' : 'subjectHasChapters', { n });
       if (e.code === 'has_questions') return t('nodeHasQuestions', { n });
+      if (e.code === 'has_concepts') return t('nodeHasConcepts', { n });
       if (e.code === 'in_use') return t('nodeInUse', { n });
       return t('genericError');
     }

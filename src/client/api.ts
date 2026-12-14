@@ -2,6 +2,12 @@ import type {
   AllowedEmail,
   ApproveResult,
   BankMenu,
+  ConceptDetail,
+  ConceptDraftCheck,
+  ConceptDraftRow,
+  ConceptDraftSaveResult,
+  ConceptInput,
+  ConceptPage,
   ImportDetail,
   ImportSheetRow,
   ImportSummary,
@@ -113,6 +119,18 @@ export const api = {
   createExam: (exam: NewExam) => request<{ id: number }>('POST', '/api/exams', exam),
   archiveExam: (id: number) => request<void>('DELETE', `/api/exams/${id}`),
   startAttempt: (examId: number) => request<{ attemptId: number }>('POST', `/api/exams/${examId}/attempts`),
+  // Reading is open to everyone; changing needs the Concept menu.
+  concepts: {
+    list: (query: URLSearchParams) => request<ConceptPage>('GET', `/api/concepts?${query}`),
+    get: (id: number) => request<ConceptDetail>('GET', `/api/concepts/${id}`),
+    create: (input: ConceptInput) => request<{ id: number }>('POST', '/api/bank/concepts', input),
+    update: (id: number, input: ConceptInput) => request<void>('PUT', `/api/bank/concepts/${id}`, input),
+    remove: (id: number) => request<void>('DELETE', `/api/bank/concepts/${id}`),
+    setQuestions: (id: number, questionIds: number[]) =>
+      request<void>('PUT', `/api/bank/concepts/${id}/questions`, { questionIds }),
+    checkDrafts: (rows: ConceptDraftRow[]) => request<ConceptDraftCheck[]>('POST', '/api/bank/concepts/drafts/check', { rows }),
+    saveDrafts: (rows: ConceptDraftRow[]) => request<ConceptDraftSaveResult>('POST', '/api/bank/concepts/drafts/save', { rows }),
+  },
   attempt: (id: number) => request<Attempt>('GET', `/api/attempts/${id}`),
   saveAnswers: (id: number, answers: AnswerChange[], keepalive = false) =>
     request<void>('PUT', `/api/attempts/${id}/answers`, { answers }, keepalive),
@@ -161,6 +179,8 @@ export const api = {
       request<void>('PUT', `/api/bank/questions/${id}`, question),
     setQuestionTopics: (id: number, topicIds: number[]) =>
       request<void>('PUT', `/api/bank/questions/${id}/topics`, { topicIds }),
+    setQuestionConcepts: (id: number, conceptIds: number[]) =>
+      request<void>('PUT', `/api/bank/questions/${id}/concepts`, { conceptIds }),
     archiveQuestion: (id: number) => request<void>('DELETE', `/api/bank/questions/${id}`),
     restoreQuestion: (id: number) => request<void>('POST', `/api/bank/questions/${id}/restore`),
   },

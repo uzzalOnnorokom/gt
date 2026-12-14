@@ -49,7 +49,7 @@ Migration `0006` put the original 1,166 questions in "Govt IT Exam". It gave eac
 
 The sidebar's Question bank section lists questions, classes, subjects, topics and source exams. Admins see all of it. Other users see only the menus an admin ticked on their user page (see below), because it shows answers and explanations; the server refuses the other requests. The one exception is the class tree (names and counts only), which every signed-in user needs to create an exam. Questions can be filtered by text, class, subject, chapter, type, topic, source exam or unknown source.
 
-**Menu permission.** On a user's page (**Admin → Users → open**) an admin ticks the question bank menus that user may use: Questions, Class, Subject, Topic, Tag, Source exams and Add questions (`allowed_email_menu`, migration `0013`). A ticked menu gives everything in it: seeing, adding, editing and deleting. Subject also covers that subject's chapters and topics, and Questions covers making a tag from a question's page. Lists that other pages pick from (tags, source exams) are readable with any menu. If the user is limited to some classes, they see and change only those classes there too; they cannot add a class, and names of other classes count as unknown in Add questions. Users and Sync are never given out, and only admins change menus. `menusFor()` in `src/worker/bank.ts` maps each request to its menus.
+**Menu permission.** On a user's page (**Admin → Users → open**) an admin ticks the question bank menus that user may use: Questions, Class, Subject, Topic, Tag, Source exams, Add questions and Concept (`allowed_email_menu`, migrations `0013` and `0014`). A ticked menu gives everything in it: seeing, adding, editing and deleting. Subject also covers that subject's chapters and topics, and Questions covers making a tag from a question's page. Lists that other pages pick from (tags, source exams) are readable with any menu. If the user is limited to some classes, they see and change only those classes there too; they cannot add a class, and names of other classes count as unknown in Add questions. Users and Sync are never given out, and only admins change menus. `menusFor()` in `src/worker/bank.ts` maps each request to its menus.
 
 Admins can also add, edit and delete. List admin Google emails, separated by commas, in `ADMIN_EMAILS` in `wrangler.jsonc`, then restart `npm run dev` or redeploy. Only emails that Google has verified count.
 
@@ -82,6 +82,14 @@ Question bank → **Add questions** has three tabs: Markup, Form and Excel.
 Names are never created: an unknown name stops the question. The page suggests the closest existing name and can replace it everywhere in the text. **Save** adds only the good questions, straight to the bank, 25 per request. It asks first when some will be left out. Drafts are kept in the browser until cleared.
 
 Both tabs turn questions into rows of named cells, like Excel rows. `src/client/questionMarkup.ts` reads the markup. The server reads the cells with the Excel import's own code, through `POST /api/bank/drafts/check` and `/save` (`src/worker/drafts.ts`). The tabs convert into each other: **Open in the form** and **Show as markup**. Saved questions reach students' apps after the next Publish.
+
+## Concepts
+
+A concept is a short lesson: a title and an explanation, placed like a question (a class, optionally a subject and chapter, and tags) and linked to the questions that test it (migration `0014`: `concept`, `concept_topic`, `concept_question`). Titles are unique within a class.
+
+- **Everyone** reads the concepts of their classes under **Practice → Concept**. A concept's page shows how many questions are linked, and **Practise** makes a fixed exam of its linked MCQs (`conceptId` on `POST /api/exams`) and starts it. Students never see the linked questions' answers on the concept page.
+- **The Concept menu** (Question bank → Concept) writes concepts with a form or in markup (`## title` lines under `@class:` and the other `@` lines; see `src/client/conceptMarkup.ts`, whose guide can be copied for an AI tool). As with questions, unknown names are never created. A concept's page links questions by searching the class's questions; a question's page links concepts too (Questions menu).
+- **The app** gets concepts in the change feed. The rebuilt `sync_change` (its table CHECK now lists `concept`) is renamed with `legacy_alter_table`, so the other tables' triggers keep writing to it. A concept's tags and questions travel with it. An app updated from a version without concepts reads the feed again from the start once (`src/local/db.ts`).
 
 ## Import questions from Excel
 

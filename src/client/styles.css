@@ -1236,3 +1236,21 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .form-actions { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-top: 1rem; }
 .form-actions .spacer { flex: 1; }
 .form-question > .btn, .form-question .field > .btn { justify-self: start; align-self: start; width: auto; }
+
+/* Concepts */
+.concept-list { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.75rem; }
+.concept-card { display: grid; gap: 0.35rem; }
+.concept-card p { margin: 0; }
+.concept-card .chips { align-items: center; }
+.concept-body { display: grid; gap: 0.75rem; line-height: 1.7; }
+.concept-practice { padding: 0.75rem 1rem; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; justify-content: space-between; margin: 1rem 0; }
+.linked-questions { display: grid; gap: 0.75rem; }
+.linked-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.linked-list li { display: flex; gap: 0.6rem; align-items: center; padding: 0.4rem 0; border-bottom: 1px solid var(--border); }
+.linked-list li.archived { opacity: 0.6; }
+.linked-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.concept-form { display: grid; gap: 1rem; }
+.concept-textarea { width: 100%; box-sizing: border-box; min-height: 14rem; resize: vertical; line-height: 1.6; }
+.concept-preview { border-top: 1px dashed var(--border); padding-top: 0.75rem; display: grid; gap: 0.5rem; }
+.concept-preview h2, .concept-draft-title { margin: 0; font-size: 1.05rem; }
+.markup-editor { display: grid; gap: 0.75rem; margin-bottom: 1rem; }

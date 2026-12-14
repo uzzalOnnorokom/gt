@@ -1,7 +1,7 @@
 // Shapes shared by the Worker API and the React client.
 
 /** Question bank menus an admin may give a user, each with everything in it. The Admin menu is never given. */
-export const BANK_MENUS = ['questions', 'classes', 'subjects', 'subject-topics', 'topics', 'sources', 'add'] as const;
+export const BANK_MENUS = ['questions', 'classes', 'subjects', 'subject-topics', 'topics', 'sources', 'add', 'concepts'] as const;
 export type BankMenu = (typeof BANK_MENUS)[number];
 
 /**
@@ -78,6 +78,8 @@ export type NewExam = {
   chapterIds: number[];
   topicIds: number[];
   sourceIds: number[];
+  /** Practise one concept: the exam is its linked MCQs, and the filters above are ignored. */
+  conceptId?: number;
 };
 
 export type ExamSummary = {
@@ -285,14 +287,16 @@ export type PrintQuestion = {
 export type PrintQuestionPage = { items: PrintQuestion[]; total: number; page: number; pageSize: number };
 
 /** Question-bank tables in the sync feed, parents first, which is also the order the app applies them. */
-export const SYNC_TABLES = ['class', 'subject', 'chapter', 'topic', 'subject_topic', 'exam_origin', 'question'] as const;
+export const SYNC_TABLES = ['class', 'subject', 'chapter', 'topic', 'subject_topic', 'exam_origin', 'question', 'concept'] as const;
 export type SyncTable = (typeof SYNC_TABLES)[number];
 export type SyncLinkTable =
-  | 'question_topic' | 'question_subject_topic' | 'question_exam_origin' | 'question_exam_source' | 'question_unattributed_source';
+  | 'question_topic' | 'question_subject_topic' | 'question_exam_origin' | 'question_exam_source' | 'question_unattributed_source'
+  | 'concept_topic' | 'concept_question';
 
 /**
  * One page of the change feed (GET /api/sync/changes?after=seq). Rows hold the database columns as they are.
- * For each question in rows.question, links holds all of its link rows; the app replaces the old ones.
+ * For each question in rows.question, and each concept in rows.concept, links holds all of its link rows;
+ * the app replaces the old ones.
  * deleted lists ids removed from each table. next is the seq to send as after for the following page.
  */
 export type SyncPage = {
@@ -496,6 +500,54 @@ export type QuestionDetail = QuestionInput & {
   inUse: boolean;
   topics: { id: number; slug: string; name: string }[];
   subjectTopics: { id: number; name: string }[];
+  /** The concepts this question is linked to. */
+  concepts: { id: number; title: string }[];
   sourceDetails: (QuestionOccurrence & { year: number; organization: string; title: string })[];
   otherSources: { sourceUrl: string; locator: string; examTitle: string | null }[];
+};
+
+// Concepts: short lessons placed like questions and linked to the questions that test them.
+
+export type ConceptSummary = {
+  id: number;
+  title: string;
+  classId: number;
+  className: string;
+  subjectName: string | null;
+  chapterName: string | null;
+  tags: string[];
+  /** Linked questions that are not archived, and how many of them are MCQs (an exam uses those). */
+  questionCount: number;
+  mcqCount: number;
+};
+
+export type ConceptPage = { items: ConceptSummary[]; total: number; page: number; pageSize: number };
+
+export type ConceptQuestion = { id: number; type: QuestionType; prompt: string; archived: boolean };
+
+export type ConceptDetail = ConceptSummary & {
+  body: string;
+  subjectId: number | null;
+  chapterId: number | null;
+  topicIds: number[];
+  /** Only for users with the Questions or Concept menu; others see the counts. */
+  questions: ConceptQuestion[] | null;
+};
+
+export type ConceptInput = {
+  title: string;
+  body: string;
+  classId: number;
+  subjectId: number | null;
+  chapterId: number | null;
+  topicIds: number[];
+  questionIds: number[];
+};
+
+/** A concept written in markup, as named cells like a question draft (class, subject, chapter, tags, title, body). */
+export type ConceptDraftRow = { rowNumber: number; cells: Record<string, string> };
+export type ConceptDraftCheck = { rowNumber: number; notes: ImportNote[]; problems: string[]; duplicateOf: number | null };
+export type ConceptDraftSaveResult = {
+  saved: { rowNumber: number; conceptId: number }[];
+  skipped: { rowNumber: number; reason: 'problems' | 'unknown_name' | 'duplicate' }[];
 };

@@ -3,6 +3,7 @@ import type { User } from '../shared/types';
 import { access } from '../worker/access';
 import { api } from '../worker/api';
 import { bank } from '../worker/bank';
+import { concepts } from '../worker/concepts';
 import { hierarchy } from '../worker/hierarchy';
 import type { AppEnv } from '../worker/session';
 import { localD1 } from './d1';
@@ -33,6 +34,7 @@ bank.route('/', hierarchy);
 // Deleting attempts and exams: on the device these are the device's own (see isLocalPath).
 app.route('/api/admin', access);
 app.route('/api/bank', bank);
+app.route('/api/concepts', concepts);
 app.route('/api', api);
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 app.onError((error, c) => {

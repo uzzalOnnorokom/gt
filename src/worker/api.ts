@@ -55,6 +55,7 @@ function parseNewExam(body: any): NewExam | null {
     || !modes.includes(body.questionSetMode)
     || !(body.maxAttempts === null || isInt(body.maxAttempts, 1, 100))
     || !topicIds || !sourceIds
+    || !(body.conceptId === undefined || (isInt(body.conceptId, 1, Number.MAX_SAFE_INTEGER) && body.questionSetMode === 'fixed'))
   ) return null;
   return { ...body, title, topicIds, sourceIds, subjectIds, chapterIds };
 }
@@ -281,7 +282,16 @@ api.post('/exams', async (c) => {
     db.prepare('INSERT INTO exam_source_filter (exam_id, exam_origin_id) SELECT ?1, value FROM json_each(?2)')
       .bind(examId, JSON.stringify(exam.sourceIds)),
   ];
-  if (exam.questionSetMode === 'fixed') {
+  if (exam.conceptId !== undefined) {
+    // A concept's linked MCQs of the exam's class, in random order.
+    statements.push(db.prepare(
+      `INSERT INTO exam_question (exam_id, position, question_id)
+       SELECT ?1, row_number() OVER (), id
+       FROM (SELECT q.id FROM concept_question AS cq JOIN question AS q ON q.id = cq.question_id
+             WHERE cq.concept_id = ?3 AND q.question_type = 'mcq' AND q.archived_at IS NULL AND q.class_id = ?4
+             ORDER BY random() LIMIT ?2)`,
+    ).bind(examId, exam.questionCount, exam.conceptId, exam.classId));
+  } else if (exam.questionSetMode === 'fixed') {
     statements.push(db.prepare(
       `INSERT INTO exam_question (exam_id, position, question_id)
        SELECT ?1, row_number() OVER (), question_id
