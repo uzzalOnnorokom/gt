@@ -1,8 +1,13 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
-// Question text is plain text. Code in it is shown as a code block when it sits on its own
-// lines (a question like "What does this print?" followed by the program), and `backticks`
-// mark short code inside a sentence. A ``` line also starts or ends a code block.
+// Question and concept text is plain text with a few simple formats:
+// - Code shows as a code block when it sits on its own lines (a question like "What does this print?"
+//   followed by the program), or between ``` lines; `backticks` mark short code inside a sentence.
+// - Lines starting with "- ", "* " or "• " are a bulleted list; "1.", "১.", "i.", "ক)" and the like keep their own
+//   marker as a list item.
+// - Lines starting and ending with "|" are a table; a "|---|---|" line under the first row makes it the heading.
+// - $…$ inside a sentence, and $$…$$ (on its own line, or lines), are equations in LaTeX, drawn by KaTeX.
+// - **bold**.
 // Nothing else is interpreted, so a line is only treated as code when it clearly is.
 
 const BANGLA = /[ঀ-৿]/;
@@ -17,9 +22,17 @@ const CODE_START = new RegExp([
   String.raw`^\s*[A-Za-z_]\w*\(`,
 ].join('|'));
 
+const TABLE_ROW = /^\s*\|.*\|\s*$/;
+const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+const BULLET = /^\s*[-*•]\s+(.*)$/;
+// 1. 1) ১. (১) i. ii) (iv) a) ক) — a marker the writer chose, shown as written.
+const NUMBERED = /^\s*(\(?(?:\d{1,3}|[০-৯]{1,3}|[ivx]{1,5}|[a-h]|[ক-ঢ])[.)])\s+(.*)$/;
+
 /** Whether one line of a multi-line text reads as code rather than a sentence. */
 function isCodeLine(line: string) {
   if (BANGLA.test(line)) return false;
+  // Lines of a table, a list or an equation are not code, though some end in ; or { }.
+  if (TABLE_ROW.test(line) || TABLE_RULE.test(line) || BULLET.test(line) || /^\s*\$\$/.test(line)) return false;
   if (CODE_START.test(line)) return true;
   if (/^(\s{2,}|\t)\S/.test(line)) return true;
   if (/^\s*[{}]\s*;?\s*$/.test(line)) return true;
@@ -27,9 +40,10 @@ function isCodeLine(line: string) {
   return /[;{}]\s*$/.test(line) && !/[?।.!]\s*$/.test(line);
 }
 
-type Block = { code: boolean; text: string };
+type CodeSplit = { code: boolean; text: string };
 
-export function splitCode(text: string): Block[] {
+/** Splits text into code blocks and the text between them. */
+export function splitCode(text: string): CodeSplit[] {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   // A single line is a sentence, even one with code in it; only lines of their own become blocks.
   if (lines.length === 1) return [{ code: false, text }];
@@ -61,27 +75,171 @@ const trimBlankLines = (lines: string[]) => {
   return lines.slice(start, end);
 };
 
-/** Text with `backtick` spans shown as inline code. For options and other one-line text. */
+export type Block =
+  | { kind: 'code'; text: string }
+  | { kind: 'text'; text: string }
+  | { kind: 'math'; tex: string }
+  | { kind: 'list'; items: { marker: string | null; text: string }[] }
+  | { kind: 'table'; head: string[] | null; rows: string[][] };
+
+const cells = (line: string) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+
+/** Splits text into blocks: code, paragraphs, lists, tables and displayed equations. */
+export function textBlocks(text: string): Block[] {
+  const blocks: Block[] = [];
+  for (const part of splitCode(text)) {
+    if (part.code) {
+      blocks.push({ kind: 'code', text: part.text });
+      continue;
+    }
+    const lines = part.text.split('\n');
+    let paragraph: string[] = [];
+    const endParagraph = () => {
+      const joined = paragraph.join('\n').trim();
+      if (joined) blocks.push({ kind: 'text', text: joined });
+      paragraph = [];
+    };
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      // $$ … $$ on one line, or opening a displayed equation that ends at a later $$.
+      const display = /^\s*\$\$(.*)$/.exec(line);
+      if (display) {
+        const rest = display[1];
+        const close = rest.indexOf('$$');
+        let tex: string;
+        if (close >= 0) tex = rest.slice(0, close);
+        else {
+          const body = [rest];
+          while (i + 1 < lines.length && !lines[i + 1].includes('$$')) body.push(lines[++i]);
+          if (i + 1 < lines.length) body.push(lines[++i].slice(0, lines[i].indexOf('$$')));
+          tex = body.join('\n');
+        }
+        endParagraph();
+        if (tex.trim()) blocks.push({ kind: 'math', tex: tex.trim() });
+        continue;
+      }
+      if (TABLE_ROW.test(line) && i + 1 < lines.length && (TABLE_ROW.test(lines[i + 1]) || TABLE_RULE.test(lines[i + 1]))) {
+        endParagraph();
+        const rows: string[][] = [];
+        let head: string[] | null = null;
+        for (; i < lines.length && (TABLE_ROW.test(lines[i]) || TABLE_RULE.test(lines[i])); i++) {
+          if (TABLE_RULE.test(lines[i])) {
+            if (rows.length === 1 && !head) head = rows.pop()!;
+          } else rows.push(cells(lines[i]));
+        }
+        i--;
+        blocks.push({ kind: 'table', head, rows });
+        continue;
+      }
+      const bullet = BULLET.exec(line);
+      const numbered = bullet ? null : NUMBERED.exec(line);
+      if (bullet || numbered) {
+        const item = bullet ? { marker: null, text: bullet[1] } : { marker: numbered![1], text: numbered![2] };
+        const last = blocks[blocks.length - 1];
+        if (paragraph.length === 0 && last?.kind === 'list') last.items.push(item);
+        else {
+          endParagraph();
+          blocks.push({ kind: 'list', items: [item] });
+        }
+        continue;
+      }
+      // A line that is not a list item ends the list, unless it is blank.
+      if (line.trim() === '' && blocks[blocks.length - 1]?.kind === 'list' && paragraph.length === 0) continue;
+      paragraph.push(line);
+    }
+    endParagraph();
+  }
+  return blocks;
+}
+
+// KaTeX is loaded the first time an equation is shown, so pages without one never download it.
+type Katex = typeof import('katex').default;
+let katex: Katex | undefined;
+let loading: Promise<void> | undefined;
+
+function useKatex() {
+  const [, setLoaded] = useState(katex !== undefined);
+  useEffect(() => {
+    if (katex) return;
+    let live = true;
+    loading ??= Promise.all([import('katex'), import('katex/dist/katex.min.css')]).then(([module]) => {
+      katex = module.default;
+    });
+    loading.then(() => live && setLoaded(true), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  return katex;
+}
+
+/** An equation in LaTeX. It shows as typed until KaTeX has loaded, and stays so if it does not parse. */
+export function MathText({ tex, display = false }: { tex: string; display?: boolean }) {
+  const k = useKatex();
+  if (!k) return <span className={display ? 'math math-display math-raw' : 'math math-raw'}>{tex}</span>;
+  // trust is off, so commands such as \href and \htmlData are refused; the output is KaTeX's own markup.
+  const html = k.renderToString(tex, { displayMode: display, throwOnError: false, output: 'htmlAndMathml', trust: false });
+  return <span className={display ? 'math math-display' : 'math'} dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+// `code`, $math$ (no space just inside the $ signs, and no digit after the closing one, so "$5 and $10" stays text),
+// \( math \) and **bold**.
+const INLINE = /`([^`\n]+)`|\$(?!\s)([^$\n]*?[^\s\\$])\$(?!\d)|\\\((.+?)\\\)|\*\*(?!\s)([^*\n]+?)\*\*/g;
+
+/** Text with `code`, $equations$ and **bold** inside it. For options and other one-line text, and paragraphs. */
 export function InlineText({ text }: { text: string }) {
   const parts: ReactNode[] = [];
-  const re = /`([^`\n]+)`/g;
   let at = 0;
-  for (let m = re.exec(text); m; m = re.exec(text)) {
+  INLINE.lastIndex = 0;
+  for (let m = INLINE.exec(text); m; m = INLINE.exec(text)) {
     if (m.index > at) parts.push(text.slice(at, m.index));
-    parts.push(<code key={m.index} className="inline-code">{m[1]}</code>);
+    if (m[1] !== undefined) parts.push(<code key={m.index} className="inline-code">{m[1]}</code>);
+    else if (m[2] !== undefined || m[3] !== undefined) parts.push(<MathText key={m.index} tex={m[2] ?? m[3]} />);
+    else parts.push(<strong key={m.index}>{m[4]}</strong>);
     at = m.index + m[0].length;
   }
   if (at < text.length) parts.push(text.slice(at));
   return <>{parts}</>;
 }
 
-/** A question's prompt or explanation: sentences as paragraphs, code lines as code blocks. */
+/** A question's prompt or explanation, or a concept: paragraphs, code blocks, lists, tables and equations. */
 export function QuestionText({ text, className }: { text: string; className?: string }) {
   return (
     <div className={className ? `question-text ${className}` : 'question-text'}>
-      {splitCode(text).map((b, i) => (b.code
-        ? <pre key={i} className="code-block"><code>{b.text}</code></pre>
-        : <p key={i}><InlineText text={b.text} /></p>))}
+      {textBlocks(text).map((b, i) => {
+        switch (b.kind) {
+          case 'code':
+            return <pre key={i} className="code-block"><code>{b.text}</code></pre>;
+          case 'math':
+            return <div key={i} className="math-block"><MathText tex={b.tex} display /></div>;
+          case 'list':
+            return (
+              <ul key={i} className={b.items.some((x) => x.marker) ? 'text-list marked' : 'text-list'}>
+                {b.items.map((item, j) => (
+                  <li key={j}>
+                    {item.marker && <span className="list-marker">{item.marker}</span>}
+                    <span><InlineText text={item.text} /></span>
+                  </li>
+                ))}
+              </ul>
+            );
+          case 'table':
+            return (
+              <div key={i} className="table-scroll">
+                <table className="text-table">
+                  {b.head && (
+                    <thead><tr>{b.head.map((c, j) => <th key={j}><InlineText text={c} /></th>)}</tr></thead>
+                  )}
+                  <tbody>
+                    {b.rows.map((row, j) => <tr key={j}>{row.map((c, k) => <td key={k}><InlineText text={c} /></td>)}</tr>)}
+                  </tbody>
+                </table>
+              </div>
+            );
+          default:
+            return <p key={i}><InlineText text={b.text} /></p>;
+        }
+      })}
     </div>
   );
 }

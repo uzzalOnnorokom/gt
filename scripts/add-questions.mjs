@@ -40,7 +40,8 @@ const hashOf = (type, prompt, options) => createHash('sha256')
     .update(JSON.stringify([type, false, false, normalize(prompt), (options ?? []).map(normalize).sort()]))
     .digest('hex');
 
-// The site shows text as it is, so LaTeX and Markdown would show as raw symbols.
+// The site draws $equations$, lists, tables and **bold**, but LaTeX left outside $ signs, or a Markdown heading,
+// would show as raw symbols; code and equations are taken out before checking.
 // Keep in step with src/client/markup.ts, which warns about the same patterns on the site.
 // "block" patterns are never right in a question; a bare caret only warns, since C and
 // similar code use ^ for XOR.
@@ -48,15 +49,20 @@ const MARKUP = [
     { level: 'block', what: 'LaTeX command', re: /\\(?:d?frac|tfrac|text|mathrm|mathbf|times|div|cdot|cdots|ldots|approx|sqrt|left|right|sum|prod|pm|mp|leq?|geq?|neq?|infty|alpha|beta|gamma|delta|Delta|theta|lambda|mu|pi|sigma|overline|underline|quad|qquad|rightarrow|Rightarrow|implies|therefore|because|circ|%)(?![a-zA-Z])/ },
     { level: 'block', what: 'LaTeX ^{…} or _{…}', re: /[\^_]\{/ },
     { level: 'block', what: 'LaTeX $…$ math', re: /\$(?!\{)[^$\n]*[\\^][^$\n]*\$/ },
-    { level: 'block', what: 'Markdown **bold**', re: /(?:^|\s)\*\*[^*\s][^*\n]*?\*\*(?=$|[\s।,.:;!?)])/m },
     { level: 'block', what: 'Markdown heading', re: /^#{2,6}\s/m },
     { level: 'warn', what: 'caret power such as x^2 (write x²)', re: /[0-9a-zA-Z)\]]\^[0-9a-zA-Z(]/ },
 ];
 const warnings = [];
 const checkMarkup = (where, field, text) => {
     if (typeof text !== 'string') return;
+    const plain = text
+        .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+        .replace(/`[^`\n]*`/g, ' ')
+        .replace(/\$\$[\s\S]*?\$\$/g, ' ')
+        .replace(/\$(?!\s)[^$\n]*?[^\s\\$]\$(?!\d)/g, ' ')
+        .replace(/\\\(.+?\\\)/g, ' ');
     for (const m of MARKUP) {
-        const found = text.match(m.re);
+        const found = plain.match(m.re);
         if (!found) continue;
         const message = `${field} has ${m.what}: "${found[0].trim()}"`;
         if (m.level === 'block' && !allowMarkup) fail(where, message);

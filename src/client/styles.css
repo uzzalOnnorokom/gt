@@ -1254,3 +1254,17 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .concept-preview { border-top: 1px dashed var(--border); padding-top: 0.75rem; display: grid; gap: 0.5rem; }
 .concept-preview h2, .concept-draft-title { margin: 0; font-size: 1.05rem; }
 .markup-editor { display: grid; gap: 0.75rem; margin-bottom: 1rem; }
+
+/* Lists, tables and equations in question and concept text (questionText.tsx) */
+.question-text .text-list { margin: 0; padding-left: 1.4rem; white-space: normal; display: grid; gap: 0.2rem; }
+.question-text .text-list.marked { list-style: none; padding-left: 0.2rem; }
+.question-text .text-list.marked li { display: flex; gap: 0.45rem; }
+.list-marker { flex: none; min-width: 1.6rem; color: var(--muted); }
+.table-scroll { overflow-x: auto; max-width: 100%; }
+.text-table { border-collapse: collapse; white-space: normal; font-size: 0.92em; min-width: 50%; }
+.text-table th, .text-table td { border: 1px solid var(--border); padding: 0.35rem 0.6rem; text-align: left; vertical-align: top; }
+.text-table th { background: var(--surface-2); font-weight: 600; }
+.math { white-space: normal; }
+.math-block { overflow-x: auto; white-space: normal; text-align: center; }
+.math-raw { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.9em; }
+.print-sheet .text-table th { background: #f4f4f4; }
