@@ -45,7 +45,7 @@ export function ConceptsPage({ query, canEdit }: { query: URLSearchParams; canEd
           </div>
         )}
       </div>
-      <div className="card filters">
+      <div className="card concept-filters">
         {classes && (
           <PlacementSelect classes={classes} value={placement} classRequired={false}
             onChange={(p) => go({ class: p.classId, subject: p.subjectId, chapter: p.chapterId })} />
@@ -300,16 +300,16 @@ function ConceptForm({ classes, topics, initial, cancelHref }: {
   };
 
   return (
-    <form className="card form concept-form" onSubmit={submit}>
+    <form className="card form-card concept-form" onSubmit={submit}>
       <PlacementSelect classes={classes} value={placement} onChange={setPlacement} />
       <label className="field">
         <span>{t('conceptTitle')}</span>
-        <input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input type="text" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
       </label>
       <label className="field">
         <span>{t('conceptBody')}</span>
         <textarea required rows={14} className="concept-textarea" value={body} onChange={(e) => setBody(e.target.value)} />
-        <span className="muted small">{t('conceptBodyHint')}</span>
+        <small className="muted">{t('conceptBodyHint')}</small>
       </label>
       <div className="field">
         <span>{t('navBankTopics')}</span>
