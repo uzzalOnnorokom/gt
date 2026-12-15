@@ -1190,6 +1190,8 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .search-row { display: flex; gap: 0.6rem; align-items: stretch; margin-bottom: 0.75rem; }
 .search-row input[type='search'] { flex: 1; min-width: 0; font-size: 1rem; }
 .search-row .btn { flex: none; white-space: nowrap; }
+.page-size-field { display: flex; align-items: center; gap: 0.4rem; flex: none; }
+.page-size-field input { width: 5rem; }
 .btn.disabled { opacity: 0.5; pointer-events: none; }
 @media (max-width: 600px) {
   .search-row { flex-direction: column; }

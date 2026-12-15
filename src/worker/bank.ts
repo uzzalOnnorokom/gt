@@ -50,6 +50,7 @@ function menusFor(method: string, path: string): BankMenu[] | 'anyone' {
 }
 
 const PAGE_SIZE = 20;
+const MAX_PAGE_SIZE = 100;
 
 export const routeId = (value: string) => (/^\d+$/.test(value) ? Number(value) : null);
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -327,6 +328,8 @@ function questionFilter(query: Record<string, string>, scope: string | null) {
 bank.get('/questions', async (c) => {
   const query = c.req.query();
   const page = Math.max(1, Number.parseInt(query.page ?? '1', 10) || 1);
+  // ?size= questions per page, up to 100.
+  const size = Math.min(MAX_PAGE_SIZE, Math.max(1, Number.parseInt(query.size ?? '', 10) || PAGE_SIZE));
   const { where, params } = questionFilter(query, await classScope(c));
   const [rows, count] = await c.env.DB.batch<any>([
     c.env.DB.prepare(
@@ -343,7 +346,7 @@ bank.get('/questions', async (c) => {
        LEFT JOIN chapter AS h ON h.id = q.chapter_id
        ${where}
        ORDER BY q.id DESC LIMIT ?12 OFFSET ?13`,
-    ).bind(...params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
+    ).bind(...params, size, (page - 1) * size),
     c.env.DB.prepare(`SELECT count(*) AS n FROM question AS q ${where}`).bind(...params),
   ]);
   const body: QuestionPage = {
@@ -361,7 +364,7 @@ bank.get('/questions', async (c) => {
     })),
     total: count.results[0].n,
     page,
-    pageSize: PAGE_SIZE,
+    pageSize: size,
   };
   return c.json(body);
 });

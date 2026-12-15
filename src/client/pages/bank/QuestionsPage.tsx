@@ -7,16 +7,30 @@ import { useI18n } from '../../i18n';
 import { href, navigate } from '../../router';
 import { sourceName } from './SourcesPage';
 
-const SEARCH_DELAY_MS = 350;
+const DEFAULT_PAGE_SIZE = 10;
+const MAX_PAGE_SIZE = 100;
 
+/**
+ * The bank's questions. Nothing loads until the admin searches: opening the page with no filters in the address
+ * shows only the filters, and the Search button applies the text and the page size. A link with filters
+ * (from a question's or subject's page) loads at once.
+ */
 export function QuestionsPage({ query, canEdit }: { query: URLSearchParams; canEdit: boolean }) {
   const { t, num } = useI18n();
   const queryKey = query.toString();
-  const { data: page, error, reload } = useLoad(() => api.bank.questions(query), [queryKey]);
+  const searched = queryKey !== '';
+  const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Number(query.get('size')) || DEFAULT_PAGE_SIZE));
+  const { data: page, error, reload } = useLoad(() => {
+    if (!searched) return Promise.resolve(null);
+    const asked = new URLSearchParams(query);
+    asked.set('size', String(pageSize));
+    return api.bank.questions(asked);
+  }, [queryKey]);
   const { data: classes, reload: reloadClasses } = useLoad(api.bank.classes);
   const { data: topics } = useLoad(api.bank.topics);
   const { data: sources } = useLoad(api.bank.sources);
   const [search, setSearch] = useState(query.get('search') ?? '');
+  const [size, setSize] = useState(String(pageSize));
   const [selected, setSelected] = useState<number[]>([]);
   const [moving, setMoving] = useState(false);
 
@@ -24,6 +38,13 @@ export function QuestionsPage({ query, canEdit }: { query: URLSearchParams; canE
 
   const setFilters = (change: Record<string, string | number | null>) =>
     navigate('/bank/questions', { ...Object.fromEntries(query), ...change, page: null });
+  const goToPage = (p: number) => navigate('/bank/questions', { ...Object.fromEntries(query), page: p > 1 ? p : null });
+  const runSearch = (event: FormEvent) => {
+    event.preventDefault();
+    const n = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.round(Number(size)) || DEFAULT_PAGE_SIZE));
+    setSize(String(n));
+    setFilters({ search: search.trim() || null, size: n });
+  };
   const setFilter = (key: string, value: string | number | null) => setFilters({ [key]: value });
   const idsOf = (key: string) => (query.get(key) ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n !== 0);
   const setIds = (key: string, ids: number[]) => setFilter(key, ids.join(','));
@@ -66,13 +87,6 @@ export function QuestionsPage({ query, canEdit }: { query: URLSearchParams; canE
     ...chip('source', sourceIds, sourceItems),
   ].filter((c) => c.label);
 
-  useEffect(() => {
-    if (search === (query.get('search') ?? '')) return;
-    const timer = setTimeout(() => setFilter('search', search.trim()), SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search]);
-
   const pageIds = page?.items.map((q) => q.id) ?? [];
   const toggle = (id: number) => setSelected(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
 
@@ -86,9 +100,14 @@ export function QuestionsPage({ query, canEdit }: { query: URLSearchParams; canE
         {canEdit && <a className="btn primary" href="#/bank/questions/new">+ {t('newQuestion')}</a>}
       </div>
 
-      <div className="search-row">
+      <form className="search-row" onSubmit={runSearch}>
         <input type="search" placeholder={t('searchQuestions')} aria-label={t('searchQuestions')}
           value={search} onChange={(e) => setSearch(e.target.value)} />
+        <label className="page-size-field">
+          <span className="muted small">{t('perPageLabel')}</span>
+          <input type="number" min={1} max={MAX_PAGE_SIZE} value={size} onChange={(e) => setSize(e.target.value)} />
+        </label>
+        <button type="submit" className="btn primary">{t('search')}</button>
         {/* The typed text goes into the PDF even before the list has caught up with it. */}
         <a
           className={page && page.total > 0 ? 'btn' : 'btn disabled'}
@@ -97,7 +116,7 @@ export function QuestionsPage({ query, canEdit }: { query: URLSearchParams; canE
         >
           🖨 {t('printPdfN', { n: page?.total ?? 0 })}
         </a>
-      </div>
+      </form>
 
       <div className="toolbar filters">
         <select value={classId ?? ''} onChange={(e) => setFilters({ class: e.target.value, subject: null, chapter: null, stopic: null })}>
@@ -169,7 +188,7 @@ export function QuestionsPage({ query, canEdit }: { query: URLSearchParams; canE
             </button>
           ))}
           <button type="button" className="link small" onClick={() => navigate('/bank/questions', {
-            search: query.get('search'), type: query.get('type'), status: query.get('status'), class: query.get('class'),
+            search: query.get('search'), type: query.get('type'), status: query.get('status'), class: query.get('class'), size: query.get('size'),
           })}>
             {t('clearFilters')}
           </button>
@@ -192,7 +211,8 @@ export function QuestionsPage({ query, canEdit }: { query: URLSearchParams; canE
         </div>
       )}
 
-      {error ? <LoadError onRetry={reload} /> : !page ? <Loading /> : page.items.length === 0 ? (
+      {!searched ? <div className="empty"><p>{t('questionsSearchFirst')}</p></div>
+        : error ? <LoadError onRetry={reload} /> : !page ? <Loading /> : page.items.length === 0 ? (
         <div className="empty"><p>{t('noQuestions')}</p></div>
       ) : (
         <>
@@ -224,7 +244,7 @@ export function QuestionsPage({ query, canEdit }: { query: URLSearchParams; canE
               </li>
             ))}
           </ul>
-          <Pagination page={page.page} pageSize={page.pageSize} total={page.total} onPage={(p) => setFilter('page', p)} />
+          <Pagination page={page.page} pageSize={page.pageSize} total={page.total} onPage={goToPage} />
         </>
       )}
 
