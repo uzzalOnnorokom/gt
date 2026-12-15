@@ -439,7 +439,7 @@ export function AddConceptsPage() {
         </div>
       </div>
       {preview && preview.stray.length > 0 && (
-        <div className="notice warn small">{t('conceptStrayLines', { v: preview.stray.slice(0, 10).join(', ') })}</div>
+        <div className="notice info small">{t('conceptStrayLines', { v: preview.stray.slice(0, 10).join(', ') })}</div>
       )}
       {preview && (preview.concepts.length === 0
         ? <div className="notice warn">{t('noConceptsParsed')}</div>

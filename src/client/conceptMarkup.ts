@@ -86,12 +86,21 @@ export function parseConcepts(text: string, place: ConceptPlace = { class: '', s
  */
 function fromAiTool(lines: string[]): string[] {
   const out = [...lines];
-  const filled = out.map((l, i) => (l.trim() ? i : -1)).filter((i) => i >= 0);
-  const first = filled[0];
-  const last = filled[filled.length - 1];
-  if (filled.length > 1 && /^\s*`{3,}\s*[\w-]*\s*$/.test(out[first]) && /^\s*`{3,}\s*$/.test(out[last])) {
-    out[first] = '';
-    out[last] = '';
+  // The guide's wrapper is four or more backticks, which some tools write as \`\`\`\`. What the tool says outside it
+  // ("Here is the format…", a closing note) is not part of any concept, so it is blanked out.
+  const wrappers = out.map((l, i) => (/^\s*(?:\\?`){4,}\s*[\w-]*\s*$/.test(l) ? i : -1)).filter((i) => i >= 0);
+  if (wrappers.length >= 2) {
+    const [first, last] = [wrappers[0], wrappers[wrappers.length - 1]];
+    for (let i = 0; i < out.length; i++) if (i <= first || i >= last) out[i] = '';
+  } else {
+    // A plain ``` block around the whole answer.
+    const filled = out.map((l, i) => (l.trim() ? i : -1)).filter((i) => i >= 0);
+    const first = filled[0];
+    const last = filled[filled.length - 1];
+    if (filled.length > 1 && /^\s*`{3,}\s*[\w-]*\s*$/.test(out[first]) && /^\s*`{3,}\s*$/.test(out[last])) {
+      out[first] = '';
+      out[last] = '';
+    }
   }
   let inCode = false;
   return out.map((line) => {
@@ -101,6 +110,8 @@ function fromAiTool(lines: string[]): string[] {
     }
     if (inCode) return line;
     return line
+      // A Markdown line break ("text\" at the end of a line) shows as a stray backslash.
+      .replace(/([^\\])\\$/, '$1')
       .replace(/^\s*\\\[\s*$|^\s*\\\]\s*$/, '$$$$')
       .replace(/\\\[(.+?)\\\]/g, '$$$$$1$$$$')
       .replace(/\\\((.+?)\\\)/g, (_, tex: string) => `$${tex.trim()}$`);

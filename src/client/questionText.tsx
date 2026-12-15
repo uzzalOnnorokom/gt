@@ -217,12 +217,13 @@ const INLINE = /`([^`\n]+)`|\$(?!\s)([^$\n]*?[^\s\\$])\$(?!\d)|\\\((.+?)\\\)|\*\
 export function InlineText({ text }: { text: string }) {
   const parts: ReactNode[] = [];
   let at = 0;
-  INLINE.lastIndex = 0;
-  for (let m = INLINE.exec(text); m; m = INLINE.exec(text)) {
+  const re = new RegExp(INLINE);
+  for (let m = re.exec(text); m; m = re.exec(text)) {
     if (m.index > at) parts.push(text.slice(at, m.index));
     if (m[1] !== undefined) parts.push(<code key={m.index} className="inline-code">{m[1]}</code>);
     else if (m[2] !== undefined || m[3] !== undefined) parts.push(<MathText key={m.index} tex={m[2] ?? m[3]} />);
-    else parts.push(<strong key={m.index}>{m[4]}</strong>);
+    // Bold text may hold `code` or an equation of its own.
+    else parts.push(<strong key={m.index}><InlineText text={m[4]} /></strong>);
     at = m.index + m[0].length;
   }
   if (at < text.length) parts.push(text.slice(at));
