@@ -9,8 +9,9 @@
 //   রেওয়ামিল হলো …                 then its text, kept as written (code fences too), up to the next
 //                                    "## " line, a "---" line or an @ line
 //
-// The page sends each concept as named cells (class, subject, chapter, tags, title, body); the server matches
-// the names against the site's, as it does for questions.
+// Usually the page picks the class, subject, chapter and tags, given here as defaults, so AI-written markup is only
+// titles and text; @ lines in the markup still win. The page sends each concept as named cells (class, subject,
+// chapter, tags, title, body); the server matches the names against the site's, as it does for questions.
 
 import type { ConceptDraftRow } from '../shared/types';
 
@@ -21,10 +22,16 @@ const DIRECTIVES: Record<string, 'class' | 'subject' | 'chapter' | 'tags'> = {
   tags: 'tags', tag: 'tags', 'ট্যাগ': 'tags',
 };
 
-/** Reads markup into concepts. Text before the first title is returned as strayLines (1-based line numbers). */
-export function parseConcepts(text: string): { concepts: ParsedConcept[]; strayLines: number[] } {
+export type ConceptPlace = { class: string; subject: string; chapter: string; tags: string };
+
+/**
+ * Reads markup into concepts, placed where the page says until an @ line says otherwise.
+ * Text before the first title is returned as strayLines (1-based line numbers).
+ */
+export function parseConcepts(text: string, place: ConceptPlace = { class: '', subject: '', chapter: '', tags: '' }):
+  { concepts: ParsedConcept[]; strayLines: number[] } {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  const shared = { class: '', subject: '', chapter: '', tags: '' };
+  const shared = { ...place };
   const concepts: ParsedConcept[] = [];
   const strayLines: number[] = [];
   let current: { line: number; title: string; body: string[]; place: typeof shared } | null = null;
@@ -82,11 +89,7 @@ export function conceptToMarkup(cells: Record<string, string>) {
   return [...lines, '', `## ${cells.title}`, cells.body, ''].join('\n');
 }
 
-export const CONCEPT_SAMPLE = `@class: Class 11
-@subject: হিসাববিজ্ঞান
-@chapter: ৪র্থ অধ্যায়: রেওয়ামিল (Trial Balance)
-
-## রেওয়ামিল কী
+export const CONCEPT_SAMPLE = `## রেওয়ামিল কী
 রেওয়ামিল হলো খতিয়ানের সব হিসাবের ডেবিট ও ক্রেডিট উদ্বৃত্তের তালিকা।
 এর উদ্দেশ্য হিসাবের গাণিতিক নির্ভুলতা যাচাই করা:
 $$\\sum \\text{Debit} = \\sum \\text{Credit}$$
@@ -103,30 +106,25 @@ $$\\sum \\text{Debit} = \\sum \\text{Credit}$$
 - পরিপূরক ভুল
 `;
 
-/** Instructions to give an AI tool, so the concepts it writes paste straight into the Add concepts page. */
+/**
+ * Instructions to give an AI tool, so the concepts it writes paste straight into the Add concepts page. It holds no
+ * names from the site, which keeps the prompt short: the page picks where the concepts go.
+ */
 export const CONCEPT_GUIDE = `# পরীক্ষাঘর — Concept লেখার নিয়ম
 
-তুমি পরীক্ষার্থীদের জন্য ছোট ছোট concept (ধারণা) লিখবে। প্রতিটা concept একটা বিষয় সহজ ভাষায় বোঝাবে।
-নিচের ফরম্যাটে লিখবে, এর বাইরে কোনো ভূমিকা বা শেষের মন্তব্য দেবে না।
+তুমি পরীক্ষার্থীদের জন্য concept (ধারণা) লিখবে: প্রতিটা একটা বিষয় সহজ ভাষায় বোঝাবে, দরকার হলে উদাহরণ, সূত্র, টেবিল বা শর্টকাট দিয়ে। ভেতরটা নিজের মতো সাজাও, শুধু নিচের ফরম্যাট মানবে। শুরুতে বা শেষে কোনো ভূমিকা বা মন্তব্য দেবে না।
 
-## ফরম্যাট
-
-1. শুরুতে জায়গা ঠিক করো, প্রতিটা নিজের লাইনে:
-   @class: <class-এর নাম>
-   @subject: <subject-এর নাম>      (ঐচ্ছিক)
-   @chapter: <অধ্যায়ের নাম>         (ঐচ্ছিক; subject ছাড়া দেওয়া যাবে না)
-   @tags: <tag-slug>, <tag-slug>     (ঐচ্ছিক)
-   এগুলো পরের সব concept-এ খাটে, যতক্ষণ না আবার বদলাও।
-2. প্রতিটা concept শুরু হয় "## " দিয়ে শিরোনাম লিখে। একই class-এ দুটো concept-এর শিরোনাম এক হবে না।
-3. শিরোনামের নিচে ব্যাখ্যা। ফাঁকা লাইন দিয়ে অনুচ্ছেদ আলাদা করা যায়। সাইট এগুলো সাজিয়ে দেখায়:
-   - তালিকা: প্রতিটা আইটেম আলাদা লাইনে "- " দিয়ে; ক্রমিক হলে "1." "2." বা "১." "২."।
+1. প্রতিটা concept শুরু হয় আলাদা লাইনে "## " দিয়ে শিরোনাম লিখে। শিরোনামগুলো আলাদা আলাদা হবে।
+2. শিরোনামের নিচে ব্যাখ্যা। ফাঁকা লাইন দিয়ে অনুচ্ছেদ আলাদা করা যায়।
+   - তালিকা: প্রতিটা আইটেম আলাদা লাইনে "- " দিয়ে; ক্রমিক হলে "1." "2."।
    - টেবিল: প্রতিটা সারি | দিয়ে শুরু ও শেষ, প্রথম সারির পরে |---|---| লাইন।
    - সমীকরণ: LaTeX, দুটো $ চিহ্নের ভেতরে, যেমন $\\frac{a}{b}$ বা $x^{2}$; বড় সমীকরণ আলাদা লাইনে $$ ... $$।
-     $ চিহ্নের ঠিক ভেতরে স্পেস দেবে না, আর টাকার চিহ্ন হিসেবে $ লিখবে না।
+     \\( \\) বা \\[ \\] দেবে না। $ চিহ্নের ঠিক ভেতরে স্পেস দেবে না, আর টাকার চিহ্ন হিসেবে $ লিখবে না।
    - কোড: \`\`\` লাইন দিয়ে কোড-বক্স; বাক্যের ভেতরের ছোট কোড একটা backtick দিয়ে, যেমন \`x++\`।
    - জোর দিতে **মোটা লেখা**।
-4. "## " শুধু concept-এর শিরোনামের জন্য; ব্যাখ্যার ভেতরে "#" দিয়ে শিরোনাম বা "---" লাইন দেবে না।
-5. নাম হুবহু নিচের তালিকা থেকে নেবে। তালিকায় নেই এমন class, subject, অধ্যায় বা tag বানাবে না।
+3. "## " শুধু শিরোনামের জন্য। ব্যাখ্যার ভেতরে "#" দিয়ে শিরোনাম, "---" লাইন বা "@" দিয়ে শুরু লাইন দেবে না।
+4. class, subject, অধ্যায় বা tag লিখবে না; সেগুলো সাইটে বাছা হয়।
+5. হিসাব থাকলে নিজে আবার মিলিয়ে নাও।
 
 ## উদাহরণ
 

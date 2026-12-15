@@ -3,11 +3,10 @@ import type { BankTopic, ClassNode, ConceptDetail, ConceptDraftCheck, ConceptInp
 import { api, ApiError } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
 import { MultiSelect, Pagination, PlacementSelect, placementText, type Placement } from '../components';
-import { CONCEPT_GUIDE, CONCEPT_SAMPLE, parseConcepts, type ParsedConcept } from '../conceptMarkup';
+import { CONCEPT_GUIDE, CONCEPT_SAMPLE, type ConceptPlace, parseConcepts, type ParsedConcept } from '../conceptMarkup';
 import { useConfirm } from '../confirm';
 import { useI18n } from '../i18n';
 import { findMarkup } from '../markup';
-import { siteNames } from '../markupGuide';
 import { InlineText, QuestionText } from '../questionText';
 import { href, navigate } from '../router';
 import { MarkupWarning } from './bank/QuestionFormPage';
@@ -336,6 +335,7 @@ function ConceptForm({ classes, topics, initial, cancelHref }: {
 // Add concepts in markup: preview each as the site will show it, then save the good ones.
 
 const MARKUP_KEY = 'examghor.addconcepts.markup';
+const PLACE_KEY = 'examghor.addconcepts.place';
 const CHECK_BATCH = 50;
 const SAVE_BATCH = 25;
 
@@ -350,27 +350,44 @@ export function AddConceptsPage() {
       return '';
     }
   });
+  // Where the concepts go, picked here so the markup (and the guide given to an AI tool) needs no names.
+  const [placement, setPlacement] = useState<Placement & { topicIds: number[] }>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(PLACE_KEY) ?? '') as Placement & { topicIds: number[] };
+    } catch {
+      return { classId: null, subjectId: null, chapterId: null, topicIds: [] };
+    }
+  });
   const [preview, setPreview] = useState<{ id: number; concepts: ParsedConcept[]; stray: number[] } | null>(null);
   const [copied, setCopied] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     try {
       localStorage.setItem(MARKUP_KEY, text);
+      localStorage.setItem(PLACE_KEY, JSON.stringify(placement));
     } catch {
       // Drafts are a convenience; without storage they last until the page closes.
     }
-  }, [text]);
+  }, [text, placement]);
 
   if (error) return <LoadError onRetry={reload} />;
   if (!data) return <Loading />;
   const [classes, topics] = data;
 
+  const klass = classes.find((k) => k.id === placement.classId);
+  const subject = klass?.subjects.find((s) => s.id === placement.subjectId);
+  const place: ConceptPlace = {
+    class: klass?.name ?? '',
+    subject: subject?.name ?? '',
+    chapter: subject?.chapters.find((h) => h.id === placement.chapterId)?.name ?? '',
+    tags: topics.filter((x) => placement.topicIds.includes(x.id)).map((x) => x.slug).join(', '),
+  };
   const show = () => {
-    const parsed = parseConcepts(text);
+    const parsed = parseConcepts(text, place);
     setPreview({ id: Date.now(), concepts: parsed.concepts, stray: parsed.strayLines });
   };
   const copyGuide = async () => {
-    await navigator.clipboard.writeText(CONCEPT_GUIDE + siteNames(classes, topics));
+    await navigator.clipboard.writeText(CONCEPT_GUIDE);
     setCopied(true);
   };
   const goToLine = (line: number) => {
@@ -397,6 +414,17 @@ export function AddConceptsPage() {
         <div>
           <h1>{t('addConceptsMarkup')}</h1>
           <p className="muted small">{t('conceptMarkupHint')}</p>
+        </div>
+      </div>
+      <div className="card concept-filters">
+        <strong>{t('conceptsGoTo')}</strong>
+        <PlacementSelect classes={classes} value={placement} classRequired={false}
+          onChange={(p) => { setPlacement({ ...placement, ...p }); setPreview(null); }} />
+        <div className="field">
+          <span>{t('navBankTopics')}</span>
+          <MultiSelect label={t('navBankTopics')} allLabel={t('noneOption')} searchLabel={t('searchTopics')}
+            items={topics.map((x) => ({ id: x.id, label: x.name }))} selected={placement.topicIds}
+            onChange={(topicIds) => { setPlacement({ ...placement, topicIds }); setPreview(null); }} />
         </div>
       </div>
       <div className="markup-editor">
@@ -531,7 +559,7 @@ function ConceptDraftPreview({ concepts, onGoToLine, onReplace }: {
                   {check?.problems.map((p) => <li key={p} className="issue bad">{t(`conceptProblem_${p as 'title'}`)}</li>)}
                   {check?.notes.map((n) => (
                     <li key={`${n.code}-${n.value}`} className="issue bad">
-                      {t(`draftNote_${n.code as Exclude<typeof n.code, 'unknown_type'>}`, { v: n.value })}
+                      {n.code === 'missing_class' ? t('conceptNoClass') : t(`draftNote_${n.code as Exclude<typeof n.code, 'unknown_type'>}`, { v: n.value })}
                       {n.suggestion && (
                         <>
                           {' '}{t('draftSuggest', { v: n.suggestion })}
