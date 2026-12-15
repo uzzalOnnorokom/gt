@@ -173,6 +173,33 @@ function useKatex() {
   return katex;
 }
 
+/**
+ * The equations in these texts that would show wrong: ones KaTeX cannot read, and fractions written without braces
+ * past two digits ("\frac615" for \frac{6}{15}), which is how LaTeX looks when an AI tool's answer loses its braces.
+ */
+export async function brokenMath(texts: string[]): Promise<string[]> {
+  const spans: string[] = [];
+  for (const text of texts) {
+    const plain = text.replace(/```[\s\S]*?(?:```|$)/g, ' ').replace(/`[^`\n]*`/g, ' ');
+    const display = /\$\$([\s\S]*?)\$\$/g;
+    for (let m = display.exec(plain); m; m = display.exec(plain)) spans.push(m[1]);
+    const rest = plain.replace(/\$\$[\s\S]*?\$\$/g, ' ');
+    const inline = /\$(?!\s)([^$\n]*?[^\s\\$])\$(?!\d)|\\\((.+?)\\\)/g;
+    for (let m = inline.exec(rest); m; m = inline.exec(rest)) spans.push(m[1] ?? m[2]);
+  }
+  if (!spans.length) return [];
+  const k = (await import('katex')).default;
+  return [...new Set(spans.filter((tex) => {
+    if (/\\d?frac\s*[0-9]{3,}/.test(tex)) return true;
+    try {
+      k.renderToString(tex, { throwOnError: true, strict: 'ignore' });
+      return false;
+    } catch {
+      return true;
+    }
+  }))];
+}
+
 /** An equation in LaTeX. It shows as typed until KaTeX has loaded, and stays so if it does not parse. */
 export function MathText({ tex, display = false }: { tex: string; display?: boolean }) {
   const k = useKatex();

@@ -7,7 +7,7 @@ import { useConfirm } from '../../confirm';
 import { useI18n } from '../../i18n';
 import { findMarkupIssues } from '../../markup';
 import { guideWithNames, MARKUP_GUIDE } from '../../markupGuide';
-import { InlineText, QuestionText } from '../../questionText';
+import { brokenMath, InlineText, QuestionText } from '../../questionText';
 import { type MarkupWarning, parseMarkup, toMarkup } from '../../questionMarkup';
 import { navigate } from '../../router';
 
@@ -447,6 +447,8 @@ function DraftPreview({ drafts, onGoToLine, onReplace, onSaved }: {
   const { t, num } = useI18n();
   const ask = useConfirm();
   const [checks, setChecks] = useState<Map<number, DraftCheck> | null>(null);
+  // Equations that would show wrong, for each draft.
+  const [broken, setBroken] = useState<Map<number, string[]>>(new Map());
   const [failed, setFailed] = useState(false);
   const [left, setLeft] = useState<Set<number>>(new Set());
   const [saved, setSaved] = useState<Map<number, number>>(new Map());
@@ -457,6 +459,9 @@ function DraftPreview({ drafts, onGoToLine, onReplace, onSaved }: {
   useEffect(() => {
     let live = true;
     (async () => {
+      const math = new Map<number, string[]>();
+      for (const d of drafts) math.set(d.rowNumber, await brokenMath(Object.values(d.cells)));
+      if (live) setBroken(math);
       const found = new Map<number, DraftCheck>();
       for (let i = 0; i < drafts.length; i += CHECK_BATCH) {
         const rows: DraftRow[] = drafts.slice(i, i + CHECK_BATCH).map((d) => ({ rowNumber: d.rowNumber, cells: d.cells }));
@@ -477,7 +482,8 @@ function DraftPreview({ drafts, onGoToLine, onReplace, onSaved }: {
       const texts = Object.entries(d.cells).filter(([k]) => k === 'question' || k === 'answer' || k === 'explanation' || k.startsWith('option_')).map(([, v]) => v);
       const markup = findMarkupIssues(texts);
       const blockingNotes = (check?.notes ?? []).filter((n) => n.code !== 'unknown_type');
-      const errors = (check?.problems.length ?? 0) + blockingNotes.length + (markup.block ? 1 : 0);
+      const math = broken.get(d.rowNumber) ?? [];
+      const errors = (check?.problems.length ?? 0) + blockingNotes.length + (markup.block ? 1 : 0) + math.length;
       let repeatOf: number | undefined;
       for (const h of check?.hashes ?? []) {
         if (firstWith.has(h)) repeatOf ??= firstWith.get(h);
@@ -487,9 +493,9 @@ function DraftPreview({ drafts, onGoToLine, onReplace, onSaved }: {
         : errors ? 'bad' : check?.duplicateOf ? 'duplicate' : repeatOf ? 'repeat' : 'ok';
       const warns = d.warnings.length + (check?.notes.some((n) => n.code === 'unknown_type') ? 1 : 0)
         + (!markup.block && markup.snippets.length ? 1 : 0);
-      return { draft: d, check, markup, blockingNotes, status, repeatOf, warns };
+      return { draft: d, check, markup, math, blockingNotes, status, repeatOf, warns };
     });
-  }, [checks, drafts, saved]);
+  }, [checks, broken, drafts, saved]);
 
   if (failed) return <div className="notice error">{t('genericError')}</div>;
   if (!view) return <div className="notice info">{t('previewChecking')}</div>;
@@ -538,7 +544,7 @@ function DraftPreview({ drafts, onGoToLine, onReplace, onSaved }: {
         </div>
       )}
       <ol className="draft-list">
-        {view.map(({ draft, check, markup, blockingNotes, status, repeatOf }) => {
+        {view.map(({ draft, check, markup, math, blockingNotes, status, repeatOf }) => {
           const { cells } = draft;
           const options = LATIN.split('').map((l) => cells[`option_${l}`]).filter(Boolean);
           const tags = (cells.tags ?? '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -585,7 +591,7 @@ function DraftPreview({ drafts, onGoToLine, onReplace, onSaved }: {
               {cells.explanation && (
                 <div className="draft-explanation"><strong>{t('explanation')}:</strong> <QuestionText text={cells.explanation} /></div>
               )}
-              {(check?.problems.length || blockingNotes.length || markup.snippets.length || draft.warnings.length
+              {(check?.problems.length || blockingNotes.length || markup.snippets.length || draft.warnings.length || math.length
                 || check?.notes.some((n) => n.code === 'unknown_type')) ? (
                 <ul className="issues">
                   {check?.problems.map((p) => <li key={p} className="issue bad">{t(`problem_${p}`)}</li>)}
@@ -613,6 +619,7 @@ function DraftPreview({ drafts, onGoToLine, onReplace, onSaved }: {
                     <li key="type" className="issue warn">{t('note_unknown_type', { v: n.value })}</li>
                   ))}
                   {draft.warnings.includes('depends_on_other') && <li className="issue warn">{t('draftDepends')}</li>}
+                  {math.map((tex) => <li key={tex} className="issue bad">{t('draftMathBroken')} <span className="mono">{tex}</span></li>)}
                 </ul>
               ) : null}
             </li>

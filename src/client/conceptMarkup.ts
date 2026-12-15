@@ -30,7 +30,7 @@ export type ConceptPlace = { class: string; subject: string; chapter: string; ta
  */
 export function parseConcepts(text: string, place: ConceptPlace = { class: '', subject: '', chapter: '', tags: '' }):
   { concepts: ParsedConcept[]; strayLines: number[] } {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const lines = fromAiTool(text.replace(/\r\n?/g, '\n').split('\n'));
   const shared = { ...place };
   const concepts: ParsedConcept[] = [];
   const strayLines: number[] = [];
@@ -79,6 +79,34 @@ export function parseConcepts(text: string, place: ConceptPlace = { class: '', s
   return { concepts, strayLines };
 }
 
+/**
+ * Undoes what AI tools commonly do to the format, keeping line numbers: the whole answer wrapped in one code block
+ * (the guide asks for that, so copying keeps every $, { and \), and equations in \( \) and \[ \] instead of $ signs.
+ * Code blocks inside are left as they are.
+ */
+function fromAiTool(lines: string[]): string[] {
+  const out = [...lines];
+  const filled = out.map((l, i) => (l.trim() ? i : -1)).filter((i) => i >= 0);
+  const first = filled[0];
+  const last = filled[filled.length - 1];
+  if (filled.length > 1 && /^\s*`{3,}\s*[\w-]*\s*$/.test(out[first]) && /^\s*`{3,}\s*$/.test(out[last])) {
+    out[first] = '';
+    out[last] = '';
+  }
+  let inCode = false;
+  return out.map((line) => {
+    if (/^\s*```/.test(line)) {
+      inCode = !inCode;
+      return line;
+    }
+    if (inCode) return line;
+    return line
+      .replace(/^\s*\\\[\s*$|^\s*\\\]\s*$/, '$$$$')
+      .replace(/\\\[(.+?)\\\]/g, '$$$$$1$$$$')
+      .replace(/\\\((.+?)\\\)/g, (_, tex: string) => `$${tex.trim()}$`);
+  });
+}
+
 /** The markup for one concept, as the form would write it. */
 export function conceptToMarkup(cells: Record<string, string>) {
   const lines: string[] = [];
@@ -118,13 +146,21 @@ export const CONCEPT_GUIDE = `# পরীক্ষাঘর — Concept লে�
 2. শিরোনামের নিচে ব্যাখ্যা। ফাঁকা লাইন দিয়ে অনুচ্ছেদ আলাদা করা যায়।
    - তালিকা: প্রতিটা আইটেম আলাদা লাইনে "- " দিয়ে; ক্রমিক হলে "1." "2."।
    - টেবিল: প্রতিটা সারি | দিয়ে শুরু ও শেষ, প্রথম সারির পরে |---|---| লাইন।
-   - সমীকরণ: LaTeX, দুটো $ চিহ্নের ভেতরে, যেমন $\\frac{a}{b}$ বা $x^{2}$; বড় সমীকরণ আলাদা লাইনে $$ ... $$।
+   - সমীকরণ: LaTeX, দুটো $ চিহ্নের ভেতরে, যেমন $\\frac{2}{5}$ বা $x^{2}$; বড় সমীকরণ আলাদা লাইনে $$ ... $$।
      \\( \\) বা \\[ \\] দেবে না। $ চিহ্নের ঠিক ভেতরে স্পেস দেবে না, আর টাকার চিহ্ন হিসেবে $ লিখবে না।
+     সবসময় { } দেবে: \\frac{6}{15} (\\frac615 নয়), x^{10}, \\text{লেখা}। সমীকরণের ভেতরে বাংলা শব্দ লাগলে \\text{...}-এ রাখো,
+     বা শব্দগুলো সমীকরণের বাইরে সাধারণ লেখায় লেখো।
    - কোড: \`\`\` লাইন দিয়ে কোড-বক্স; বাক্যের ভেতরের ছোট কোড একটা backtick দিয়ে, যেমন \`x++\`।
    - জোর দিতে **মোটা লেখা**।
 3. "## " শুধু শিরোনামের জন্য। ব্যাখ্যার ভেতরে "#" দিয়ে শিরোনাম, "---" লাইন বা "@" দিয়ে শুরু লাইন দেবে না।
-4. class, subject, অধ্যায় বা tag লিখবে না; সেগুলো সাইটে বাছা হয়।
+4. class, subject বা অধ্যায় ব্যবহারকারী বলে দিলে সবার শুরুতে এই লাইনগুলো লেখো, নাম হুবহু যেমন বলেছে:
+   @class: <class>
+   @subject: <subject>
+   @chapter: <অধ্যায়>
+   না বললে এগুলো লিখবে না; তখন সাইটে বাছা হয়। নিজে থেকে কোনো নাম বানাবে না। tag লিখবে না।
 5. হিসাব থাকলে নিজে আবার মিলিয়ে নাও।
+6. পুরো উত্তর একটাই code block-এ দাও: প্রথম লাইনে চারটা backtick (\`\`\`\`), শেষ লাইনেও চারটা। এতে কপি করলে
+   $, { } আর \\ হারায় না। ভেতরের কোড-বক্স আগের মতো তিনটা backtick দিয়েই।
 
 ## উদাহরণ
 

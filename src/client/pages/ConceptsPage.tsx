@@ -7,7 +7,7 @@ import { CONCEPT_GUIDE, CONCEPT_SAMPLE, type ConceptPlace, parseConcepts, type P
 import { useConfirm } from '../confirm';
 import { useI18n } from '../i18n';
 import { findMarkup } from '../markup';
-import { InlineText, QuestionText } from '../questionText';
+import { brokenMath, InlineText, QuestionText } from '../questionText';
 import { href, navigate } from '../router';
 import { MarkupWarning } from './bank/QuestionFormPage';
 
@@ -426,6 +426,7 @@ export function AddConceptsPage() {
             items={topics.map((x) => ({ id: x.id, label: x.name }))} selected={placement.topicIds}
             onChange={(topicIds) => { setPlacement({ ...placement, topicIds }); setPreview(null); }} />
         </div>
+        {!placement.classId && <div className="notice warn small">{t('conceptPickClass')}</div>}
       </div>
       <div className="markup-editor">
         <textarea ref={area} rows={16} className="markup-input" spellCheck={false} value={text} placeholder={CONCEPT_SAMPLE}
@@ -457,6 +458,8 @@ function ConceptDraftPreview({ concepts, onGoToLine, onReplace }: {
   const { t, num } = useI18n();
   const ask = useConfirm();
   const [checks, setChecks] = useState<Map<number, ConceptDraftCheck> | null>(null);
+  // Equations that would show wrong, for each concept.
+  const [broken, setBroken] = useState<Map<number, string[]>>(new Map());
   const [failed, setFailed] = useState(false);
   const [saved, setSaved] = useState<Map<number, number>>(new Map());
   const [saving, setSaving] = useState(false);
@@ -465,6 +468,9 @@ function ConceptDraftPreview({ concepts, onGoToLine, onReplace }: {
   useEffect(() => {
     let live = true;
     (async () => {
+      const math = new Map<number, string[]>();
+      for (const d of concepts) math.set(d.rowNumber, await brokenMath([d.cells.title, d.cells.body]));
+      if (live) setBroken(math);
       const found = new Map<number, ConceptDraftCheck>();
       for (let i = 0; i < concepts.length; i += CHECK_BATCH) {
         const rows = concepts.slice(i, i + CHECK_BATCH).map(({ rowNumber, cells }) => ({ rowNumber, cells }));
@@ -483,15 +489,16 @@ function ConceptDraftPreview({ concepts, onGoToLine, onReplace }: {
     return concepts.map((d) => {
       const check = checks.get(d.rowNumber);
       const markup = findMarkup([d.cells.title, d.cells.body]);
+      const math = broken.get(d.rowNumber) ?? [];
       const key = `${d.cells.class}|${d.cells.title}`.toLowerCase();
       const repeatOf = first.get(key);
       if (repeatOf === undefined) first.set(key, d.rowNumber);
       const status: DraftStatus = saved.has(d.rowNumber) ? 'saved'
-        : check?.problems.length || check?.notes.length ? 'bad'
+        : check?.problems.length || check?.notes.length || math.length ? 'bad'
         : check?.duplicateOf ? 'duplicate' : repeatOf !== undefined ? 'repeat' : 'ok';
-      return { draft: d, check, markup, status, repeatOf };
+      return { draft: d, check, markup, math, status, repeatOf };
     });
-  }, [checks, concepts, saved]);
+  }, [checks, broken, concepts, saved]);
 
   if (failed) return <div className="notice error">{t('genericError')}</div>;
   if (!view) return <div className="notice info">{t('previewChecking')}</div>;
@@ -532,7 +539,7 @@ function ConceptDraftPreview({ concepts, onGoToLine, onReplace }: {
       </div>
       {message && <div className={message.bad ? 'notice error' : 'notice info'}>{message.text}</div>}
       <ol className="draft-list">
-        {view.map(({ draft, check, markup, status, repeatOf }) => {
+        {view.map(({ draft, check, markup, math, status, repeatOf }) => {
           const { cells } = draft;
           const tags = (cells.tags ?? '').split(',').map((x) => x.trim()).filter(Boolean);
           return (
@@ -554,7 +561,7 @@ function ConceptDraftPreview({ concepts, onGoToLine, onReplace }: {
               </p>
               <h3 className="concept-draft-title">{cells.title}</h3>
               <QuestionText text={cells.body ?? ''} />
-              {(check?.problems.length || check?.notes.length || markup.length) ? (
+              {(check?.problems.length || check?.notes.length || markup.length || math.length) ? (
                 <ul className="issues">
                   {check?.problems.map((p) => <li key={p} className="issue bad">{t(`conceptProblem_${p as 'title'}`)}</li>)}
                   {check?.notes.map((n) => (
@@ -573,6 +580,7 @@ function ConceptDraftPreview({ concepts, onGoToLine, onReplace }: {
                     </li>
                   ))}
                   {markup.length > 0 && <li className="issue warn">{t('draftMarkupWarn', { v: markup.join('  ') })}</li>}
+                  {math.map((tex) => <li key={tex} className="issue bad">{t('draftMathBroken')} <span className="mono">{tex}</span></li>)}
                 </ul>
               ) : null}
             </li>
