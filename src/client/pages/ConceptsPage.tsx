@@ -16,12 +16,22 @@ import { MarkupWarning } from './bank/QuestionFormPage';
 
 const base = (canEdit: boolean) => (canEdit ? '/bank/concepts' : '/concepts');
 
+const DEFAULT_PAGE_SIZE = 10;
+const MAX_PAGE_SIZE = 100;
+
+/** Concepts, most recently changed first, in pages of a size the box sets (10 by default). */
 export function ConceptsPage({ query, canEdit }: { query: URLSearchParams; canEdit: boolean }) {
-  const { t, num } = useI18n();
+  const { t, num, date } = useI18n();
   const queryKey = query.toString();
-  const { data: page, error, reload } = useLoad(() => api.concepts.list(query), [queryKey]);
+  const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Number(query.get('size')) || DEFAULT_PAGE_SIZE));
+  const { data: page, error, reload } = useLoad(() => {
+    const asked = new URLSearchParams(query);
+    asked.set('size', String(pageSize));
+    return api.concepts.list(asked);
+  }, [queryKey]);
   const { data: classes } = useLoad(api.bank.classes);
   const [search, setSearch] = useState(query.get('search') ?? '');
+  const [size, setSize] = useState(String(pageSize));
   const placement: Placement = {
     classId: Number(query.get('class')) || null,
     subjectId: Number(query.get('subject')) || null,
@@ -49,8 +59,17 @@ export function ConceptsPage({ query, canEdit }: { query: URLSearchParams; canEd
           <PlacementSelect classes={classes} value={placement} classRequired={false}
             onChange={(p) => go({ class: p.classId, subject: p.subjectId, chapter: p.chapterId })} />
         )}
-        <form className="toolbar" onSubmit={(e) => { e.preventDefault(); go({ search: search.trim() || null }); }}>
+        <form className="toolbar" onSubmit={(e) => {
+          e.preventDefault();
+          const n = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.round(Number(size)) || DEFAULT_PAGE_SIZE));
+          setSize(String(n));
+          go({ search: search.trim() || null, size: n === DEFAULT_PAGE_SIZE ? null : n });
+        }}>
           <input type="search" placeholder={t('searchConcepts')} value={search} onChange={(e) => setSearch(e.target.value)} />
+          <label className="page-size-field">
+            <span className="muted small">{t('perPageLabel')}</span>
+            <input type="number" min={1} max={MAX_PAGE_SIZE} value={size} onChange={(e) => setSize(e.target.value)} />
+          </label>
           <button type="submit" className="btn ghost">{t('search')}</button>
           {page && <span className="muted small toolbar-count">{t('conceptsCount', { n: page.total })}</span>}
         </form>
@@ -63,7 +82,9 @@ export function ConceptsPage({ query, canEdit }: { query: URLSearchParams; canEd
             {page.items.map((c) => (
               <li key={c.id} className="card concept-card">
                 <a className="row-title" href={`#${base(canEdit)}/${c.id}`}>{c.title}</a>
-                <p className="muted small">{placementText(c.className, c.subjectName, c.chapterName)}</p>
+                <p className="muted small">
+                  {placementText(c.className, c.subjectName, c.chapterName)} · {t('changedOn', { d: date(c.updatedAt) })}
+                </p>
                 <div className="chips">
                   {c.tags.map((tag) => <span key={tag} className="chip">{tag}</span>)}
                   <span className="muted small">{t('conceptQuestionsN', { n: num(c.questionCount), m: num(c.mcqCount) })}</span>

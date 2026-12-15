@@ -519,6 +519,8 @@ export type ConceptSummary = {
   /** Linked questions that are not archived, and how many of them are MCQs (an exam uses those). */
   questionCount: number;
   mcqCount: number;
+  /** When the concept, its tags or its questions last changed (ISO). */
+  updatedAt: string;
 };
 
 export type ConceptPage = { items: ConceptSummary[]; total: number; page: number; pageSize: number };

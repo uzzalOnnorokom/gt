@@ -12,7 +12,7 @@ import type {
 import { errorText, isInt, routeId, text } from './bank';
 import { closest } from './drafts';
 import { lookupStatements } from './imports';
-import { type AppEnv, classScope, hasMenu, inScope, mayUseClass, requireUser } from './session';
+import { type AppEnv, classScope, hasMenu, inScope, isoTime, mayUseClass, requireUser } from './session';
 
 // Concepts (migration 0014). `concepts` lets everyone signed in read the concepts of their classes, at
 // /api/concepts; `conceptAdmin` changes them, under the bank router, whose middleware requires the Concept menu.
@@ -32,7 +32,7 @@ const idList = (value: unknown, max: number) =>
     ? [...new Set(value as number[])] : null;
 
 const SUMMARY_COLUMNS = `
-  c.id, c.title, c.class_id, k.name AS class_name, s.name AS subject_name, h.name AS chapter_name,
+  c.id, c.title, c.class_id, c.updated_at, k.name AS class_name, s.name AS subject_name, h.name AS chapter_name,
   (SELECT json_group_array(t.name) FROM concept_topic AS ct JOIN topic AS t ON t.id = ct.topic_id
    WHERE ct.concept_id = c.id) AS tags_json,
   (SELECT count(*) FROM concept_question AS cq JOIN question AS q ON q.id = cq.question_id
@@ -55,9 +55,11 @@ const toSummary = (r: any): ConceptSummary => ({
   tags: JSON.parse(r.tags_json),
   questionCount: r.question_count,
   mcqCount: r.mcq_count,
+  updatedAt: isoTime(r.updated_at.slice(0, 19)),
 });
 
 // ?class=&subject=&chapter=&tag=&search=&page=&size=, each optional; size up to 500, for pickers.
+// The most recently changed concepts come first.
 concepts.get('/', async (c) => {
   const query = c.req.query();
   const page = Math.max(1, Number.parseInt(query.page ?? '1', 10) || 1);
@@ -75,7 +77,7 @@ concepts.get('/', async (c) => {
   const db = c.env.DB;
   const [rows, count] = await db.batch<any>([
     db.prepare(`SELECT ${SUMMARY_COLUMNS} ${SUMMARY_FROM} ${where}
-                ORDER BY k.position, k.id, s.position, s.id, h.position, h.id, c.title LIMIT ?7 OFFSET ?8`)
+                ORDER BY c.updated_at DESC, c.id DESC LIMIT ?7 OFFSET ?8`)
       .bind(...params, size, (page - 1) * size),
     db.prepare(`SELECT count(*) AS n FROM concept AS c ${where}`).bind(...params),
   ]);
