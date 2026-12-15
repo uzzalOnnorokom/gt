@@ -403,11 +403,24 @@ export function AddConceptsPage() {
     const el = area.current;
     const at = text.indexOf(piece);
     if (!el || at < 0) return;
-    el.focus();
+    // The box sits above the preview, and a textarea does not scroll to a selection by itself: bring both into view.
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const line = text.slice(0, at).split('\n').length - 1;
+    const lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight) || 20;
+    el.scrollTop = Math.max(0, (line - 3) * lineHeight);
+    el.focus({ preventScroll: true });
     el.setSelectionRange(at, at + piece.length);
-    // Scrolls the box to the selection: blur and focus again, which browsers follow with the caret.
-    el.blur();
-    el.focus();
+  };
+  // Takes a broken equation out of the markup, with its $$ … $$, $ … $, \[ … \] or \( … \) around it.
+  const removeMath = (tex: string) => {
+    const quoted = tex.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const around = new RegExp(`\\$\\$\\s*${quoted}\\s*\\$\\$|\\$${quoted}\\$|\\\\\\[\\s*${quoted}\\s*\\\\\\]|\\\\\\(\\s*${quoted}\\s*\\\\\\)`, 'g');
+    const removed = text.replace(around, '');
+    const next = removed === text ? text.split(tex).join('') : removed;
+    setText(next);
+    // The preview runs again, so the concept shows what is left.
+    const parsed = parseConcepts(next, place);
+    setPreview({ id: Date.now(), concepts: parsed.concepts, stray: parsed.strayLines });
   };
   const replace = (from: string, to: string) => {
     setText(text.split(from).join(to));
@@ -464,17 +477,18 @@ export function AddConceptsPage() {
       )}
       {preview && (preview.concepts.length === 0
         ? <div className="notice warn">{t('noConceptsParsed')}</div>
-        : <ConceptDraftPreview key={preview.id} concepts={preview.concepts} onGoToLine={goToLine} onSelect={select} onReplace={replace} />)}
+        : <ConceptDraftPreview key={preview.id} concepts={preview.concepts} onGoToLine={goToLine} onSelect={select} onRemoveMath={removeMath} onReplace={replace} />)}
     </section>
   );
 }
 
 type DraftStatus = 'ok' | 'duplicate' | 'repeat' | 'bad' | 'saved';
 
-function ConceptDraftPreview({ concepts, onGoToLine, onSelect, onReplace }: {
+function ConceptDraftPreview({ concepts, onGoToLine, onSelect, onRemoveMath, onReplace }: {
   concepts: ParsedConcept[];
   onGoToLine: (line: number) => void;
   onSelect: (piece: string) => void;
+  onRemoveMath: (tex: string) => void;
   onReplace: (from: string, to: string) => void;
 }) {
   const { t, num } = useI18n();
@@ -606,6 +620,7 @@ function ConceptDraftPreview({ concepts, onGoToLine, onSelect, onReplace }: {
                     <li key={tex} className="issue bad">
                       {t('draftMathBroken')} <span className="mono">{tex}</span>{' '}
                       <button type="button" className="btn ghost small" onClick={() => onSelect(tex)}>{t('showInBox')}</button>
+                      <button type="button" className="btn ghost small danger" onClick={() => onRemoveMath(tex)}>{t('removeMath')}</button>
                     </li>
                   ))}
                 </ul>
