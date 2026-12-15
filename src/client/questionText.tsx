@@ -8,6 +8,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 // - Lines starting and ending with "|" are a table; a "|---|---|" line under the first row makes it the heading.
 // - $…$ inside a sentence, and $$…$$ (on its own line, or lines), are equations in LaTeX, drawn by KaTeX.
 // - **bold**.
+// - A "### " line is a small heading inside a concept ("## " starts a new concept, see conceptMarkup.ts).
 // Nothing else is interpreted, so a line is only treated as code when it clearly is.
 
 const BANGLA = /[ঀ-৿]/;
@@ -25,6 +26,7 @@ const CODE_START = new RegExp([
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
 const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
 const BULLET = /^\s*[-*•]\s+(.*)$/;
+const HEADING = /^\s*#{3,6}\s+(.+)$/;
 // 1. 1) ১. (১) i. ii) (iv) a) ক) — a marker the writer chose, shown as written.
 const NUMBERED = /^\s*(\(?(?:\d{1,3}|[০-৯]{1,3}|[ivx]{1,5}|[a-h]|[ক-ঢ])[.)])\s+(.*)$/;
 
@@ -32,7 +34,7 @@ const NUMBERED = /^\s*(\(?(?:\d{1,3}|[০-৯]{1,3}|[ivx]{1,5}|[a-h]|[ক-ঢ])[
 function isCodeLine(line: string) {
   if (BANGLA.test(line)) return false;
   // Lines of a table, a list or an equation are not code, though some end in ; or { }.
-  if (TABLE_ROW.test(line) || TABLE_RULE.test(line) || BULLET.test(line) || /^\s*\$\$/.test(line)) return false;
+  if (TABLE_ROW.test(line) || TABLE_RULE.test(line) || BULLET.test(line) || HEADING.test(line) || /^\s*\$\$/.test(line)) return false;
   if (CODE_START.test(line)) return true;
   if (/^(\s{2,}|\t)\S/.test(line)) return true;
   if (/^\s*[{}]\s*;?\s*$/.test(line)) return true;
@@ -77,6 +79,7 @@ const trimBlankLines = (lines: string[]) => {
 
 export type Block =
   | { kind: 'code'; text: string }
+  | { kind: 'heading'; text: string }
   | { kind: 'text'; text: string }
   | { kind: 'math'; tex: string }
   | { kind: 'list'; items: { marker: string | null; text: string }[] }
@@ -129,6 +132,12 @@ export function textBlocks(text: string): Block[] {
         }
         i--;
         blocks.push({ kind: 'table', head, rows });
+        continue;
+      }
+      const heading = HEADING.exec(line);
+      if (heading) {
+        endParagraph();
+        blocks.push({ kind: 'heading', text: heading[1].replace(/^\*\*(.*)\*\*$/, '$1').trim() });
         continue;
       }
       const bullet = BULLET.exec(line);
@@ -238,6 +247,8 @@ export function QuestionText({ text, className }: { text: string; className?: st
         switch (b.kind) {
           case 'code':
             return <pre key={i} className="code-block"><code>{b.text}</code></pre>;
+          case 'heading':
+            return <h4 key={i} className="text-heading"><InlineText text={b.text} /></h4>;
           case 'math':
             return <div key={i} className="math-block"><MathText tex={b.tex} display /></div>;
           case 'list':

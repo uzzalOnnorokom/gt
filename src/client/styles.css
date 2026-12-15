@@ -1272,3 +1272,4 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .math-block { overflow-x: auto; white-space: normal; text-align: center; }
 .math-raw { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.9em; }
 .print-sheet .text-table th { background: #f4f4f4; }
+.question-text .text-heading { margin: 0.4rem 0 0; font-size: 1rem; font-weight: 700; color: var(--primary-strong); white-space: normal; }

@@ -274,7 +274,8 @@ function ConceptForm({ classes, topics, initial, cancelHref }: {
   const [topicIds, setTopicIds] = useState<number[]>(initial?.topicIds ?? []);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const markup = findMarkup([title, body]);
+  // "### " headings are part of a concept's format.
+  const markup = findMarkup([title, body]).filter((x) => !x.startsWith('#'));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -488,7 +489,7 @@ function ConceptDraftPreview({ concepts, onGoToLine, onReplace }: {
     const first = new Map<string, number>();
     return concepts.map((d) => {
       const check = checks.get(d.rowNumber);
-      const markup = findMarkup([d.cells.title, d.cells.body]);
+      const markup = findMarkup([d.cells.title, d.cells.body]).filter((x) => !x.startsWith('#'));
       const math = broken.get(d.rowNumber) ?? [];
       const key = `${d.cells.class}|${d.cells.title}`.toLowerCase();
       const repeatOf = first.get(key);
