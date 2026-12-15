@@ -3,7 +3,7 @@ import type { BankTopic, ClassNode, ConceptDetail, ConceptDraftCheck, ConceptInp
 import { api, ApiError } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
 import { MultiSelect, Pagination, PlacementSelect, placementText, type Placement } from '../components';
-import { CONCEPT_GUIDE, CONCEPT_SAMPLE, type ConceptPlace, parseConcepts, type ParsedConcept } from '../conceptMarkup';
+import { CONCEPT_AI_STEPS, CONCEPT_GUIDE, CONCEPT_SAMPLE, type ConceptPlace, parseConcepts, type ParsedConcept } from '../conceptMarkup';
 import { useConfirm } from '../confirm';
 import { useI18n } from '../i18n';
 import { findMarkup } from '../markup';
@@ -429,6 +429,15 @@ export function AddConceptsPage() {
         </div>
         {!placement.classId && <div className="notice warn small">{t('conceptPickClass')}</div>}
       </div>
+      {/* Open while the box is empty, when the admin is about to ask an AI tool. */}
+      <details className="markup-rules" open={!text.trim()}>
+        <summary>{t('conceptAiSteps')}</summary>
+        <ol className="ai-steps">{CONCEPT_AI_STEPS.map((step) => <li key={step}>{step}</li>)}</ol>
+      </details>
+      <details className="markup-rules">
+        <summary>{t('conceptGuideShow')}</summary>
+        <pre>{CONCEPT_GUIDE}</pre>
+      </details>
       <div className="markup-editor">
         <textarea ref={area} rows={16} className="markup-input" spellCheck={false} value={text} placeholder={CONCEPT_SAMPLE}
           onChange={(e) => { setText(e.target.value); setPreview(null); }} />
