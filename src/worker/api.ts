@@ -719,8 +719,9 @@ api.get('/stats/topics', async (c) => {
   const userId = c.get('userId');
   await expireOverdue(c.env.DB, userId);
   // The user_topic_performance view, limited to questions of the classes this user may see.
+  // The tags practised most recently come first.
   const { results } = await c.env.DB.prepare(
-    `SELECT t.slug, t.name,
+    `SELECT t.slug, t.name, max(coalesce(a.ended_at, a.started_at)) AS last_at,
             count(*) AS question_count,
             count(*) FILTER (WHERE aq.selected_option IS NOT NULL) AS answered_count,
             count(*) FILTER (WHERE aq.selected_option = q.answer) AS correct_count,
@@ -733,7 +734,7 @@ api.get('/stats/topics', async (c) => {
      JOIN topic AS t ON t.id = qt.topic_id
      WHERE a.user_id = ?1 AND a.status <> 'in_progress' AND ${inScope('q.class_id', '?2')}
      GROUP BY t.id
-     ORDER BY accuracy_percent IS NULL, accuracy_percent, question_count DESC`,
+     ORDER BY last_at DESC, t.name`,
   ).bind(userId, await classScope(c)).all<any>();
   const stats: TopicPerformance[] = results.map((t) => ({
     slug: t.slug,
@@ -742,6 +743,7 @@ api.get('/stats/topics', async (c) => {
     answeredCount: t.answered_count,
     correctCount: t.correct_count,
     accuracyPercent: t.accuracy_percent,
+    lastPractisedAt: toIso(t.last_at),
   }));
   return c.json(stats);
 });

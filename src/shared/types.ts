@@ -171,6 +171,8 @@ export type TopicPerformance = {
   answeredCount: number;
   correctCount: number;
   accuracyPercent: number | null;
+  /** When the user last finished an attempt with a question of this tag (ISO). */
+  lastPractisedAt: string;
 };
 
 /** How a user (or everyone) did on one subject, chapter or topic, over finished attempts. */

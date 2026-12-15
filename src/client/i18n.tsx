@@ -273,7 +273,10 @@ const en = {
   noStats: 'Finish an exam to see how you do in each tag.',
   accuracy: 'Accuracy',
   correctOfAnswered: '{c} correct of {a} answered · {n} seen',
-  topicsHint: 'Weakest tags first. Tags come from the questions you have seen.',
+  topicsHint: 'The tags you practised most recently come first. Tags come from the questions you have seen.',
+  lastPractised: 'last practised {d}',
+  tagsN: '{n} tags',
+  show: 'Show',
 
   search: 'Search',
   edit: 'Edit',
@@ -865,7 +868,10 @@ const bn: Dictionary = {
   noStats: 'একটা পরীক্ষা শেষ করলে এখানে tag অনুযায়ী ফল দেখাবে।',
   accuracy: 'নির্ভুলতা',
   correctOfAnswered: '{a}টি উত্তরের মধ্যে {c}টি সঠিক · {n}টি দেখা',
-  topicsHint: 'সবচেয়ে দুর্বল tag আগে। যেসব প্রশ্ন দেখেছো সেগুলোর tag থেকে হিসাব।',
+  topicsHint: 'সবশেষে যে tag-এর অনুশীলন করেছো সেটা আগে। যেসব প্রশ্ন দেখেছো সেগুলোর tag থেকে হিসাব।',
+  lastPractised: 'শেষ অনুশীলন {d}',
+  tagsN: '{n}টি tag',
+  show: 'দেখাও',
 
   search: 'খোঁজো',
   edit: 'এডিট',
