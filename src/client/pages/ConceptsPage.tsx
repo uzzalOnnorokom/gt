@@ -383,6 +383,9 @@ export function AddConceptsPage() {
     chapter: subject?.chapters.find((h) => h.id === placement.chapterId)?.name ?? '',
     tags: topics.filter((x) => placement.topicIds.includes(x.id)).map((x) => x.slug).join(', '),
   };
+  // Text copied from an AI tool's drawn answer (not its code block) has \` for backticks and a \ ending many lines;
+  // its equations have lost their LaTeX already.
+  const copiedDrawn = /\\`/.test(text) || (text.match(/[^\\]\\$/gm) ?? []).length >= 3;
   const show = () => {
     const parsed = parseConcepts(text, place);
     setPreview({ id: Date.now(), concepts: parsed.concepts, stray: parsed.strayLines });
@@ -472,6 +475,7 @@ export function AddConceptsPage() {
           <button type="button" className="btn ghost danger" disabled={!text.trim()} onClick={clear}>{t('markupClear')}</button>
         </div>
       </div>
+      {copiedDrawn && <div className="notice warn small">{t('copiedFromDrawn')}</div>}
       {preview && preview.stray.length > 0 && (
         <div className="notice info small">{t('conceptStrayLines', { v: preview.stray.slice(0, 10).join(', ') })}</div>
       )}

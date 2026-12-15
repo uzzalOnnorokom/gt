@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 
 // Question and concept text is plain text with a few simple formats:
 // - Code shows as a code block when it sits on its own lines (a question like "What does this print?"
-//   followed by the program), or between ``` lines; `backticks` mark short code inside a sentence.
+//   followed by the program), or between ``` (or ~~~) lines; `backticks` mark short code inside a sentence.
 // - Lines starting with "- ", "* " or "• " are a bulleted list; "1.", "১.", "i.", "ক)" and the like keep their own
 //   marker as a list item.
 // - Lines starting and ending with "|" are a table; a "|---|---|" line under the first row makes it the heading.
@@ -52,7 +52,7 @@ export function splitCode(text: string): CodeSplit[] {
   const blocks: { code: boolean; lines: string[] }[] = [];
   let fenced = false;
   for (const line of lines) {
-    if (/^\s*```/.test(line)) {
+    if (/^\s*(?:```|~~~)/.test(line)) {
       fenced = !fenced;
       if (fenced) blocks.push({ code: true, lines: [] });
       continue;
@@ -189,7 +189,7 @@ function useKatex() {
 export async function brokenMath(texts: string[]): Promise<string[]> {
   const spans: string[] = [];
   for (const text of texts) {
-    const plain = text.replace(/```[\s\S]*?(?:```|$)/g, ' ').replace(/`[^`\n]*`/g, ' ');
+    const plain = text.replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, ' ').replace(/`[^`\n]*`/g, ' ');
     const display = /\$\$([\s\S]*?)\$\$/g;
     for (let m = display.exec(plain); m; m = display.exec(plain)) spans.push(m[1]);
     const rest = plain.replace(/\$\$[\s\S]*?\$\$/g, ' ');

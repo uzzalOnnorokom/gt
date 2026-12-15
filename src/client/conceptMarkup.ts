@@ -50,7 +50,7 @@ export function parseConcepts(text: string, place: ConceptPlace = { class: '', s
 
   lines.forEach((raw, i) => {
     const line = raw.trimEnd();
-    if (current && /^\s*```/.test(line)) inCode = !inCode;
+    if (current && /^\s*(?:```|~~~)/.test(line)) inCode = !inCode;
     if (current && inCode) {
       current.body.push(raw);
       return;
@@ -97,6 +97,17 @@ function fromAiTool(lines: string[]): string[] {
   } else if (wrappers.length === 1) {
     // Half a wrapper: drop the marker line itself.
     out[wrappers[0]] = '';
+  } else if (out.some((l) => /^\s*```\s*(?:markdown|md)\s*$/i.test(l))) {
+    // The guide's ```markdown block, with the tool's own words before and after it. Inner code uses ~~~.
+    const first = out.findIndex((l) => /^\s*```\s*(?:markdown|md)\s*$/i.test(l));
+    let last = out.length;
+    for (let i = out.length - 1; i > first; i--) {
+      if (/^\s*```\s*$/.test(out[i])) {
+        last = i;
+        break;
+      }
+    }
+    for (let i = 0; i < out.length; i++) if (i <= first || i >= last) out[i] = '';
   } else {
     // A plain ``` block around the whole answer.
     const filled = out.map((l, i) => (l.trim() ? i : -1)).filter((i) => i >= 0);
@@ -109,7 +120,7 @@ function fromAiTool(lines: string[]): string[] {
   }
   let inCode = false;
   return out.map((line) => {
-    if (/^\s*```/.test(line)) {
+    if (/^\s*(?:```|~~~)/.test(line)) {
       inCode = !inCode;
       return line;
     }
@@ -170,7 +181,8 @@ export const CONCEPT_GUIDE = `# পরীক্ষাঘর — Concept লে�
      সবসময় { } দেবে: \\frac{6}{15} (\\frac615 নয়), x^{10}।
      সমীকরণের ভেতরে বাংলা শব্দ দেবে না (\\text{বাংলা} নয়); সমীকরণে শুধু সংখ্যা, অক্ষর আর চিহ্ন। কথায় সূত্র লিখতে হলে
      সাধারণ লেখায় লেখো, যেমন: ল.সা.গু = লবের ল.সা.গু ÷ হরের গ.সা.গু।
-   - কোড: \`\`\` লাইন দিয়ে কোড-বক্স; বাক্যের ভেতরের ছোট কোড একটা backtick দিয়ে, যেমন \`x++\`।
+   - কোড: ~~~ লাইন দিয়ে কোড-বক্স (\`\`\` নয়, কারণ পুরো উত্তর \`\`\` code block-এর ভেতরে থাকবে); বাক্যের ভেতরের ছোট কোড
+     একটা backtick দিয়ে, যেমন \`x++\`।
    - জোর দিতে **মোটা লেখা**।
 3. এক বিষয় মানে একটাই concept। তার ভেতরের অংশ (ধাপ, শর্টকাট, মনে রাখার কৌশল, উদাহরণ) "### " দিয়ে ছোট শিরোনামে লেখো,
    নতুন "## " দিয়ে নয়; "## " দিলে সেটা আলাদা concept হয়ে যায়। ব্যাখ্যার ভেতরে "---" লাইন বা "@" দিয়ে শুরু লাইন দেবে না।
@@ -180,9 +192,9 @@ export const CONCEPT_GUIDE = `# পরীক্ষাঘর — Concept লে�
    @chapter: <অধ্যায়>
    না বললে এগুলো লিখবে না; তখন সাইটে বাছা হয়। নিজে থেকে কোনো নাম বানাবে না। tag লিখবে না।
 5. হিসাব থাকলে নিজে আবার মিলিয়ে নাও।
-6. পুরো উত্তর একটাই code block-এ দাও: প্রথম লাইনে চারটা backtick (\`\`\`\`), শেষ লাইনেও চারটা। এতে কপি করলে
-   $, { } আর \\ হারায় না। ভেতরের কোড-বক্স আগের মতো তিনটা backtick দিয়েই। code block-এর আগে বা পরে কিছু লিখবে না,
-   আর backtick-এর আগে \\ দেবে না।
+6. পুরো উত্তর একটাই markdown code block-এ দাও, যাতে লেখাটা আঁকা না হয়ে হুবহু দেখায়: প্রথম লাইনে \`\`\`markdown,
+   শেষ লাইনে \`\`\`। আঁকা অবস্থা থেকে কপি করলে সমীকরণের $, { } আর \\ হারিয়ে যায়। code block-এর আগে বা পরে কিছু
+   লিখবে না, আর backtick-এর আগে \\ দেবে না।
 7. প্রতিটা উত্তর নতুন করে লেখো। এই কথোপকথনে আগে দেওয়া কোনো উত্তর বা লেখা আবার ব্যবহার করবে না, ঠিক করতে বললেও
    পুরোটা নিয়ম মেনে নতুন করে লেখো।
 8. লেখা শেষে নিজে মিলিয়ে নাও: প্রতিটা \\frac-এ দুই জোড়া { } আছে কি না, প্রতিটা $ জোড়ায় জোড়ায় আছে কি না,
@@ -197,6 +209,7 @@ export const CONCEPT_AI_STEPS = [
   'প্রতিবার AI-তে নতুন chat খোলো। একই chat-এ AI আগের (ভাঙা) উত্তরটাই আবার সাজিয়ে দিতে পারে।',
   'এই পাতার "AI নির্দেশিকা কপি করো" চেপে নির্দেশিকা নতুন করে কপি করো, chat-এর শুরুতে paste করো। পুরোনো কপি রেখে দিও না।',
   'তারপর কী লিখবে বলো, যেমন: "উপরের নিয়মে ভগ্নাংশের ল.সা.গু ও গ.সা.গু নিয়ে একটা concept লেখো। ধাপ, শর্টকাট আর মনে রাখার কৌশল ### দিয়ে একই concept-এ রাখো।" class বা অধ্যায় AI-কে বলে দিতে পারো, নইলে উপরে বাছো।',
+  'কপির আগে দেখো উত্তরটা ধূসর code box-এ $\\frac{6}{15}$-এর মতো লেখা হিসেবে আছে কি না। ভগ্নাংশ আঁকা দেখালে কপি কোরো না: তাতে সমীকরণের লেখা হারিয়ে যায়। AI-কে বলো "পুরো উত্তর একটা markdown code block-এ দাও"।',
   'AI-এর code block-এর কোণের "Copy" বোতাম দিয়ে কপি করো; mouse দিয়ে টেনে select কোরো না, তাতে { }, $ বা backtick হারাতে পারে।',
   'এখানে paste করে "দেখে নাও" চাপো। লাল দেখালে এই ঘরেই ঠিক করো (যেমন \\frac615 → \\frac{6}{15}), তারপর আবার দেখে নাও।',
   'AI ভুল করলে একই chat-এ ঠিক করতে বোলো না; নতুন chat খুলে আবার নির্দেশিকা দিয়ে শুরু করো।',
