@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from '../../api';
 import { LoadError, Loading, useLoad } from '../../common';
-import { PageSizeSelect, Pagination, usePagedList } from '../../components';
+import { PageSizeBox, Pagination, usePagedList } from '../../components';
 import { useI18n } from '../../i18n';
 import { href, navigate } from '../../router';
 import { NameDialog, useDeleteNode, type NameDialogState } from './placementShared';
@@ -54,7 +54,7 @@ export function SubjectsPage({ query, canEdit }: { query: URLSearchParams; canEd
           {classes.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
         </select>
         <input type="search" placeholder={t('search')} value={search} onChange={(e) => setSearch(e.target.value)} />
-        <PageSizeSelect value={paged.pageSize} onChange={paged.setPageSize} />
+        <PageSizeBox value={paged.pageSize} onChange={paged.setPageSize} />
       </div>
 
       {subjects.length === 0 ? <div className="empty"><p>{t('noSubjects')}</p></div> : (

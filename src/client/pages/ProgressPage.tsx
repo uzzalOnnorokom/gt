@@ -1,31 +1,15 @@
-import { useState, type FormEvent } from 'react';
 import { api } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
-import { Pagination } from '../components';
+import { PageSizeBox, Pagination, usePagedList } from '../components';
 import { useI18n } from '../i18n';
-
-const DEFAULT_PAGE_SIZE = 10;
-const MAX_PAGE_SIZE = 100;
 
 /** How the user did on each tag, the tags practised most recently first, in pages of a size the box sets. */
 export function ProgressPage() {
   const { t, num, date } = useI18n();
   const { data: stats, error, reload } = useLoad(api.topicStats);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [size, setSize] = useState(String(DEFAULT_PAGE_SIZE));
-  const [page, setPage] = useState(1);
+  const paged = usePagedList(stats ?? [], '');
   if (error) return <LoadError onRetry={reload} />;
   if (!stats) return <Loading />;
-
-  const applySize = (event: FormEvent) => {
-    event.preventDefault();
-    const n = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.round(Number(size)) || DEFAULT_PAGE_SIZE));
-    setSize(String(n));
-    setPageSize(n);
-    setPage(1);
-  };
-  const current = Math.min(page, Math.max(1, Math.ceil(stats.length / pageSize)));
-  const shown = stats.slice((current - 1) * pageSize, current * pageSize);
 
   return (
     <section>
@@ -37,16 +21,12 @@ export function ProgressPage() {
       </div>
       {stats.length === 0 ? <div className="empty"><p>{t('noStats')}</p></div> : (
         <>
-          <form className="toolbar" onSubmit={applySize}>
-            <label className="page-size-field">
-              <span className="muted small">{t('perPageLabel')}</span>
-              <input type="number" min={1} max={MAX_PAGE_SIZE} value={size} onChange={(e) => setSize(e.target.value)} />
-            </label>
-            <button type="submit" className="btn ghost">{t('show')}</button>
+          <div className="toolbar">
+            <PageSizeBox value={paged.pageSize} onChange={paged.setPageSize} />
             <span className="muted small toolbar-count">{t('tagsN', { n: stats.length })}</span>
-          </form>
+          </div>
           <ul className="topic-stats">
-            {shown.map((s) => {
+            {paged.pageItems.map((s) => {
               const accuracy = s.accuracyPercent;
               const tone = accuracy === null ? '' : accuracy < 50 ? 'bad' : accuracy < 75 ? 'mid' : 'good';
               return (
@@ -66,7 +46,7 @@ export function ProgressPage() {
               );
             })}
           </ul>
-          <Pagination page={current} pageSize={pageSize} total={stats.length} onPage={setPage} />
+          <Pagination page={paged.page} pageSize={paged.pageSize} total={stats.length} onPage={paged.setPage} />
         </>
       )}
     </section>

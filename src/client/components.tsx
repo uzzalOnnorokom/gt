@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { ClassNode } from '../shared/types';
 import { useI18n } from './i18n';
 
@@ -115,6 +115,28 @@ export function PageSizeSelect({ value, onChange }: { value: number; onChange: (
 }
 
 /** Pages a list that is already loaded; goes back to page 1 whenever resetKey or the page size changes. */
+/** The "per page" box: a number from 1 to 100, applied with its button or Enter. */
+export function PageSizeBox({ value, onChange }: { value: number; onChange: (size: number) => void }) {
+  const { t } = useI18n();
+  const [size, setSize] = useState(String(value));
+  useEffect(() => setSize(String(value)), [value]);
+  const apply = (event: FormEvent) => {
+    event.preventDefault();
+    const n = Math.min(100, Math.max(1, Math.round(Number(size)) || PAGE_SIZES[0]));
+    setSize(String(n));
+    onChange(n);
+  };
+  return (
+    <form className="page-size-form" onSubmit={apply}>
+      <label className="page-size-field">
+        <span className="muted small">{t('perPageLabel')}</span>
+        <input type="number" min={1} max={100} value={size} onChange={(e) => setSize(e.target.value)} />
+      </label>
+      <button type="submit" className="btn ghost">{t('show')}</button>
+    </form>
+  );
+}
+
 export function usePagedList<T>(items: T[], resetKey: string) {
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
   const [page, setPage] = useState(1);

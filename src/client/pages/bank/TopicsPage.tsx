@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { TOPIC_CATEGORIES, type BankTopic, type TopicCategory } from '../../../shared/types';
 import { api, ApiError } from '../../api';
 import { LoadError, Loading, useLoad } from '../../common';
-import { Modal, PageSizeSelect, Pagination, usePagedList } from '../../components';
+import { Modal, PageSizeBox, Pagination, usePagedList } from '../../components';
 import { useConfirm } from '../../confirm';
 import { useI18n } from '../../i18n';
 import { href } from '../../router';
@@ -59,7 +59,7 @@ export function TopicsPage({ canEdit }: { canEdit: boolean }) {
           <option value="">{t('allCategories')}</option>
           {TOPIC_CATEGORIES.map((c) => <option key={c} value={c}>{t(`category_${c}`)}</option>)}
         </select>
-        <PageSizeSelect value={paged.pageSize} onChange={paged.setPageSize} />
+        <PageSizeBox value={paged.pageSize} onChange={paged.setPageSize} />
       </div>
 
       <div className="card table-wrap">

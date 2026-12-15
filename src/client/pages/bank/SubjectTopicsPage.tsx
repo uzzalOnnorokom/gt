@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { ClassNode } from '../../../shared/types';
 import { api, ApiError } from '../../api';
 import { LoadError, Loading, useLoad } from '../../common';
-import { Modal, PageSizeSelect, Pagination, usePagedList } from '../../components';
+import { Modal, PageSizeBox, Pagination, usePagedList } from '../../components';
 import { useI18n } from '../../i18n';
 import { href, navigate } from '../../router';
 import { NameDialog, useDeleteNode, type NameDialogState } from './placementShared';
@@ -60,7 +60,7 @@ export function SubjectTopicsPage({ query, canEdit }: { query: URLSearchParams; 
           <option value="">{t('allSubjects')}</option>
           {subjects.map((s) => <option key={s.id} value={s.id}>{classId ? s.name : `${s.className} › ${s.name}`}</option>)}
         </select>
-        <PageSizeSelect value={paged.pageSize} onChange={paged.setPageSize} />
+        <PageSizeBox value={paged.pageSize} onChange={paged.setPageSize} />
       </div>
 
       {topics.length === 0 ? <div className="empty"><p>{t('noTopicsFound')}</p></div> : (

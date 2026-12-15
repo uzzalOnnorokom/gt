@@ -1274,3 +1274,4 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .print-sheet .text-table th { background: #f4f4f4; }
 .question-text .text-heading { margin: 0.4rem 0 0; font-size: 1rem; font-weight: 700; color: var(--primary-strong); white-space: normal; }
 .ai-steps { margin: 0.5rem 0 0; padding-left: 1.4rem; display: grid; gap: 0.35rem; font-size: 0.9rem; line-height: 1.6; }
+.page-size-form { display: flex; gap: 0.5rem; align-items: center; flex: none; }
