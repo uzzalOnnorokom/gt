@@ -86,12 +86,17 @@ export function parseConcepts(text: string, place: ConceptPlace = { class: '', s
  */
 function fromAiTool(lines: string[]): string[] {
   const out = [...lines];
-  // The guide's wrapper is four or more backticks, which some tools write as \`\`\`\`. What the tool says outside it
-  // ("Here is the format…", a closing note) is not part of any concept, so it is blanked out.
-  const wrappers = out.map((l, i) => (/^\s*(?:\\?`){4,}\s*[\w-]*\s*$/.test(l) ? i : -1)).filter((i) => i >= 0);
+  // The guide's wrapper is four or more backticks, which some tools write as \`\`\`\`, and copying can leave as
+  // only the backslashes (\\\\). What the tool says outside it ("Here is the format…", a closing note) is not part
+  // of any concept, so it is blanked out.
+  const marker = /^\s*(?:\\?`|\\){4,}\s*[\w-]*\s*$/;
+  const wrappers = out.map((l, i) => (marker.test(l) ? i : -1)).filter((i) => i >= 0);
   if (wrappers.length >= 2) {
     const [first, last] = [wrappers[0], wrappers[wrappers.length - 1]];
     for (let i = 0; i < out.length; i++) if (i <= first || i >= last) out[i] = '';
+  } else if (wrappers.length === 1) {
+    // Half a wrapper: drop the marker line itself.
+    out[wrappers[0]] = '';
   } else {
     // A plain ``` block around the whole answer.
     const filled = out.map((l, i) => (l.trim() ? i : -1)).filter((i) => i >= 0);
