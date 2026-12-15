@@ -1224,7 +1224,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       num,
       date: (iso) => dateFormat.format(new Date(iso)),
       t: (key, vars) =>
-        dictionaries[lang][key].replace(/\{(\w+)\}/g, (_, name: string) => {
+        // A placeholder is a name such as {n}; LaTeX braces in a text ("\frac{6}{15}") stay as they are.
+        dictionaries[lang][key].replace(/\{([A-Za-z_]\w*)\}/g, (_, name: string) => {
           const v = vars?.[name];
           return typeof v === 'number' ? num(v) : String(v ?? '');
         }),
