@@ -398,6 +398,17 @@ export function AddConceptsPage() {
     el.focus();
     el.setSelectionRange(at, at);
   };
+  // Selects a piece of the markup, such as a broken equation, so it can be fixed in place.
+  const select = (piece: string) => {
+    const el = area.current;
+    const at = text.indexOf(piece);
+    if (!el || at < 0) return;
+    el.focus();
+    el.setSelectionRange(at, at + piece.length);
+    // Scrolls the box to the selection: blur and focus again, which browsers follow with the caret.
+    el.blur();
+    el.focus();
+  };
   const replace = (from: string, to: string) => {
     setText(text.split(from).join(to));
     setPreview(null);
@@ -453,16 +464,17 @@ export function AddConceptsPage() {
       )}
       {preview && (preview.concepts.length === 0
         ? <div className="notice warn">{t('noConceptsParsed')}</div>
-        : <ConceptDraftPreview key={preview.id} concepts={preview.concepts} onGoToLine={goToLine} onReplace={replace} />)}
+        : <ConceptDraftPreview key={preview.id} concepts={preview.concepts} onGoToLine={goToLine} onSelect={select} onReplace={replace} />)}
     </section>
   );
 }
 
 type DraftStatus = 'ok' | 'duplicate' | 'repeat' | 'bad' | 'saved';
 
-function ConceptDraftPreview({ concepts, onGoToLine, onReplace }: {
+function ConceptDraftPreview({ concepts, onGoToLine, onSelect, onReplace }: {
   concepts: ParsedConcept[];
   onGoToLine: (line: number) => void;
+  onSelect: (piece: string) => void;
   onReplace: (from: string, to: string) => void;
 }) {
   const { t, num } = useI18n();
@@ -590,7 +602,12 @@ function ConceptDraftPreview({ concepts, onGoToLine, onReplace }: {
                     </li>
                   ))}
                   {markup.length > 0 && <li className="issue warn">{t('draftMarkupWarn', { v: markup.join('  ') })}</li>}
-                  {math.map((tex) => <li key={tex} className="issue bad">{t('draftMathBroken')} <span className="mono">{tex}</span></li>)}
+                  {math.map((tex) => (
+                    <li key={tex} className="issue bad">
+                      {t('draftMathBroken')} <span className="mono">{tex}</span>{' '}
+                      <button type="button" className="btn ghost small" onClick={() => onSelect(tex)}>{t('showInBox')}</button>
+                    </li>
+                  ))}
                 </ul>
               ) : null}
             </li>
