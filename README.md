@@ -121,6 +121,10 @@ Students' apps get changes only after an admin approves them. Admins publish fro
 
 The Sync page shows when the waiting changes were made. An admin can publish only the changes made up to a chosen time; later ones keep waiting. Because `seq` grows with `changed_at`, this publishes everything up to one `seq`. A row edited again after the chosen time keeps waiting with its newer edit, and students keep the version they have.
 
+### Holding one user's updates
+
+On the Sync page, **Hold updates for a user** lists the allowed (non-admin) emails. A ticked user's app stops at the seq that was published when the hold began (`allowed_email.sync_hold_seq`, migration `0015`): later publishes reach everyone else but not them. Unticking clears the hold, and the app catches up on its next sync. Ticking again while held keeps the first point. Because the feed keeps only each row's latest change, a held user who installs the app afresh gets the bank up to the hold without rows changed after it.
+
 ### Results from the app
 
 Exams taken in the app are stored on the phone. Each email on the Users page has its own page, at `#/admin/users/<email>`. There an admin sets the user's classes and decides whether the app sends that user's results to the site. The admin can also limit it to attempts started between two dates. Admins' own results are always sent. `GET /api/me` returns the rule as `resultUpload`, and the server checks it again on every upload.

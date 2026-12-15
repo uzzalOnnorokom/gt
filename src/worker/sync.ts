@@ -8,6 +8,7 @@ import { type AppEnv, d1Time, isoTime, requireAdmin, requireUser } from './sessi
 // Reading is cheap on D1: the seq range uses its unique index, and only the changed rows are read.
 // Every signed-in user may read it, because the app keeps the whole bank, answers included, offline.
 // Students read only up to the latest seq an admin has published (migration 0010); admins read it all.
+// A student whose updates an admin holds reads only up to the seq published when the hold began (migration 0015).
 export const sync = new Hono<AppEnv>();
 sync.use('*', requireUser);
 
@@ -48,8 +49,13 @@ sync.get('/changes', async (c) => {
 
   const feed = await db.prepare(
     `SELECT table_name, row_id, seq, op FROM sync_change
-     WHERE seq > ?1 AND (?3 = 1 OR seq <= coalesce(${PUBLISHED_SEQ}, 0)) ORDER BY seq LIMIT ?2`,
-  ).bind(after, limit, c.get('isAdmin') ? 1 : 0).all<{ table_name: SyncTable; row_id: number; seq: number; op: 'upsert' | 'delete' }>();
+     WHERE seq > ?1
+       AND (?3 = 1 OR (seq <= coalesce(${PUBLISHED_SEQ}, 0)
+            AND seq <= coalesce((SELECT a.sync_hold_seq FROM allowed_email AS a
+                                 JOIN app_user AS u ON lower(u.email) = a.email WHERE u.id = ?4), seq)))
+     ORDER BY seq LIMIT ?2`,
+  ).bind(after, limit, c.get('isAdmin') ? 1 : 0, c.get('userId'))
+    .all<{ table_name: SyncTable; row_id: number; seq: number; op: 'upsert' | 'delete' }>();
 
   const upserts = Object.fromEntries(SYNC_TABLES.map((t) => [t, [] as number[]])) as Record<SyncTable, number[]>;
   const deleted = Object.fromEntries(SYNC_TABLES.map((t) => [t, [] as number[]])) as Record<SyncTable, number[]>;

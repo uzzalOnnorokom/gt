@@ -17,9 +17,9 @@ access.get('/allowed-emails', async (c) => {
             (SELECT u.display_name FROM app_user AS u WHERE lower(u.email) = e.email) AS user_name,
             (SELECT json_group_array(k.class_id) FROM allowed_email_class AS k WHERE k.email = e.email) AS classes_json,
             (SELECT json_group_array(m.menu) FROM allowed_email_menu AS m WHERE m.email = e.email) AS menus_json,
-            e.upload_enabled, e.upload_from, e.upload_to
-     FROM (SELECT email, created_at, added_by_user_id, upload_enabled, upload_from, upload_to FROM allowed_email
-           UNION ALL SELECT value, NULL, NULL, 1, NULL, NULL FROM json_each(?1)) AS e
+            e.upload_enabled, e.upload_from, e.upload_to, e.sync_hold_at
+     FROM (SELECT email, created_at, added_by_user_id, upload_enabled, upload_from, upload_to, sync_hold_at FROM allowed_email
+           UNION ALL SELECT value, NULL, NULL, 1, NULL, NULL, NULL FROM json_each(?1)) AS e
      LEFT JOIN app_user AS adder ON adder.id = e.added_by_user_id
      ORDER BY e.created_at IS NOT NULL, e.created_at DESC, e.email`,
   ).bind(JSON.stringify(admins)).all<any>();
@@ -37,6 +37,7 @@ access.get('/allowed-emails', async (c) => {
       userName: r.user_name,
       classIds: JSON.parse(r.classes_json),
       menus: admins.includes(r.email) ? [...BANK_MENUS] : JSON.parse(r.menus_json),
+      syncHeldSince: r.sync_hold_at && isoTime(r.sync_hold_at),
       upload: {
         enabled: r.upload_enabled === 1,
         from: r.upload_from && isoTime(r.upload_from),
@@ -110,6 +111,23 @@ access.put('/allowed-emails/:email/menus', async (c) => {
     ).bind(email, JSON.stringify(menus)),
   ]);
   return c.body(null, 204);
+});
+
+// Holds or releases this email's app updates. A new hold keeps the app at what is published now;
+// holding again keeps the first hold's point.
+access.put('/allowed-emails/:email/sync-hold', async (c) => {
+  const email = decodeURIComponent(c.req.param('email')).trim().toLowerCase();
+  const body = await c.req.json().catch(() => null);
+  if (typeof body?.held !== 'boolean') return c.json({ error: 'invalid' }, 400);
+  const { meta } = await c.env.DB.prepare(
+    body.held
+      ? `UPDATE allowed_email
+         SET sync_hold_seq = coalesce(sync_hold_seq, (SELECT coalesce(max(seq), 0) FROM sync_release)),
+             sync_hold_at = coalesce(sync_hold_at, datetime('now'))
+         WHERE email = ?1`
+      : 'UPDATE allowed_email SET sync_hold_seq = NULL, sync_hold_at = NULL WHERE email = ?1',
+  ).bind(email).run();
+  return meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
 });
 
 // Whether the app sends this email's exam results to the site, and for attempts started in which range.

@@ -31,6 +31,8 @@ export type AllowedEmail = {
   classIds: number[];
   // The question bank menus this email may use.
   menus: BankMenu[];
+  // Since when this email's app gets no bank updates (ISO), or null when it gets them.
+  syncHeldSince: string | null;
   // Whether the app sends this user's results to the site, and for which time range (ISO; null = open).
   upload: { enabled: boolean } & UploadRule;
 };

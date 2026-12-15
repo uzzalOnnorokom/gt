@@ -3,13 +3,14 @@ import type { LocalState } from '../../shared/local';
 import type { SyncStatus, UploadRule } from '../../shared/types';
 import { api, ApiError } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
+import { PageSizeBox, Pagination, usePagedList } from '../components';
 import { localMode, localState, syncLocal, uploadLocal } from '../local';
 import { useI18n } from '../i18n';
 
 // The admin's Sync page. Publishing lets students' apps download the bank's changes so far, or those made by a
 // chosen time (GET /api/sync/changes stops at the latest publish for them). In the app, the page also brings
 // this device's bank up to date (admins' devices get unpublished changes too, to check them first) and sends
-// this device's finished results to the site.
+// this device's finished results to the site. Updates can also be held for single users (HoldCard).
 
 type DeviceSync = {
   running: boolean;
@@ -81,6 +82,7 @@ export function SyncDataPage() {
         </div>
       </div>
       <PublishCard />
+      <HoldCard />
       {localMode && <DeviceCard />}
     </section>
   );
@@ -163,6 +165,72 @@ function PublishCard() {
           ? t('syncPublishedAt', { at: date(status.publishedAt), by: status.publishedBy ?? '—' })
           : t('syncPublishHint')}
       </p>
+      {failed && <div className="notice error"><span>{t('genericError')}</span></div>}
+    </div>
+  );
+}
+
+/**
+ * Users whose apps get no bank updates: a held app stays at what was published when the hold began, through later
+ * publishes, and catches up when the hold is cleared. Admins' apps are never held, so they are not listed.
+ */
+function HoldCard() {
+  const { t, date } = useI18n();
+  const { data: emails, error, reload } = useLoad(api.admin.allowedEmails);
+  const [search, setSearch] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const q = search.trim().toLowerCase();
+  const users = (emails ?? []).filter((e) => !e.isAdmin)
+    .filter((e) => !q || e.email.includes(q) || (e.userName ?? '').toLowerCase().includes(q))
+    // Held users first, so they are easy to find again.
+    .sort((a, b) => Number(Boolean(b.syncHeldSince)) - Number(Boolean(a.syncHeldSince)) || a.email.localeCompare(b.email));
+  const paged = usePagedList(users, q);
+  if (error) return <LoadError onRetry={reload} />;
+  if (!emails) return <Loading />;
+  const held = users.filter((e) => e.syncHeldSince).length;
+
+  const toggle = async (email: string, hold: boolean) => {
+    setBusy(email);
+    setFailed(false);
+    try {
+      await api.admin.setSyncHold(email, hold);
+      reload();
+    } catch {
+      setFailed(true);
+    }
+    setBusy(null);
+  };
+
+  return (
+    <div className="card sync-card">
+      <div className="sync-card-head">
+        <h2>{t('syncHoldTitle')}</h2>
+        <span className="muted small">{t('syncHeldN', { n: held })}</span>
+      </div>
+      <p className="muted small">{t('syncHoldHint')}</p>
+      <div className="toolbar">
+        <input type="search" placeholder={t('search')} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <PageSizeBox value={paged.pageSize} onChange={paged.setPageSize} />
+      </div>
+      {users.length === 0 ? <p className="muted">{t('noAllowed')}</p> : (
+        <ul className="hold-list">
+          {paged.pageItems.map((e) => (
+            <li key={e.email}>
+              <label className="check">
+                <input type="checkbox" checked={Boolean(e.syncHeldSince)} disabled={busy === e.email}
+                  onChange={(ev) => toggle(e.email, ev.target.checked)} />
+                <span>
+                  {e.email}
+                  {e.userName && <span className="muted small"> · {e.userName}</span>}
+                </span>
+              </label>
+              {e.syncHeldSince && <span className="badge expired">{t('syncHeldSince', { at: date(e.syncHeldSince) })}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <Pagination page={paged.page} pageSize={paged.pageSize} total={users.length} onPage={paged.setPage} />
       {failed && <div className="notice error"><span>{t('genericError')}</span></div>}
     </div>
   );

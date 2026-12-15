@@ -193,6 +193,8 @@ export const api = {
       request<void>('DELETE', `/api/admin/allowed-emails/${encodeURIComponent(email)}`),
     setEmailClasses: (email: string, classIds: number[]) =>
       request<void>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/classes`, { classIds }),
+    setSyncHold: (email: string, held: boolean) =>
+      request<void>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/sync-hold`, { held }),
     setEmailMenus: (email: string, menus: BankMenu[]) =>
       request<void>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/menus`, { menus }),
     setEmailUpload: (email: string, upload: AllowedEmail['upload']) =>

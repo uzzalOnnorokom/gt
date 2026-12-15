@@ -111,6 +111,7 @@ export function UsersPage() {
                   <td>
                     <a className="row-title" href={userHref(entry.email)}>{entry.email}</a>
                     {entry.isAdmin && <span className="badge">admin</span>}
+                    {entry.syncHeldSince && <span className="badge expired">{t('syncHeldBadge')}</span>}
                   </td>
                   <td className="small">
                     {entry.userName
