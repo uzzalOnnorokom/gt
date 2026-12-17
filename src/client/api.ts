@@ -67,15 +67,21 @@ export const setSubmittedHandler = (handler: () => void) => {
   onSubmitted = handler;
 };
 
+// Edits to a question (its tags, concepts, text) go to the server, and the device's copy changes only on a
+// later sync. So in local mode the bank's question pages read from the server, and from the device offline.
+const serverFirst = (method: string, path: string) =>
+  localMode && method === 'GET' && /^\/api\/bank\/questions(\/|\?|$)/.test(path);
+
 async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
-  const response = isLocalPath(method, path)
-    ? await localFetch(method, path, body)
-    : await serverFetch(path, {
-      method,
-      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      keepalive,
-    });
+  const fromServer = () => serverFetch(path, {
+    method,
+    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    keepalive,
+  });
+  const response = serverFirst(method, path)
+    ? await fromServer().catch(() => localFetch(method, path, body))
+    : isLocalPath(method, path) ? await localFetch(method, path, body) : await fromServer();
   if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
