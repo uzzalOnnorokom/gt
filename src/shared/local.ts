@@ -1,4 +1,4 @@
-import type { ResultUpload, SyncPage, UploadRule, User } from './types';
+import type { OfflineLogin, ResultUpload, SyncPage, UploadRule, User } from './types';
 
 // Messages between the page (src/client/local.ts) and the local server's Web Worker (src/local/worker.ts).
 
@@ -12,7 +12,10 @@ export type LocalMessage =
   // Finished attempts of the signed-in user that the rule allows and the site does not have yet.
   | { type: 'pendingUploads'; rule: UploadRule; limit: number }
   // cloudAttemptId 0 marks an attempt the site rejected, so the app stops sending it.
-  | { type: 'uploaded'; examId: number; attemptId: number; cloudExamId: number | null; cloudAttemptId: number };
+  | { type: 'uploaded'; examId: number; attemptId: number; cloudExamId: number | null; cloudAttemptId: number }
+  // Replaces who may open the app offline; then checks an email and code against them (the user, or null).
+  | { type: 'offlineLogins'; logins: OfflineLogin[] }
+  | { type: 'offlineSignIn'; email: string; code: string };
 
 export type LocalResponse = { status: number; body: string };
 

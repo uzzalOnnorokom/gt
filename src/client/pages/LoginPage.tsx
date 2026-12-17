@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { type FormEvent, type ReactNode, useState } from 'react';
 import { useI18n } from '../i18n';
-import { wipeLocal } from '../local';
+import { localMode, offlineSignIn, wipeLocal } from '../local';
 import { isNative, nativeSignIn } from '../native';
 
 export function LoginPage({ languageToggle, notAllowed, onSignedIn }: {
@@ -13,6 +13,7 @@ export function LoginPage({ languageToggle, notAllowed, onSignedIn }: {
   // The app signs in with the phone's Google account and reports the outcome here, not in the URL.
   const [appError, setAppError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [offline, setOffline] = useState(false);
   const error = appError ?? login;
   const failed = error !== null && error !== 'not_allowed' && error !== 'offline';
   const blocked = notAllowed || error === 'not_allowed';
@@ -47,18 +48,83 @@ export function LoginPage({ languageToggle, notAllowed, onSignedIn }: {
         {failed && <div className="notice error">{t('loginFailed')}</div>}
         {blocked && <div className="notice error">{t('loginNotAllowed')}</div>}
         {error === 'offline' && <div className="notice error">{t('syncOffline')}</div>}
-        {isNative ? (
-          <button type="button" className="btn primary google" disabled={busy} onClick={signInOnPhone}>
-            {googleMark}
-            {t('signInGoogle')}
-          </button>
-        ) : (
-          <a className="btn primary google" href="/auth/google/login">
-            {googleMark}
-            {t('signInGoogle')}
-          </a>
+        {offline ? <OfflineForm onSignedIn={onSignedIn} onBack={() => setOffline(false)} /> : (
+          <>
+            {isNative ? (
+              <button type="button" className="btn primary google" disabled={busy} onClick={signInOnPhone}>
+                {googleMark}
+                {t('signInGoogle')}
+              </button>
+            ) : (
+              <a className="btn primary google" href="/auth/google/login">
+                {googleMark}
+                {t('signInGoogle')}
+              </a>
+            )}
+            {localMode && (
+              <button type="button" className="btn ghost offline-button" onClick={() => setOffline(true)}>
+                {t('offlineMode')}
+              </button>
+            )}
+          </>
         )}
       </div>
     </div>
+  );
+}
+
+// After this many wrong codes in a row, the form waits a minute before it checks another.
+const MAX_TRIES = 5;
+const WAIT_MS = 60_000;
+let wrongTries = 0;
+let waitUntil = 0;
+
+/** Opens the app with an email and the security code an admin made for it, from the phone's own data. */
+function OfflineForm({ onSignedIn, onBack }: { onSignedIn: () => void; onBack: () => void }) {
+  const { t } = useI18n();
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (Date.now() < waitUntil) {
+      setMessage(t('offlineWait'));
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    const ok = await offlineSignIn(email, code).catch(() => false);
+    setBusy(false);
+    if (ok) {
+      wrongTries = 0;
+      onSignedIn();
+      return;
+    }
+    wrongTries++;
+    if (wrongTries >= MAX_TRIES) {
+      wrongTries = 0;
+      waitUntil = Date.now() + WAIT_MS;
+    }
+    setMessage(t('offlineWrong'));
+  };
+
+  return (
+    <form className="offline-form" onSubmit={submit}>
+      <p className="muted small">{t('offlineModeHint')}</p>
+      <label>
+        {t('offlineEmail')}
+        <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+      </label>
+      <label>
+        {t('offlineCodeLabel')}
+        <input type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="off" required
+          value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
+      </label>
+      {message && <div className="notice error">{message}</div>}
+      <button type="submit" className="btn primary" disabled={busy}>{t('offlineEnter')}</button>
+      <button type="button" className="btn ghost" onClick={onBack}>{t('offlineBack')}</button>
+    </form>
   );
 }

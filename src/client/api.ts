@@ -26,6 +26,7 @@ import type {
   HistoryPage,
   PlacementChange,
   NewExam,
+  OfflineLogin,
   PrintQuestionPage,
   QuestionDetail,
   QuestionInput,
@@ -42,7 +43,7 @@ import type {
   TopicPerformance,
   User,
 } from '../shared/types';
-import { cachedUser, isLocalPath, localFetch, localMode, rememberUser, wipeLocal } from './local';
+import { cachedUser, isLocalPath, localFetch, localMode, offlineSession, rememberUser, wipeLocal } from './local';
 import { isNative, nativeSignOut, serverFetch } from './native';
 
 export class ApiError extends Error {
@@ -105,6 +106,13 @@ async function request<T>(method: string, path: string, body?: unknown, keepaliv
 // Only the server saying the session is gone (401) forgets them.
 async function me() {
   if (!localMode) return request<User>('GET', '/api/me');
+  // Opened with an offline code: the site has no session for this user.
+  const offlineUser = offlineSession() ? cachedUser() : null;
+  if (offlineUser) {
+    // The device's own server learns who this is again, as it does after each online check.
+    await rememberUser(offlineUser);
+    return offlineUser;
+  }
   let user: User | null;
   try {
     user = await request<User>('GET', '/api/me');
@@ -209,6 +217,9 @@ export const api = {
       request<void>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/sync-hold`, { held }),
     setEmailMenus: (email: string, menus: BankMenu[]) =>
       request<void>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/menus`, { menus }),
+    // action 'new' makes a new code and returns it; 'clear' removes the code.
+    setOfflineCode: (email: string, action: 'new' | 'clear') =>
+      request<{ code: string | null }>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/offline-code`, { action }),
     setEmailUpload: (email: string, upload: AllowedEmail['upload']) =>
       request<void>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/upload`, upload),
     // Results one user's app sent to the site; query has email, and optionally from, to (ISO) and page.
@@ -226,6 +237,7 @@ export const api = {
     status: (until?: string) =>
       request<SyncStatus>('GET', `/api/sync/status${until ? `?until=${encodeURIComponent(until)}` : ''}`),
     publish: (until?: string) => request<SyncStatus>('POST', '/api/sync/publish', until ? { until } : {}),
+    offlineLogins: () => request<OfflineLogin[]>('GET', '/api/sync/offline-logins'),
   },
 
   results: {

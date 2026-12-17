@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { type AllowedEmail, BANK_MENUS, type UploadedPage } from '../shared/types';
+import { newOfflineCode, newOfflineSalt, offlineCodeHash } from '../shared/offlineCode';
 import { type AppEnv, adminEmails, d1Time, isoTime, requireAdmin, requireUser } from './session';
 
 // Admins manage who may sign in. Admins themselves come from ADMIN_EMAILS and are always allowed.
@@ -17,9 +18,10 @@ access.get('/allowed-emails', async (c) => {
             (SELECT u.display_name FROM app_user AS u WHERE lower(u.email) = e.email) AS user_name,
             (SELECT json_group_array(k.class_id) FROM allowed_email_class AS k WHERE k.email = e.email) AS classes_json,
             (SELECT json_group_array(m.menu) FROM allowed_email_menu AS m WHERE m.email = e.email) AS menus_json,
-            e.upload_enabled, e.upload_from, e.upload_to, e.sync_hold_at
-     FROM (SELECT email, created_at, added_by_user_id, upload_enabled, upload_from, upload_to, sync_hold_at FROM allowed_email
-           UNION ALL SELECT value, NULL, NULL, 1, NULL, NULL, NULL FROM json_each(?1)) AS e
+            e.upload_enabled, e.upload_from, e.upload_to, e.sync_hold_at, e.offline_code
+     FROM (SELECT email, created_at, added_by_user_id, upload_enabled, upload_from, upload_to, sync_hold_at, offline_code
+           FROM allowed_email
+           UNION ALL SELECT value, NULL, NULL, 1, NULL, NULL, NULL, NULL FROM json_each(?1)) AS e
      LEFT JOIN app_user AS adder ON adder.id = e.added_by_user_id
      ORDER BY e.created_at IS NOT NULL, e.created_at DESC, e.email`,
   ).bind(JSON.stringify(admins)).all<any>();
@@ -43,6 +45,7 @@ access.get('/allowed-emails', async (c) => {
         from: r.upload_from && isoTime(r.upload_from),
         to: r.upload_to && isoTime(r.upload_to),
       },
+      offlineCode: admins.includes(r.email) ? null : r.offline_code,
     });
   }
   return c.json(emails);
@@ -128,6 +131,22 @@ access.put('/allowed-emails/:email/sync-hold', async (c) => {
       : 'UPDATE allowed_email SET sync_hold_seq = NULL, sync_hold_at = NULL WHERE email = ?1',
   ).bind(email).run();
   return meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
+});
+
+// Makes a new offline sign-in code for this email ({ action: 'new' }, returns { code }) or removes it
+// ({ action: 'clear' }). Phones learn of the change on their next sync. Admins open the app with Google only.
+access.put('/allowed-emails/:email/offline-code', async (c) => {
+  const email = decodeURIComponent(c.req.param('email')).trim().toLowerCase();
+  const body = await c.req.json().catch(() => null);
+  if (body?.action !== 'new' && body?.action !== 'clear') return c.json({ error: 'invalid' }, 400);
+  if (adminEmails(c.env).includes(email)) return c.json({ error: 'admin' }, 400);
+  const code = body.action === 'new' ? newOfflineCode() : null;
+  const salt = code && newOfflineSalt();
+  const hash = code && salt && await offlineCodeHash(email, code, salt);
+  const { meta } = await c.env.DB.prepare(
+    'UPDATE allowed_email SET offline_code = ?2, offline_code_salt = ?3, offline_code_hash = ?4 WHERE email = ?1',
+  ).bind(email, code, salt, hash).run();
+  return meta.changes ? c.json({ code }) : c.json({ error: 'not_found' }, 404);
 });
 
 // Whether the app sends this email's exam results to the site, and for attempts started in which range.

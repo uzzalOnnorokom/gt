@@ -9,6 +9,7 @@ import type { AppEnv } from '../worker/session';
 import { localD1 } from './d1';
 import { openDatabase, wipe } from './db';
 import type { LocalMessage, LocalResponse, LocalState } from '../shared/local';
+import { offlineCodeHash } from '../shared/offlineCode';
 import { applyPage, syncState } from './sync';
 import { markUploaded, pendingUploads, waitingResults } from './uploads';
 
@@ -78,6 +79,23 @@ async function handle(message: LocalMessage) {
     case 'uploaded':
       markUploaded(db, message.examId, message.attemptId, message.cloudExamId, message.cloudAttemptId);
       return null;
+    case 'offlineLogins':
+      db.transaction(() => {
+        db.exec('DELETE FROM local_offline_login');
+        for (const login of message.logins) {
+          db.exec({
+            sql: 'INSERT INTO local_offline_login (email, salt, hash, user_json) VALUES (?1, ?2, ?3, ?4)',
+            bind: [login.email, login.salt, login.hash, JSON.stringify(login.user)],
+          });
+        }
+      });
+      return null;
+    case 'offlineSignIn': {
+      const rows = db.selectObjects('SELECT salt, hash, user_json FROM local_offline_login WHERE email = ?1', [message.email]);
+      const row = rows[0] as { salt: string; hash: string; user_json: string } | undefined;
+      if (!row || !/^\d{6}$/.test(message.code)) return null;
+      return (await offlineCodeHash(message.email, message.code, row.salt)) === row.hash ? JSON.parse(row.user_json) as User : null;
+    }
   }
 }
 

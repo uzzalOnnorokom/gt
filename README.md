@@ -137,6 +137,14 @@ The user's page also lists the results that arrived from the app, newest first. 
 
 The app signs in by sending the ID token from the phone's Google sign-in to `POST /auth/google/token`, which returns a 90-day bearer token. The app sends that token as `Authorization: Bearer <token>`. CORS allows only the app's own origins.
 
+### Offline mode
+
+On a user's page an admin can make a 6-digit **offline security code** (`PUT /api/admin/allowed-emails/<email>/offline-code` with `{"action": "new"}` or `{"action": "clear"}`). The code stays readable to admins in `allowed_email.offline_code` (migration `0016`), next to a random salt and a PBKDF2-SHA-256 hash of the email and code (100,000 rounds, `src/shared/offlineCode.ts`). Admin emails have no code.
+
+Each sync, by anyone on the phone, also fetches `GET /api/sync/offline-logins`: the salt and hash for every coded email that has signed in at least once, with the user that email opens as. The user has their classes and upload rule but no bank menus. The phone replaces its `local_offline_login` table with the list. The app's login page has an **Offline mode** button. It checks the email and code against that table on the phone, and the form waits a minute after five wrong codes. A matching code opens the app as that user, with no session on the site. The app then neither checks `/api/me` nor syncs nor sends results; it keeps doing so after it is reopened, until the user signs out. Exams taken offline wait on the phone and go to the site after a Google sign-in on that phone, as the upload rule allows. A new or removed code reaches a phone with its next sync.
+
+Every synced phone holds every coded user's hash, and a 6-digit code can be found by trying every value against a copied hash. Treat the code as a convenience, and make a new one if a phone is lost.
+
 ### Local mode
 
 In local mode the same React app runs on the device's own database. `src/local` runs SQLite WASM in a Web Worker and stores the file in the origin private file system. The worker applies the migrations in `migrations/`, then serves the Worker's own routes (`src/worker/api.ts`, the bank reading routes, and deleting attempts and exams) over a small D1 stand-in (`src/local/d1.ts`). Exams, attempts and reports therefore use the same SQL as the site.

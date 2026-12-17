@@ -35,7 +35,12 @@ export type AllowedEmail = {
   syncHeldSince: string | null;
   // Whether the app sends this user's results to the site, and for which time range (ISO; null = open).
   upload: { enabled: boolean } & UploadRule;
+  // The 6-digit code for opening the app offline, or null when none is set.
+  offlineCode: string | null;
 };
+
+/** One user who may open the app offline with their code: the code's hash and who they are then. */
+export type OfflineLogin = { email: string; salt: string; hash: string; user: User };
 
 // Class → subject → chapter. Every question has a class; subject and chapter are optional.
 

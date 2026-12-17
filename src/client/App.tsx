@@ -3,7 +3,7 @@ import { BANK_MENUS, type BankMenu, type User } from '../shared/types';
 import { api, setSubmittedHandler, setUnauthorizedHandler } from './api';
 import { Loading } from './common';
 import { useI18n, type TextKey } from './i18n';
-import { localMode } from './local';
+import { localMode, offlineSession } from './local';
 import { AttemptPage } from './pages/AttemptPage';
 import { AddQuestionsPage } from './pages/bank/AddQuestionsPage';
 import { ClassesPage } from './pages/bank/ClassesPage';
@@ -157,12 +157,13 @@ export function App() {
   // A student's app takes what admins have published each time it opens; offline, it keeps what it has.
   // Admins sync their own device from the Sync page, where they also publish.
   useEffect(() => {
-    if (localMode && user && !user.isAdmin) startSync();
+    // Opened with an offline code there is no session with the site, so nothing is synced or sent.
+    if (localMode && user && !user.isAdmin && !offlineSession()) startSync();
   }, [user?.id]);
 
   // The app sends finished results the admin allows to the site: on opening and after each submitted attempt.
   useEffect(() => {
-    setUploadRule(localMode ? user?.resultUpload ?? null : null);
+    setUploadRule(localMode && !offlineSession() ? user?.resultUpload ?? null : null);
     startUpload();
   }, [user?.id, user?.resultUpload?.from, user?.resultUpload?.to, user?.resultUpload === null]);
 
@@ -231,7 +232,10 @@ export function App() {
           <button type="button" className="btn ghost small" aria-label={t('menu')} onClick={() => setMenuOpen(true)}>☰</button>
           <a className="brand" href="#/">{t('appName')}</a>
         </header>
-        <main className="content">{renderPage(route, user)}</main>
+        <main className="content">
+          {localMode && offlineSession() && <div className="notice info offline-notice">{t('offlineBadge')}</div>}
+          {renderPage(route, user)}
+        </main>
       </div>
     </div>
   );

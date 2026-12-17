@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
-import type { SyncLinkTable, SyncPage, SyncStatus, SyncTable } from '../shared/types';
+import type { OfflineLogin, SyncLinkTable, SyncPage, SyncStatus, SyncTable } from '../shared/types';
 import { SYNC_TABLES } from '../shared/types';
-import { type AppEnv, d1Time, isoTime, requireAdmin, requireUser } from './session';
+import { type AppEnv, adminEmails, d1Time, isoTime, requireAdmin, requireUser } from './session';
 
 // The change feed for the Android app's local database (migration 0009).
 // The app sends the highest seq it has applied and gets the rows changed after it, oldest first.
@@ -125,6 +125,41 @@ async function status(db: D1Database, until: string | null = null): Promise<Sync
     pendingUntil: until === null ? null : row!.until_count,
   };
 }
+
+// Everyone who may open the app offline with a code (migration 0016), for every phone: the app checks a code
+// against its hash and then acts as that user, as their last online sign-in would. Only emails someone has
+// signed in with have a user id, so only those are listed. Admins are not: they open the app with Google.
+sync.get('/offline-logins', async (c) => {
+  const admins = adminEmails(c.env);
+  const { results } = await c.env.DB.prepare(
+    `SELECT a.email, a.offline_code_salt AS salt, a.offline_code_hash AS hash, u.id, u.display_name,
+            (SELECT json_group_array(k.class_id) FROM allowed_email_class AS k WHERE k.email = a.email) AS classes_json,
+            a.upload_enabled, a.upload_from, a.upload_to
+     FROM allowed_email AS a
+     JOIN app_user AS u ON u.id = (SELECT min(x.id) FROM app_user AS x WHERE lower(x.email) = a.email)
+     WHERE a.offline_code_hash IS NOT NULL AND a.email NOT IN (SELECT value FROM json_each(?1))`,
+  ).bind(JSON.stringify(admins)).all<any>();
+  const logins: OfflineLogin[] = results.map((r) => {
+    const classIds: number[] = JSON.parse(r.classes_json);
+    return {
+      email: r.email,
+      salt: r.salt,
+      hash: r.hash,
+      user: {
+        id: r.id,
+        displayName: r.display_name,
+        email: r.email,
+        isAdmin: false,
+        classIds: classIds.length ? classIds : null,
+        // The bank menus change the site's data, which needs a Google sign-in.
+        menus: [],
+        resultUpload: r.upload_enabled === 1
+          ? { from: r.upload_from && isoTime(r.upload_from), to: r.upload_to && isoTime(r.upload_to) } : null,
+      },
+    };
+  });
+  return c.json(logins);
+});
 
 // What students' apps would get now, and how many changed rows wait for the next publish.
 // ?until=<ISO time> also counts the waiting changes made by then.

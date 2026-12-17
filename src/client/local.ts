@@ -1,5 +1,5 @@
 import type { LocalMessage, LocalResponse, LocalState, PendingUploads, SyncState } from '../shared/local';
-import type { ResultUpload, SyncPage, UploadResult, UploadRule, User } from '../shared/types';
+import type { OfflineLogin, ResultUpload, SyncPage, UploadRule, UploadResult, User } from '../shared/types';
 
 // Local mode keeps the question bank on the device and answers exams, attempts, reports and bank
 // reading from it, through the Worker's own routes running in a Web Worker (src/local).
@@ -72,11 +72,44 @@ export function cachedUser(): User | null {
 export async function rememberUser(user: User | null) {
   try {
     if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
-    else localStorage.removeItem(USER_KEY);
+    else {
+      localStorage.removeItem(USER_KEY);
+      localStorage.removeItem(OFFLINE_KEY);
+    }
   } catch {
     // Without storage the app still works while it is open.
   }
   if (user) await call<null>({ type: 'signIn', user });
+}
+
+// Set while someone uses the app with their offline code instead of a Google sign-in. The app then has no
+// session with the site, so it neither asks the site who is signed in nor syncs nor sends results.
+const OFFLINE_KEY = 'examghor.offline';
+let offlineInMemory = false;
+
+export function offlineSession() {
+  try {
+    return localStorage.getItem(OFFLINE_KEY) === '1';
+  } catch {
+    return offlineInMemory;
+  }
+}
+
+/** Keeps who may open the app offline, as the site sent them with a sync. */
+export const saveOfflineLogins = (logins: OfflineLogin[]) => call<null>({ type: 'offlineLogins', logins });
+
+/** Opens the app as the user whose email and code these are. Returns false when they do not match. */
+export async function offlineSignIn(email: string, code: string) {
+  const user = await call<User | null>({ type: 'offlineSignIn', email: email.trim().toLowerCase(), code: code.trim() });
+  if (!user) return false;
+  await rememberUser(user);
+  offlineInMemory = true;
+  try {
+    localStorage.setItem(OFFLINE_KEY, '1');
+  } catch {
+    // The flag in memory lasts while the app is open.
+  }
+  return true;
 }
 
 export const localState = () => call<LocalState>({ type: 'syncState' });

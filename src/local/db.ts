@@ -72,6 +72,13 @@ function migrate(db: Database) {
     uploaded_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (kind, local_id)
   ) STRICT`);
+  // Who may open the app offline with a code, as the last sync got them (GET /api/sync/offline-logins).
+  db.exec(`CREATE TABLE IF NOT EXISTS local_offline_login (
+    email TEXT PRIMARY KEY,
+    salt TEXT NOT NULL,
+    hash TEXT NOT NULL,
+    user_json TEXT NOT NULL
+  ) STRICT`);
 }
 
 /**

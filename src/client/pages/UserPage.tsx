@@ -54,6 +54,7 @@ export function UserPage({ email, query }: { email: string; query: URLSearchPara
         </div>
       </div>
       <SettingsCard key={`${entry.email}-settings`} entry={entry} classes={classes} onSaved={reload} />
+      {!entry.isAdmin && <OfflineCodeCard entry={entry} onSaved={reload} />}
       <UploadsCard email={email} query={query} />
     </section>
   );
@@ -140,6 +141,43 @@ function SettingsCard({ entry, classes, onSaved }: { entry: AllowedEmail; classe
       {message && <div className={message.bad ? 'notice error' : 'notice info'}>{message.text}</div>}
       <div className="actions">
         <button type="button" className="btn primary" disabled={busy || badRange} onClick={save}>{t('save')}</button>
+      </div>
+    </div>
+  );
+}
+
+/** The code this user types with their email to open the app offline (migration 0016). */
+function OfflineCodeCard({ entry, onSaved }: { entry: AllowedEmail; onSaved: () => void }) {
+  const { t } = useI18n();
+  const ask = useConfirm();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const change = async (action: 'new' | 'clear') => {
+    if (action === 'clear' && !await ask({ message: t('offlineCodeClear'), tone: 'danger' })) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      await api.admin.setOfflineCode(entry.email, action);
+      onSaved();
+    } catch {
+      setFailed(true);
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="card sync-card">
+      <h2>{t('offlineCodeTitle')}</h2>
+      <p className="muted small">{t('offlineCodeHint')}</p>
+      {entry.offlineCode ? <p className="offline-code">{entry.offlineCode}</p> : <p className="muted">{t('offlineCodeNone')}</p>}
+      {!entry.userName && <div className="notice info">{t('offlineCodeNeverSignedIn')}</div>}
+      {failed && <div className="notice error">{t('genericError')}</div>}
+      <div className="actions">
+        <button type="button" className="btn primary" disabled={busy} onClick={() => change('new')}>{t('offlineCodeNew')}</button>
+        {entry.offlineCode && (
+          <button type="button" className="btn ghost" disabled={busy} onClick={() => change('clear')}>{t('offlineCodeClear')}</button>
+        )}
       </div>
     </div>
   );

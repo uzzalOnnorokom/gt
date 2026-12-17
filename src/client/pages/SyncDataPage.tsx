@@ -4,7 +4,7 @@ import type { SyncStatus, UploadRule } from '../../shared/types';
 import { api, ApiError } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
 import { PageSizeBox, Pagination, usePagedList } from '../components';
-import { localMode, localState, syncLocal, uploadLocal } from '../local';
+import { localMode, localState, saveOfflineLogins, syncLocal, uploadLocal } from '../local';
 import { useI18n } from '../i18n';
 
 // The admin's Sync page. Publishing lets students' apps download the bank's changes so far, or those made by a
@@ -43,13 +43,19 @@ const errorCode = (error: unknown) =>
 export function startSync() {
   if (device.running) return;
   update({ running: true, error: null });
-  syncLocal(api.sync.changes, (state) => update({ state })).then(
-    (state) => update({ running: false, state }),
-    (error) => {
-      console.error('Sync failed', error);
-      update({ running: false, error: errorCode(error) });
-    },
-  );
+  syncLocal(api.sync.changes, (state) => update({ state }))
+    // Who may open the app offline comes with each sync, so a new or removed code reaches every phone.
+    .then(async (state) => {
+      await saveOfflineLogins(await api.sync.offlineLogins());
+      return state;
+    })
+    .then(
+      (state) => update({ running: false, state }),
+      (error) => {
+        console.error('Sync failed', error);
+        update({ running: false, error: errorCode(error) });
+      },
+    );
 }
 
 export function setUploadRule(rule: UploadRule | null) {
