@@ -175,14 +175,15 @@ export function ConceptPage({ conceptId, canEdit, canSeeQuestions }: { conceptId
 }
 
 /** The questions linked to a concept, with a search to link more. Each change saves at once. */
-/** Questions to link to a concept: words searched in its class (and subject), or "#123" / "123" for that question. */
+/** Questions to link to a concept: words searched in its class (and subject), or "#123" / "123" for that question.
+ * Null for an empty search, which would list the whole class. */
 async function findQuestions(search: string, classId: number, subjectId: number | null) {
   const words = search.trim();
-  const id = /^#?(\d+)$/.exec(words)?.[1];
-  const query = new URLSearchParams({ class: String(classId), search: id ? '' : words });
-  if (subjectId && !id) query.set('subject', String(subjectId));
-  const page = await api.bank.questions(query);
-  return id ? page.items.filter((q) => q.id === Number(id)) : page.items;
+  if (!words) return null;
+  const byId = /^#?\d+$/.test(words);
+  const query = new URLSearchParams({ class: String(classId), search: byId ? `#${words.replace('#', '')}` : words });
+  if (subjectId && !byId) query.set('subject', String(subjectId));
+  return (await api.bank.questions(query)).items;
 }
 
 function LinkedQuestions({ concept, canSeeQuestions, onSaved }: { concept: ConceptDetail; canSeeQuestions: boolean; onSaved: () => void }) {

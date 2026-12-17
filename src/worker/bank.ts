@@ -277,6 +277,7 @@ bank.delete('/sources/:id', async (c) => {
  * The WHERE clause and its ?1–?11 parameters for the question list filters, shared by the list and the print view.
  * scope is the classes the user may work on (see classScope).
  */
+// search "#123" finds only question 123; "123" finds it and the prompts containing 123.
 function questionFilter(query: Record<string, string>, scope: string | null) {
   const search = (query.search ?? '').trim().slice(0, 200);
   const type = query.type === 'mcq' || query.type === 'written' ? query.type : '';
@@ -295,7 +296,10 @@ function questionFilter(query: Record<string, string>, scope: string | null) {
   // stopic=5,-1: questions with any of these subject topics; -1 means questions with no topic.
   const subjectTopicIds = ids(query.stopic);
   const where = `
-    WHERE (?1 = '' OR instr(lower(q.prompt), lower(?1)) > 0)
+    WHERE (CASE WHEN ?1 GLOB '#[0-9]*' AND substr(?1, 2) NOT GLOB '*[^0-9]*'
+                THEN q.id = CAST(substr(?1, 2) AS INTEGER)
+                ELSE ?1 = '' OR instr(lower(q.prompt), lower(?1)) > 0
+                     OR (?1 NOT GLOB '*[^0-9]*' AND q.id = CAST(?1 AS INTEGER)) END)
       AND (?7 = 0 OR q.class_id = ?7)
       AND (json_array_length(?8) = 0
            OR q.subject_id IN (SELECT value FROM json_each(?8))
