@@ -67,10 +67,16 @@ export const setSubmittedHandler = (handler: () => void) => {
   onSubmitted = handler;
 };
 
-// Edits to a question (its tags, concepts, text) go to the server, and the device's copy changes only on a
-// later sync. So in local mode the bank's question pages read from the server, and from the device offline.
+// Edits to questions and concepts go to the server, and the device's copy changes only on a later sync.
+// So in local mode the bank's question pages, and the concept pages for someone who can edit the bank,
+// read from the server, and from the device offline. Students keep reading concepts from the device.
+const bankEditor = () => {
+  const user = cachedUser();
+  return !!user && (user.isAdmin || (user.menus?.length ?? 0) > 0);
+};
 const serverFirst = (method: string, path: string) =>
-  localMode && method === 'GET' && /^\/api\/bank\/questions(\/|\?|$)/.test(path);
+  localMode && method === 'GET'
+  && (/^\/api\/bank\/questions(\/|\?|$)/.test(path) || (/^\/api\/concepts(\/|\?|$)/.test(path) && bankEditor()));
 
 async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   const fromServer = () => serverFetch(path, {
