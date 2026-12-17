@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { BankTopic, ClassNode, ConceptDetail, ConceptDraftCheck, ConceptInput, QuestionListItem } from '../../shared/types';
 import { api, ApiError } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
@@ -175,6 +175,16 @@ export function ConceptPage({ conceptId, canEdit, canSeeQuestions }: { conceptId
 }
 
 /** The questions linked to a concept, with a search to link more. Each change saves at once. */
+/** Questions to link to a concept: words searched in its class (and subject), or "#123" / "123" for that question. */
+async function findQuestions(search: string, classId: number, subjectId: number | null) {
+  const words = search.trim();
+  const id = /^#?(\d+)$/.exec(words)?.[1];
+  const query = new URLSearchParams({ class: String(classId), search: id ? '' : words });
+  if (subjectId && !id) query.set('subject', String(subjectId));
+  const page = await api.bank.questions(query);
+  return id ? page.items.filter((q) => q.id === Number(id)) : page.items;
+}
+
 function LinkedQuestions({ concept, canSeeQuestions, onSaved }: { concept: ConceptDetail; canSeeQuestions: boolean; onSaved: () => void }) {
   const { t } = useI18n();
   const linked = concept.questions ?? [];
@@ -198,14 +208,8 @@ function LinkedQuestions({ concept, canSeeQuestions, onSaved }: { concept: Conce
 
   const find = async (event: FormEvent) => {
     event.preventDefault();
-    const words = search.trim();
-    // "#123" or a bare number finds that question.
-    const id = /^#?(\d+)$/.exec(words)?.[1];
-    const query = new URLSearchParams({ class: String(concept.classId), search: id ? '' : words });
-    if (concept.subjectId && !id) query.set('subject', String(concept.subjectId));
     try {
-      const page = await api.bank.questions(query);
-      setFound(id ? page.items.filter((q) => q.id === Number(id)) : page.items);
+      setFound(await findQuestions(search, concept.classId, concept.subjectId));
     } catch {
       setFailed(true);
     }
@@ -502,15 +506,17 @@ export function AddConceptsPage() {
       )}
       {preview && (preview.concepts.length === 0
         ? <div className="notice warn">{t('noConceptsParsed')}</div>
-        : <ConceptDraftPreview key={preview.id} concepts={preview.concepts} onGoToLine={goToLine} onSelect={select} onRemoveMath={removeMath} onReplace={replace} />)}
+        : <ConceptDraftPreview key={preview.id} concepts={preview.concepts} classId={placement.classId} subjectId={placement.subjectId} onGoToLine={goToLine} onSelect={select} onRemoveMath={removeMath} onReplace={replace} />)}
     </section>
   );
 }
 
 type DraftStatus = 'ok' | 'duplicate' | 'repeat' | 'bad' | 'saved';
 
-function ConceptDraftPreview({ concepts, onGoToLine, onSelect, onRemoveMath, onReplace }: {
+function ConceptDraftPreview({ concepts, classId, subjectId, onGoToLine, onSelect, onRemoveMath, onReplace }: {
   concepts: ParsedConcept[];
+  classId: number | null;
+  subjectId: number | null;
   onGoToLine: (line: number) => void;
   onSelect: (piece: string) => void;
   onRemoveMath: (tex: string) => void;
@@ -523,6 +529,9 @@ function ConceptDraftPreview({ concepts, onGoToLine, onSelect, onRemoveMath, onR
   const [broken, setBroken] = useState<Map<number, string[]>>(new Map());
   const [failed, setFailed] = useState(false);
   const [saved, setSaved] = useState<Map<number, number>>(new Map());
+  // Questions picked for each concept (by row number), linked to it once it is saved.
+  const [picked, setPicked] = useState<Map<number, QuestionListItem[]>>(new Map());
+  const pick = (row: number, list: QuestionListItem[]) => setPicked(new Map(picked).set(row, list));
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
 
@@ -577,7 +586,11 @@ function ConceptDraftPreview({ concepts, onGoToLine, onSelect, onRemoveMath, onR
       for (let i = 0; i < savable.length; i += SAVE_BATCH) {
         const rows = savable.slice(i, i + SAVE_BATCH).map((v) => ({ rowNumber: v.draft.rowNumber, cells: v.draft.cells }));
         const result = await api.concepts.saveDrafts(rows);
-        for (const s of result.saved) done.set(s.rowNumber, s.conceptId);
+        for (const s of result.saved) {
+          const questions = picked.get(s.rowNumber) ?? [];
+          if (questions.length) await api.concepts.setQuestions(s.conceptId, questions.map((q) => q.id));
+          done.set(s.rowNumber, s.conceptId);
+        }
         setSaved(new Map(done));
       }
       setMessage({ text: t('conceptDraftsSaved', { n: done.size - saved.size }) });
@@ -650,6 +663,10 @@ function ConceptDraftPreview({ concepts, onGoToLine, onSelect, onRemoveMath, onR
                   ))}
                 </ul>
               ) : null}
+              {classId && (
+                <DraftQuestions classId={classId} subjectId={subjectId} picked={picked.get(draft.rowNumber) ?? []}
+                  locked={status === 'saved' || saving} onChange={(list) => pick(draft.rowNumber, list)} />
+              )}
             </li>
           );
         })}
@@ -657,6 +674,78 @@ function ConceptDraftPreview({ concepts, onGoToLine, onSelect, onRemoveMath, onR
     </div>
   );
 }
+
+/** Existing questions picked for a concept that is not saved yet; saving the concept links them. */
+function DraftQuestions({ classId, subjectId, picked, locked, onChange }: {
+  classId: number;
+  subjectId: number | null;
+  picked: QuestionListItem[];
+  locked: boolean;
+  onChange: (list: QuestionListItem[]) => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [found, setFound] = useState<QuestionListItem[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const ids = picked.map((q) => q.id);
+
+  const find = async (event: FormEvent) => {
+    event.preventDefault();
+    setFailed(false);
+    try {
+      setFound(await findQuestions(search, classId, subjectId));
+    } catch {
+      setFailed(true);
+    }
+  };
+  const row = (q: QuestionListItem, action: ReactNode) => (
+    <li key={q.id}>
+      <span className={`badge type-${q.type}`}>{t(q.type === 'mcq' ? 'typeMcq' : 'typeWritten')}</span>
+      <span className="linked-text"><span className="muted small mono">#{q.id}</span> <InlineText text={q.prompt.split('\n')[0]} /></span>
+      {action}
+    </li>
+  );
+
+  return (
+    <div className="draft-questions">
+      <div className="draft-questions-head">
+        <strong className="small">{t('linkedQuestions')} ({picked.length})</strong>
+        {!locked && (
+          <button type="button" className="btn ghost small" onClick={() => setOpen(!open)}>
+            {open ? t('close') : `+ ${t('linkQuestion')}`}
+          </button>
+        )}
+      </div>
+      {picked.length > 0 && (
+        <ul className="linked-list">
+          {picked.map((q) => row(q, !locked && (
+            <button type="button" className="btn ghost small danger" onClick={() => onChange(picked.filter((x) => x.id !== q.id))}>
+              {t('remove')}
+            </button>
+          )))}
+        </ul>
+      )}
+      {open && !locked && (
+        <>
+          <form className="toolbar" onSubmit={find}>
+            <input type="search" placeholder={t('searchQuestionsToLink')} value={search} onChange={(e) => setSearch(e.target.value)} />
+            <button type="submit" className="btn ghost">{t('search')}</button>
+          </form>
+          {found && (found.length === 0 ? <p className="muted small">{t('noQuestionsFound')}</p> : (
+            <ul className="linked-list">
+              {found.map((q) => row(q, ids.includes(q.id) ? <span className="muted small">{t('linkedAlready')}</span> : (
+                <button type="button" className="btn ghost small" onClick={() => onChange([...picked, q])}>+ {t('linkQuestion')}</button>
+              )))}
+            </ul>
+          ))}
+          {failed && <p className="availability bad small">{t('genericError')}</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
 
 /** A question's concepts, on its page: chips, and a picker of its class's concepts. Each change saves at once. */
 export function QuestionConcepts({ questionId, classId, concepts, canEdit, onSaved }: {
