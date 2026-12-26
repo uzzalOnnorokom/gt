@@ -425,8 +425,13 @@ export function AddConceptsPage() {
     setPreview({ id: Date.now(), concepts: parsed.concepts, stray: parsed.strayLines });
   };
   const copyGuide = async () => {
-    await navigator.clipboard.writeText(CONCEPT_GUIDE);
-    setCopied(true);
+    try {
+      await navigator.clipboard.writeText(CONCEPT_GUIDE);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 4000);
+    } catch {
+      setCopied(false);
+    }
   };
   const goToLine = (line: number) => {
     const el = area.current;
@@ -497,6 +502,9 @@ export function AddConceptsPage() {
       </details>
       <details className="markup-rules">
         <summary>{t('conceptGuideShow')}</summary>
+        <div className="guide-copy">
+          <button type="button" className="btn small" onClick={copyGuide}>{copied ? t('guideCopiedShort') : t('markupCopyGuide')}</button>
+        </div>
         <pre>{CONCEPT_GUIDE}</pre>
       </details>
       <div className="markup-editor">
@@ -504,7 +512,7 @@ export function AddConceptsPage() {
           onChange={(e) => { setText(e.target.value); setPreview(null); }} />
         <div className="actions">
           <button type="button" className="btn primary" disabled={!text.trim()} onClick={show}>{t('preview')}</button>
-          <button type="button" className="btn ghost" onClick={copyGuide}>{copied ? t('markupGuideCopied') : t('markupCopyGuide')}</button>
+          <button type="button" className="btn ghost" onClick={copyGuide}>{copied ? t('guideCopiedShort') : t('markupCopyGuide')}</button>
           {!text.trim() && <button type="button" className="btn ghost" onClick={() => setText(CONCEPT_SAMPLE)}>{t('markupSample')}</button>}
           <button type="button" className="btn ghost danger" disabled={!text.trim()} onClick={clear}>{t('markupClear')}</button>
         </div>

@@ -165,6 +165,9 @@ function MarkupTab({ text, onText, classes, topics, onToForm, formEmpty }: {
       {copied && <div className="notice info">{t('markupGuideCopied')}</div>}
       <details className="markup-rules">
         <summary>{t('markupRules')}</summary>
+        <div className="guide-copy">
+          <button type="button" className="btn small" onClick={copyGuide}>{copied ? t('guideCopiedShort') : t('markupCopyGuide')}</button>
+        </div>
         <pre>{MARKUP_GUIDE}</pre>
       </details>
       <textarea ref={area} className="markup-input" rows={18} spellCheck={false} value={text}

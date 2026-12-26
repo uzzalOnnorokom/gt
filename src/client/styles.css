@@ -1229,6 +1229,7 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .markup-actions { flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem; }
 .markup-rules { margin: 0 0 0.75rem; }
 .markup-rules summary { cursor: pointer; color: var(--primary); font-size: 0.9rem; }
+.guide-copy { display: flex; justify-content: flex-end; margin: 0.5rem 0 -0.25rem; }
 .markup-rules pre { white-space: pre-wrap; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; font-size: 0.82rem; max-height: 22rem; overflow: auto; }
 .markup-input { width: 100%; box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.88rem; line-height: 1.5; min-height: 18rem; resize: vertical; }
 .draft-preview { margin-top: 1rem; }
