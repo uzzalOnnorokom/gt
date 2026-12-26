@@ -76,7 +76,10 @@ export function HistoryPage({ query, isAdmin }: { query: URLSearchParams; isAdmi
                 <li key={a.attemptId} className={isAdmin ? 'with-delete' : undefined}>
                   <a className="card history-row" href={othersRunning ? undefined : `#/attempt/${a.attemptId}`}>
                     <div className="history-main">
-                      <strong>{a.examTitle}</strong>
+                      <strong>
+                        {a.examTitle}
+                        {a.examType === 'written' && <> <span className="badge written-tag">{t('typeWritten')}</span></>}
+                      </strong>
                       <span className="muted small">
                         {othersShown && <>{a.userName} · </>}{date(a.startedAt)}
                       </span>
@@ -85,6 +88,15 @@ export function HistoryPage({ query, isAdmin }: { query: URLSearchParams; isAdmi
                     {running ? (
                       !othersRunning && <span className="history-score">{t('resume')} →</span>
                     ) : (
+                      a.examType === 'written' ? (
+                        <div className="history-score">
+                          <strong>{t('knewOf', { a: num(a.knewCount), n: num(a.questionCount) })}</strong>
+                          <span className="muted small">
+                            {t('markPartly')} {num(a.partlyCount)} · {t('markMissed')} {num(a.missedCount)}
+                            {' · '}{formatDuration(a.timeTakenSeconds ?? 0, num)}
+                          </span>
+                        </div>
+                      ) : (
                       <div className="history-score">
                         <strong>{num(a.score)} / {num(a.fullMarks)}</strong>
                         <span className="muted small">
@@ -92,6 +104,7 @@ export function HistoryPage({ query, isAdmin }: { query: URLSearchParams; isAdmi
                           {' · '}{formatDuration(a.timeTakenSeconds ?? 0, num)}
                         </span>
                       </div>
+                      )
                     )}
                   </a>
                   {isAdmin && (

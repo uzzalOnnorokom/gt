@@ -9,9 +9,12 @@ import type {
   HistoryPage,
   NewExam,
   QuestionSetMode,
+  QuestionType,
   Report,
   ReportQuestionPage,
   ReportRow,
+  RevealedAnswer,
+  SelfMark,
   TopicPerformance,
   User,
 } from '../shared/types';
@@ -46,8 +49,13 @@ function parseNewExam(body: any): NewExam | null {
   const subjectIds = idList(body?.subjectIds ?? []);
   const chapterIds = idList(body?.chapterIds ?? []);
   const modes: QuestionSetMode[] = ['fixed', 'per_attempt'];
+  const types: QuestionType[] = ['mcq', 'written'];
+  // Apps before 2.0 send neither: a timed MCQ exam.
+  const questionType = body?.questionType ?? 'mcq';
+  const timed = body?.timed ?? true;
   if (
     title.length < 1 || title.length > 120
+    || !types.includes(questionType) || typeof timed !== 'boolean'
     || !isInt(body.classId, 1, Number.MAX_SAFE_INTEGER) || !subjectIds || !chapterIds
     || !isInt(body.questionCount, 1, 200)
     || !isInt(body.durationMinutes, 1, 240)
@@ -57,8 +65,12 @@ function parseNewExam(body: any): NewExam | null {
     || !topicIds || !sourceIds
     || !(body.conceptId === undefined || (isInt(body.conceptId, 1, Number.MAX_SAFE_INTEGER) && body.questionSetMode === 'fixed'))
   ) return null;
-  return { ...body, title, topicIds, sourceIds, subjectIds, chapterIds };
+  // A written exam has nothing to mark wrong.
+  const negativeMarks = questionType === 'written' ? 0 : body.negativeMarks;
+  return { ...body, title, questionType, timed, negativeMarks, topicIds, sourceIds, subjectIds, chapterIds };
 }
+
+const SELF_MARKS: SelfMark[] = ['knew', 'partly', 'missed'];
 
 function parseAnswers(body: any): AnswerChange[] | null {
   const answers = body?.answers ?? [];
@@ -66,21 +78,23 @@ function parseAnswers(body: any): AnswerChange[] | null {
   const valid = answers.every((a: any) =>
     isInt(a?.position, 1, 200)
     && (a.selectedOption === null || typeof a.selectedOption === 'string')
-    && typeof a.markedForReview === 'boolean');
+    && typeof a.markedForReview === 'boolean'
+    && (a.selfMark === undefined || a.selfMark === null || SELF_MARKS.includes(a.selfMark)));
   return valid ? answers : null;
 }
 
 type ResultRow = {
-  attempt_id: number; exam_id: number; exam_title: string; status: AttemptStatus;
+  attempt_id: number; exam_id: number; exam_title: string; exam_type: QuestionType; status: AttemptStatus;
   started_at: string; ended_at: string | null; time_taken_seconds: number | null;
   question_count: number; correct_count: number; wrong_count: number; skipped_count: number;
-  full_marks: number; score: number;
+  full_marks: number; score: number; knew_count: number; partly_count: number; missed_count: number;
 };
 
 const toResult = (r: ResultRow): AttemptResult => ({
   attemptId: r.attempt_id,
   examId: r.exam_id,
   examTitle: r.exam_title,
+  examType: r.exam_type,
   status: r.status,
   startedAt: toIso(r.started_at),
   endedAt: r.ended_at && toIso(r.ended_at),
@@ -91,6 +105,9 @@ const toResult = (r: ResultRow): AttemptResult => ({
   skippedCount: r.skipped_count,
   fullMarks: r.full_marks,
   score: r.score,
+  knewCount: r.knew_count,
+  partlyCount: r.partly_count,
+  missedCount: r.missed_count,
 });
 
 // userId 0 closes every user's overdue attempts, for admins looking across users.
@@ -101,6 +118,15 @@ const expireStatement = (db: D1Database, userId: number) =>
   ).bind(userId);
 
 const expireOverdue = (db: D1Database, userId: number) => expireStatement(db, userId).run();
+
+// A self mark is a statement of its own: its trigger refuses it on an MCQ, so it is set only when sent.
+const answerStatements = (db: D1Database, attemptId: number, a: AnswerChange) => [
+  answerStatement(db, attemptId, a),
+  ...(a.selfMark === undefined ? [] : [db.prepare(
+    `UPDATE attempt_question SET self_mark = ?3
+     WHERE attempt_id = ?1 AND position = ?2 AND self_mark IS NOT ?3`,
+  ).bind(attemptId, a.position, a.selfMark)]),
+];
 
 const answerStatement = (db: D1Database, attemptId: number, a: AnswerChange) =>
   db.prepare(
@@ -144,24 +170,26 @@ api.get('/me', async (c) => {
   return c.json(body);
 });
 
-// Topics and source exams that have MCQs, counted within one class when ?class= is given.
+// Topics and source exams that have questions, counted by type within one class when ?class= is given.
 api.get('/catalog', async (c) => {
   const classId = Number.parseInt(c.req.query('class') ?? '0', 10) || 0;
   const classes = await classScope(c);
   const [topics, sources, presets] = await c.env.DB.batch<any>([
     c.env.DB.prepare(
-      `SELECT t.id, t.slug, t.name, count(*) AS mcq_count
+      `SELECT t.id, t.slug, t.name, count(*) FILTER (WHERE q.question_type = 'mcq') AS mcq_count,
+              count(*) FILTER (WHERE q.question_type = 'written') AS written_count
        FROM topic AS t
        JOIN question_topic AS qt ON qt.topic_id = t.id
-       JOIN question AS q ON q.id = qt.question_id AND q.question_type = 'mcq' AND q.archived_at IS NULL
+       JOIN question AS q ON q.id = qt.question_id AND q.archived_at IS NULL
                           AND (?1 = 0 OR q.class_id = ?1) AND ${inScope('q.class_id', '?2')}
        GROUP BY t.id ORDER BY t.name`,
     ).bind(classId, classes),
     c.env.DB.prepare(
-      `SELECT e.id, e.exam_year, e.organization_name, e.exam_title, count(*) AS mcq_count
+      `SELECT e.id, e.exam_year, e.organization_name, e.exam_title, count(*) FILTER (WHERE q.question_type = 'mcq') AS mcq_count,
+              count(*) FILTER (WHERE q.question_type = 'written') AS written_count
        FROM exam_origin AS e
        JOIN question_exam_origin AS m ON m.exam_origin_id = e.id
-       JOIN question AS q ON q.id = m.question_id AND q.question_type = 'mcq' AND q.archived_at IS NULL
+       JOIN question AS q ON q.id = m.question_id AND q.archived_at IS NULL
                           AND (?1 = 0 OR q.class_id = ?1) AND ${inScope('q.class_id', '?2')}
        GROUP BY e.id ORDER BY e.exam_year DESC, e.organization_name, e.exam_title`,
     ).bind(classId, classes),
@@ -171,9 +199,10 @@ api.get('/catalog', async (c) => {
     ),
   ]);
   const catalog: Catalog = {
-    topics: topics.results.map((t) => ({ id: t.id, slug: t.slug, name: t.name, mcqCount: t.mcq_count })),
+    topics: topics.results.map((t) => ({ id: t.id, slug: t.slug, name: t.name, mcqCount: t.mcq_count, writtenCount: t.written_count })),
     sources: sources.results.map((s) => ({
       id: s.id, year: s.exam_year, organization: s.organization_name, title: s.exam_title, mcqCount: s.mcq_count,
+      writtenCount: s.written_count,
     })),
     presets: presets.results.map((p) => ({
       slug: p.slug, name: p.name, questionCount: p.question_count,
@@ -191,13 +220,15 @@ api.post('/candidates/count', async (c) => {
   const sourceIds = idList(body?.sourceIds ?? []);
   const subjectIds = idList(body?.subjectIds ?? []);
   const chapterIds = idList(body?.chapterIds ?? []);
+  const questionType = body?.questionType ?? 'mcq';
   if (!topicIds || !sourceIds || !subjectIds || !chapterIds || !isInt(body.classId, 1, Number.MAX_SAFE_INTEGER)
+      || !['mcq', 'written'].includes(questionType)
       || !allowsClass(await classScope(c), body.classId)) {
     return c.json({ error: 'invalid_filters' }, 400);
   }
   const row = await c.env.DB.prepare(
     `SELECT count(*) AS n FROM question AS q
-     WHERE q.question_type = 'mcq' AND q.archived_at IS NULL AND q.class_id = ?3
+     WHERE q.question_type = ?6 AND q.archived_at IS NULL AND q.class_id = ?3
        AND (json_array_length(?4) = 0 OR q.subject_id IN (SELECT value FROM json_each(?4)))
        AND (json_array_length(?5) = 0 OR q.chapter_id IN (SELECT value FROM json_each(?5)))
        AND (json_array_length(?1) = 0 OR EXISTS (
@@ -207,7 +238,7 @@ api.post('/candidates/count', async (c) => {
             SELECT 1 FROM question_exam_origin AS m
             WHERE m.question_id = q.id AND m.exam_origin_id IN (SELECT value FROM json_each(?2))))`,
   ).bind(JSON.stringify(topicIds), JSON.stringify(sourceIds), body.classId,
-    JSON.stringify(subjectIds), JSON.stringify(chapterIds)).first<{ n: number }>();
+    JSON.stringify(subjectIds), JSON.stringify(chapterIds), questionType).first<{ n: number }>();
   return c.json({ count: row!.n });
 });
 
@@ -215,7 +246,7 @@ api.get('/exams', async (c) => {
   const userId = c.get('userId');
   await expireOverdue(c.env.DB, userId);
   const { results } = await c.env.DB.prepare(
-    `SELECT e.id, e.title, e.question_count, e.duration_seconds, e.negative_marks_per_wrong,
+    `SELECT e.id, e.title, e.question_type, e.timed, e.question_count, e.duration_seconds, e.negative_marks_per_wrong,
             e.question_set_mode, e.max_attempts, e.created_at,
             (SELECT count(*) FROM exam_attempt AS a WHERE a.exam_id = e.id) AS attempt_count,
             (SELECT a.id FROM exam_attempt AS a
@@ -237,6 +268,8 @@ api.get('/exams', async (c) => {
   const exams: ExamSummary[] = results.map((e) => ({
     id: e.id,
     title: e.title,
+    questionType: e.question_type,
+    timed: e.timed === 1,
     questionCount: e.question_count,
     durationSeconds: e.duration_seconds,
     negativeMarks: e.negative_marks_per_wrong,
@@ -264,10 +297,13 @@ api.post('/exams', async (c) => {
   // Selecting from class makes an unknown class insert nothing instead of failing its foreign key.
   const created = await db.prepare(
     `INSERT INTO exam (created_by_user_id, title, question_set_mode, question_count, duration_seconds,
-                       negative_marks_per_wrong, max_attempts, class_id)
-     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, id FROM class WHERE id = ?8 RETURNING id`,
-  ).bind(userId, exam.title, exam.questionSetMode, exam.questionCount, exam.durationMinutes * 60,
-    exam.negativeMarks, exam.maxAttempts, exam.classId).first<{ id: number }>();
+                       negative_marks_per_wrong, max_attempts, class_id, question_type, timed, shuffle_options)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, id, ?9, ?10, ?11 FROM class WHERE id = ?8 RETURNING id`,
+  ).bind(userId, exam.title, exam.questionSetMode, exam.questionCount,
+    // An untimed exam keeps the longest duration on record; its attempts run for 7 days.
+    exam.timed ? exam.durationMinutes * 60 : 14400,
+    exam.negativeMarks, exam.maxAttempts, exam.classId, exam.questionType, exam.timed ? 1 : 0,
+    exam.questionType === 'mcq' ? 1 : 0).first<{ id: number }>();
   if (!created) return c.json({ error: 'invalid_filters' }, 400);
   const examId = created.id;
   const discard = () => db.prepare('DELETE FROM exam WHERE id = ?1').bind(examId).run();
@@ -283,14 +319,14 @@ api.post('/exams', async (c) => {
       .bind(examId, JSON.stringify(exam.sourceIds)),
   ];
   if (exam.conceptId !== undefined) {
-    // A concept's linked MCQs of the exam's class, in random order.
+    // A concept's linked questions of the exam's type and class, in random order.
     statements.push(db.prepare(
       `INSERT INTO exam_question (exam_id, position, question_id)
        SELECT ?1, row_number() OVER (), id
        FROM (SELECT q.id FROM concept_question AS cq JOIN question AS q ON q.id = cq.question_id
-             WHERE cq.concept_id = ?3 AND q.question_type = 'mcq' AND q.archived_at IS NULL AND q.class_id = ?4
+             WHERE cq.concept_id = ?3 AND q.question_type = ?5 AND q.archived_at IS NULL AND q.class_id = ?4
              ORDER BY random() LIMIT ?2)`,
-    ).bind(examId, exam.questionCount, exam.conceptId, exam.classId));
+    ).bind(examId, exam.questionCount, exam.conceptId, exam.classId, exam.questionType));
   } else if (exam.questionSetMode === 'fixed') {
     statements.push(db.prepare(
       `INSERT INTO exam_question (exam_id, position, question_id)
@@ -350,9 +386,10 @@ api.post('/exams/:id/attempts', async (c) => {
   const attemptId = `(SELECT id FROM exam_attempt WHERE exam_id = ?1 AND user_id = ?2 AND status = 'in_progress')`;
   // SQLite reads the source of INSERT ... SELECT before inserting, so this sees no rows of its own.
   const newAttempt = `NOT EXISTS (SELECT 1 FROM attempt_question WHERE attempt_id = ${attemptId})`;
-  const options = `CASE WHEN e.shuffle_options = 1
+  // A written question has no options: [].
+  const options = `coalesce(CASE WHEN e.shuffle_options = 1
       THEN (SELECT json_group_array(value) FROM (SELECT value FROM json_each(q.options_json) ORDER BY random()))
-      ELSE q.options_json END`;
+      ELSE q.options_json END, '[]')`;
   let started: D1Result<{ id: number }>[];
   try {
     started = await db.batch<any>([
@@ -360,7 +397,7 @@ api.post('/exams/:id/attempts', async (c) => {
       // The start trigger rejects an exam that is archived, someone else's, or out of attempts.
       db.prepare(
         `INSERT INTO exam_attempt (exam_id, user_id, deadline_at, marks_per_correct, negative_marks_per_wrong)
-         SELECT id, ?2, datetime('now', '+' || duration_seconds || ' seconds'),
+         SELECT id, ?2, datetime('now', CASE WHEN timed = 1 THEN '+' || duration_seconds || ' seconds' ELSE '+7 days' END),
                 marks_per_correct, negative_marks_per_wrong
          FROM exam WHERE id = ?1 AND ${attemptId} IS NULL`,
       ).bind(examId, userId),
@@ -466,7 +503,7 @@ api.get('/attempts/:id', async (c) => {
 
   // Admins may review anyone's finished attempt, but not see or answer one still running.
   const attempt = await db.prepare(
-    `SELECT a.id, a.exam_id, e.title, a.status, a.started_at, a.deadline_at,
+    `SELECT a.id, a.exam_id, e.title, e.question_type, e.timed, a.status, a.started_at, a.deadline_at,
             a.marks_per_correct, a.negative_marks_per_wrong, datetime('now') AS now,
             CASE WHEN a.user_id <> ?2 THEN u.display_name END AS owner_name
      FROM exam_attempt AS a JOIN exam AS e ON e.id = a.exam_id JOIN app_user AS u ON u.id = a.user_id
@@ -478,7 +515,7 @@ api.get('/attempts/:id', async (c) => {
   const [questions, result] = await db.batch<any>([
     db.prepare(
       `SELECT aq.position, q.prompt, aq.option_order_json, aq.selected_option, aq.marked_for_review,
-              q.answer, q.explanation
+              aq.self_mark, aq.answer_viewed_at, q.answer, q.explanation
        FROM attempt_question AS aq JOIN question AS q ON q.id = aq.question_id
        WHERE aq.attempt_id = ?1 ORDER BY aq.position`,
     ).bind(attemptId),
@@ -489,6 +526,8 @@ api.get('/attempts/:id', async (c) => {
     id: attempt.id,
     examId: attempt.exam_id,
     examTitle: attempt.title,
+    examType: attempt.question_type,
+    timed: attempt.timed === 1,
     ownerName: attempt.owner_name,
     status: attempt.status,
     startedAt: toIso(attempt.started_at),
@@ -502,7 +541,10 @@ api.get('/attempts/:id', async (c) => {
       options: JSON.parse(q.option_order_json),
       selectedOption: q.selected_option,
       markedForReview: q.marked_for_review === 1,
-      ...(finished ? { answer: q.answer, explanation: q.explanation } : {}),
+      selfMark: q.self_mark,
+      answerViewed: q.answer_viewed_at !== null,
+      // A written question's answer, once opened, stays open.
+      ...(finished || q.answer_viewed_at !== null ? { answer: q.answer, explanation: q.explanation } : {}),
     })),
     result: finished ? toResult(result.results[0]) : null,
   };
@@ -522,17 +564,48 @@ api.put('/attempts/:id/answers', async (c) => {
   if (answers.length === 0) return c.body(null, 204);
 
   try {
-    await db.batch(answers.map((a) => answerStatement(db, attemptId, a)));
+    await db.batch(answers.flatMap((a) => answerStatements(db, attemptId, a)));
   } catch (error) {
     const message = errorText(error);
     if (message.includes('time is up')) {
       await finishStatement(db, attemptId).run();
       return c.json({ error: 'time_up' }, 409);
     }
-    if (message.includes('selected_option must be')) return c.json({ error: 'invalid_answers' }, 400);
+    if (message.includes('selected_option must be') || message.includes('self-marked') || message.includes('answer is seen')
+        || message.includes('no selected option')) {
+      return c.json({ error: 'invalid_answers' }, 400);
+    }
     throw error;
   }
   return c.body(null, 204);
+});
+
+// Opens a written question's answer during the attempt and records when. MCQ answers stay hidden until the end.
+api.post('/attempts/:id/questions/:position/reveal', async (c) => {
+  const attemptId = routeId(c.req.param('id'));
+  const position = routeId(c.req.param('position'));
+  if (attemptId === null || position === null) return c.json({ error: 'not_found' }, 404);
+  const db = c.env.DB;
+  const attempt = await openAttempt(db, attemptId, c.get('userId'));
+  if (!attempt) return c.json({ error: 'not_found' }, 404);
+  const question = await db.prepare(
+    `SELECT q.answer, q.explanation, aq.answer_viewed_at FROM attempt_question AS aq JOIN question AS q ON q.id = aq.question_id
+     WHERE aq.attempt_id = ?1 AND aq.position = ?2 AND q.question_type = 'written'`,
+  ).bind(attemptId, position).first<{ answer: string; explanation: string | null; answer_viewed_at: string | null }>();
+  if (!question) return c.json({ error: 'not_found' }, 404);
+  if (attempt.status === 'in_progress' && question.answer_viewed_at === null) {
+    try {
+      await db.prepare(
+        `UPDATE attempt_question SET answer_viewed_at = datetime('now')
+         WHERE attempt_id = ?1 AND position = ?2 AND answer_viewed_at IS NULL`,
+      ).bind(attemptId, position).run();
+    } catch (error) {
+      if (!errorText(error).includes('time is up')) throw error;
+      await finishStatement(db, attemptId).run();
+      return c.json({ error: 'time_up' }, 409);
+    }
+  }
+  return c.json({ answer: question.answer, explanation: question.explanation } satisfies RevealedAnswer);
 });
 
 api.post('/attempts/:id/submit', async (c) => {
@@ -546,7 +619,7 @@ api.post('/attempts/:id/submit', async (c) => {
   if (!attempt) return c.json({ error: 'not_found' }, 404);
   if (attempt.status === 'in_progress') {
     try {
-      await db.batch([...answers.map((a) => answerStatement(db, attemptId, a)), finishStatement(db, attemptId)]);
+      await db.batch([...answers.flatMap((a) => answerStatements(db, attemptId, a)), finishStatement(db, attemptId)]);
     } catch (error) {
       // Answers sent after the deadline are dropped; the attempt still closes.
       if (!errorText(error).includes('time is up')) throw error;
@@ -558,8 +631,8 @@ api.post('/attempts/:id/submit', async (c) => {
   return c.json(toResult(result!));
 });
 
-// Report: correct, wrong and skipped answers per subject, chapter and topic, over finished
-// attempts only (a running attempt's answers are not marked yet). Admins pass user=all or
+// Report: correct, wrong and skipped MCQ answers per subject, chapter and topic (written exams are
+// self-marked and left out), over finished attempts only (a running attempt's answers are not marked yet). Admins pass user=all or
 // user=7; everyone else always sees their own.
 const REPORT_COUNTS = `
   count(*) AS seen_count,
@@ -587,12 +660,13 @@ api.get('/report', async (c) => {
     SELECT aq.selected_option, q.answer, q.id AS question_id, q.class_id, q.subject_id, q.chapter_id
     FROM exam_attempt AS a
     JOIN attempt_question AS aq ON aq.attempt_id = a.id
-    JOIN question AS q ON q.id = aq.question_id
+    JOIN question AS q ON q.id = aq.question_id AND q.question_type = 'mcq'
     WHERE a.status <> 'in_progress' AND (?1 = 0 OR a.user_id = ?1) AND ${inScope('q.class_id', '?2')})`;
   const [totals, subjects, chapters, topics, users] = await db.batch<any>([
     db.prepare(
       `${answers} SELECT ${REPORT_COUNTS},
          (SELECT count(*) FROM exam_attempt AS a WHERE a.status <> 'in_progress' AND (?1 = 0 OR a.user_id = ?1)
+            AND (SELECT question_type FROM exam WHERE id = a.exam_id) = 'mcq'
             AND ${inScope('(SELECT class_id FROM exam WHERE id = a.exam_id)', '?2')}) AS attempts
        FROM r`,
     ).bind(scope, classes),
@@ -681,7 +755,7 @@ api.get('/report/questions', async (c) => {
   const outcome = result === 'wrong' ? 'aq.selected_option <> q.answer' : 'aq.selected_option IS NULL';
   const from = `FROM exam_attempt AS a
     JOIN attempt_question AS aq ON aq.attempt_id = a.id
-    JOIN question AS q ON q.id = aq.question_id
+    JOIN question AS q ON q.id = aq.question_id AND q.question_type = 'mcq'
     JOIN exam AS e ON e.id = a.exam_id
     JOIN app_user AS u ON u.id = a.user_id
     WHERE a.status <> 'in_progress' AND (?1 = 0 OR a.user_id = ?1) AND ${inGroup} AND ${outcome}
@@ -729,7 +803,7 @@ api.get('/stats/topics', async (c) => {
                   / NULLIF(count(*) FILTER (WHERE aq.selected_option IS NOT NULL), 0), 1) AS accuracy_percent
      FROM exam_attempt AS a
      JOIN attempt_question AS aq ON aq.attempt_id = a.id
-     JOIN question AS q ON q.id = aq.question_id
+     JOIN question AS q ON q.id = aq.question_id AND q.question_type = 'mcq'
      JOIN question_topic AS qt ON qt.question_id = q.id
      JOIN topic AS t ON t.id = qt.topic_id
      WHERE a.user_id = ?1 AND a.status <> 'in_progress' AND ${inScope('q.class_id', '?2')}

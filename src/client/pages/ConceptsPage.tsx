@@ -1,5 +1,5 @@
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import type { BankTopic, ClassNode, ConceptDetail, ConceptDraftCheck, ConceptInput, QuestionListItem } from '../../shared/types';
+import type { BankTopic, ClassNode, ConceptDetail, ConceptDraftCheck, ConceptInput, QuestionListItem, QuestionType } from '../../shared/types';
 import { api, ApiError } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
 import { MultiSelect, Pagination, PlacementSelect, placementText, type Placement } from '../components';
@@ -110,14 +110,17 @@ export function ConceptPage({ conceptId, canEdit, canSeeQuestions }: { conceptId
   if (error) return <LoadError onRetry={reload} />;
   if (!concept) return <Loading />;
 
-  // An exam of the linked MCQs, about a minute for each, started at once.
-  const practise = async () => {
+  const writtenCount = concept.questionCount - concept.mcqCount;
+  // An exam of the linked MCQs, about a minute for each, or of the linked written questions with no time limit,
+  // started at once.
+  const practise = async (questionType: QuestionType) => {
     setBusy(true);
     setMessage(null);
     try {
-      const count = Math.min(200, concept.mcqCount);
+      const count = Math.min(200, questionType === 'mcq' ? concept.mcqCount : writtenCount);
       const { id } = await api.createExam({
-        title: concept.title, classId: concept.classId, questionCount: count, durationMinutes: Math.min(240, count),
+        title: concept.title, classId: concept.classId, questionType, timed: questionType === 'mcq',
+        questionCount: count, durationMinutes: Math.min(240, count),
         negativeMarks: 0, questionSetMode: 'fixed', maxAttempts: null,
         subjectIds: [], chapterIds: [], topicIds: [], sourceIds: [], conceptId: concept.id,
       });
@@ -163,9 +166,14 @@ export function ConceptPage({ conceptId, canEdit, canSeeQuestions }: { conceptId
       </article>
       <div className="card concept-practice">
         <span>{t('conceptQuestionsN', { n: num(concept.questionCount), m: num(concept.mcqCount) })}</span>
-        <button type="button" className="btn primary" disabled={busy || concept.mcqCount === 0} onClick={practise}>
+        <button type="button" className="btn primary" disabled={busy || concept.mcqCount === 0} onClick={() => practise('mcq')}>
           {concept.mcqCount ? t('practiseConcept', { n: num(Math.min(200, concept.mcqCount)) }) : t('practiseNone')}
         </button>
+        {writtenCount > 0 && (
+          <button type="button" className="btn" disabled={busy} onClick={() => practise('written')}>
+            {t('practiseWritten', { n: num(Math.min(200, writtenCount)) })}
+          </button>
+        )}
       </div>
       {canEdit && concept.questions && (
         <LinkedQuestions concept={concept} canSeeQuestions={canSeeQuestions} onSaved={reload} />

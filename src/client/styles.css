@@ -550,6 +550,25 @@ button.option:hover { border-color: var(--primary); }
 .cell.answered { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); font-weight: 600; }
 .cell.marked { box-shadow: inset 0 0 0 2px var(--mark); }
 .cell.current { outline: 2px solid var(--text); outline-offset: 1px; }
+
+/* Written exams: the prompt, then the answer on request, then the student's own mark. */
+.written-tag { background: color-mix(in srgb, var(--mark) 14%, transparent); color: var(--mark); }
+.take-title .written-tag { vertical-align: middle; }
+.see-answer { margin-top: 0.25rem; }
+.back-to-question { margin-bottom: 0.5rem; }
+.written-answer .explanation:first-of-type { margin-top: 0.25rem; }
+.self-mark { border: 0; padding: 0; margin: 1.25rem 0 0; }
+.self-mark legend { font-weight: 600; margin-bottom: 0.4rem; }
+.self-mark .on.mark-knew { background: var(--good); border-color: var(--good); color: #fff; }
+.self-mark .on.mark-partly { background: var(--mid); border-color: var(--mid); color: #fff; }
+.self-mark .on.mark-missed { background: var(--bad); border-color: var(--bad); color: #fff; }
+.cell.seen { background: var(--surface-2); color: var(--muted); }
+.cell.mark-knew { background: var(--good-soft); border-color: var(--good); color: var(--good); font-weight: 600; }
+.cell.mark-partly { background: color-mix(in srgb, var(--mid) 14%, transparent); border-color: var(--mid); color: var(--mid); font-weight: 600; }
+.cell.mark-missed { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); font-weight: 600; }
+.badge.partly { background: color-mix(in srgb, var(--mid) 14%, transparent); color: var(--mid); }
+.review-item.partly { border-left-color: var(--mid); }
+.stat.partly strong { color: var(--mid); }
 .keyboard-hint { margin-top: 0.75rem; }
 
 /* Results */

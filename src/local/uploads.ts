@@ -28,7 +28,7 @@ export function waitingResults(db: Database, userId: number | null) {
 
 export function pendingUploads(db: Database, userId: number, rule: UploadRule, limit: number): ResultUpload[] {
   const attempts = db.exec({
-    sql: `SELECT a.*, e.title, e.class_id, e.question_set_mode, e.question_count, e.duration_seconds,
+    sql: `SELECT a.*, e.title, e.class_id, e.question_type, e.timed, e.question_set_mode, e.question_count, e.duration_seconds,
                  e.marks_per_correct AS exam_marks, e.negative_marks_per_wrong AS exam_negative, e.shuffle_questions,
                  e.shuffle_options, e.max_attempts, e.created_at AS exam_created_at, e.archived_at AS exam_archived_at
           FROM exam_attempt AS a JOIN exam AS e ON e.id = a.exam_id
@@ -46,6 +46,8 @@ export function pendingUploads(db: Database, userId: number, rule: UploadRule, l
       localId: a.exam_id,
       title: a.title,
       classId: a.class_id,
+      questionType: a.question_type,
+      timed: a.timed === 1,
       questionSetMode: a.question_set_mode,
       questionCount: a.question_count,
       durationSeconds: a.duration_seconds,
@@ -71,7 +73,8 @@ export function pendingUploads(db: Database, userId: number, rule: UploadRule, l
       marksPerCorrect: a.marks_per_correct,
       negativeMarks: a.negative_marks_per_wrong,
       questions: (db.exec({
-        sql: `SELECT position, question_id, option_order_json, selected_option, answered_at, marked_for_review
+        sql: `SELECT position, question_id, option_order_json, selected_option, answered_at, marked_for_review,
+                     self_mark, answer_viewed_at
               FROM attempt_question WHERE attempt_id = ?1 ORDER BY position`,
         bind: [a.id],
         rowMode: 'object',
@@ -83,6 +86,8 @@ export function pendingUploads(db: Database, userId: number, rule: UploadRule, l
         selectedOption: q.selected_option,
         answeredAt: q.answered_at,
         markedForReview: q.marked_for_review === 1,
+        selfMark: q.self_mark,
+        answerViewedAt: q.answer_viewed_at,
       })),
     },
   }));

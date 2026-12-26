@@ -1,4 +1,5 @@
 import type {
+  RevealedAnswer,
   AllowedEmail,
   ApproveResult,
   BankMenu,
@@ -133,7 +134,7 @@ export const api = {
   logout: () => (isNative ? nativeSignOut() : request<void>('POST', '/auth/logout'))
     .finally(() => localMode && rememberUser(null)),
   catalog: (classId: number) => request<Catalog>('GET', `/api/catalog?class=${classId}`),
-  candidateCount: (filters: Pick<NewExam, 'classId' | 'subjectIds' | 'chapterIds' | 'topicIds' | 'sourceIds'>) =>
+  candidateCount: (filters: Pick<NewExam, 'questionType' | 'classId' | 'subjectIds' | 'chapterIds' | 'topicIds' | 'sourceIds'>) =>
     request<{ count: number }>('POST', '/api/candidates/count', filters),
   exams: () => request<ExamSummary[]>('GET', '/api/exams'),
   createExam: (exam: NewExam) => request<{ id: number }>('POST', '/api/exams', exam),
@@ -152,6 +153,8 @@ export const api = {
     saveDrafts: (rows: ConceptDraftRow[]) => request<ConceptDraftSaveResult>('POST', '/api/bank/concepts/drafts/save', { rows }),
   },
   attempt: (id: number) => request<Attempt>('GET', `/api/attempts/${id}`),
+  revealAnswer: (id: number, position: number) =>
+    request<RevealedAnswer>('POST', `/api/attempts/${id}/questions/${position}/reveal`),
   saveAnswers: (id: number, answers: AnswerChange[], keepalive = false) =>
     request<void>('PUT', `/api/attempts/${id}/answers`, { answers }, keepalive),
   submit: (id: number, answers: AnswerChange[]) =>

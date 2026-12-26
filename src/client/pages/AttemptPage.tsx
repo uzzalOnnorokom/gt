@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { AnswerChange, Attempt, AttemptQuestion } from '../../shared/types';
+import type { AnswerChange, Attempt, AttemptQuestion, RevealedAnswer, SelfMark } from '../../shared/types';
 import { api, ApiError } from '../api';
 import { formatDuration, LoadError, Loading, OPTION_LABELS, useLoad } from '../common';
 import { useConfirm } from '../confirm';
@@ -33,9 +33,10 @@ export function AttemptPage({ attemptId, isAdmin }: { attemptId: number; isAdmin
   const { data: attempt, error, reload } = useLoad(() => api.attempt(attemptId), [attemptId]);
   if (error) return <LoadError onRetry={reload} />;
   if (!attempt) return <Loading />;
-  return attempt.status === 'in_progress'
-    ? <TakeView attempt={attempt} onFinished={reload} />
-    : <ReviewView attempt={attempt} isAdmin={isAdmin} />;
+  if (attempt.status !== 'in_progress') return <ReviewView attempt={attempt} isAdmin={isAdmin} />;
+  return attempt.examType === 'written'
+    ? <WrittenTakeView attempt={attempt} onFinished={reload} />
+    : <TakeView attempt={attempt} onFinished={reload} />;
 }
 
 type Answer = { selectedOption: string | null; markedForReview: boolean };
@@ -407,6 +408,7 @@ function ReviewView({ attempt, isAdmin }: { attempt: Attempt; isAdmin: boolean }
       </div>
       {message && <div className="notice error">{message}</div>}
 
+      {attempt.examType === 'written' ? <WrittenResult attempt={attempt} /> : (<>
       <div className="stats">
         <div className="stat score-stat">
           <small>{t('score')}</small>
@@ -466,6 +468,341 @@ function ReviewView({ attempt, isAdmin }: { attempt: Attempt; isAdmin: boolean }
           })}
         </ol>
       )}
+      </>)}
     </section>
+  );
+}
+
+const SELF_MARKS: SelfMark[] = ['knew', 'partly', 'missed'];
+const MARK_LABEL = { knew: 'markKnew', partly: 'markPartly', missed: 'markMissed' } as const;
+// The colours the review and the palette share: knew is right, missed is wrong.
+const MARK_STATE = { knew: 'right', partly: 'partly', missed: 'wrong' } as const;
+
+type WrittenAnswer = { selfMark: SelfMark | null; markedForReview: boolean };
+
+/**
+ * A written exam: each question shows only its prompt. "See answer" opens the answer (the server records
+ * that it was opened), "Back to question" returns, and once seen the student marks it knew, partly or missed.
+ */
+function WrittenTakeView({ attempt, onFinished }: { attempt: Attempt; onFinished: () => void }) {
+  const { t, num } = useI18n();
+  const ask = useConfirm();
+  const questions = attempt.questions;
+
+  const [answers, setAnswers] = useState(
+    () => new Map<number, WrittenAnswer>(questions.map((q) => [q.position, {
+      selfMark: q.selfMark,
+      markedForReview: q.markedForReview,
+    }])),
+  );
+  const answersRef = useRef(answers);
+  answersRef.current = answers;
+  const [revealed, setRevealed] = useState(() => new Map<number, RevealedAnswer>(questions
+    .filter((q) => q.answerViewed && q.answer !== undefined)
+    .map((q) => [q.position, { answer: q.answer!, explanation: q.explanation ?? null }])));
+  const dirty = useRef(new Set<number>());
+  const saving = useRef(false);
+  const submitting = useRef(false);
+  const [index, setIndex] = useState(0);
+  // Whether the current question shows its answer instead of its prompt.
+  const [showAnswer, setShowAnswer] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // An untimed attempt still closes at its 7-day deadline; only a timed one shows the countdown.
+  const clockOffset = useMemo(() => Date.parse(attempt.serverNow) - Date.now(), [attempt.serverNow]);
+  const deadline = Date.parse(attempt.deadlineAt);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, []);
+  const secondsLeft = (deadline - (now + clockOffset)) / 1000;
+
+  const changesFor = (positions: Iterable<number>): AnswerChange[] =>
+    [...positions].map((position) => ({ position, selectedOption: null, ...answersRef.current.get(position)! }));
+
+  const flush = useCallback(async (keepalive = false) => {
+    if (saving.current || submitting.current || dirty.current.size === 0) return;
+    const changes = changesFor(dirty.current);
+    dirty.current.clear();
+    saving.current = true;
+    setSaveState('saving');
+    try {
+      await api.saveAnswers(attempt.id, changes, keepalive);
+      setSaveState('saved');
+    } catch (e) {
+      if (e instanceof ApiError && (e.code === 'time_up' || e.code === 'attempt_closed')) {
+        onFinished();
+        return;
+      }
+      changes.forEach((c) => dirty.current.add(c.position));
+      setSaveState('failed');
+    } finally {
+      saving.current = false;
+    }
+  }, [attempt.id, onFinished]);
+
+  useEffect(() => {
+    const timer = setInterval(() => void flush(), SAVE_EVERY_MS);
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') void flush(true);
+    };
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onHide);
+    };
+  }, [flush]);
+
+  const submit = useCallback(async (confirmFirst: boolean) => {
+    if (submitting.current) return;
+    if (confirmFirst) {
+      const unmarked = [...answersRef.current.values()].filter((a) => a.selfMark === null).length;
+      const ok = await ask({
+        title: t('submitTitle'),
+        message: unmarked ? t('writtenSubmitConfirm', { n: unmarked }) : t('submitConfirmAll'),
+        confirmLabel: t('finishWritten'),
+      });
+      if (!ok || submitting.current) return;
+    }
+    submitting.current = true;
+    setIsSubmitting(true);
+    try {
+      // Only marked questions carry a mark: an unmarked one may not have its answer opened.
+      await api.submit(attempt.id, changesFor(answersRef.current.keys()).map((c) => (c.selfMark ? c : { ...c, selfMark: undefined })));
+      onFinished();
+    } catch {
+      submitting.current = false;
+      setIsSubmitting(false);
+      setSaveState('failed');
+    }
+  }, [attempt.id, onFinished, t, ask]);
+
+  useEffect(() => {
+    if (secondsLeft <= 1) void submit(false);
+  }, [secondsLeft <= 1, submit]);
+
+  const question = questions[index];
+  const answer = answers.get(question.position)!;
+  const seen = revealed.get(question.position);
+
+  const goTo = (i: number) => {
+    setIndex(i);
+    setShowAnswer(false);
+  };
+
+  const update = (position: number, change: Partial<WrittenAnswer>) => {
+    setAnswers((current) => {
+      const next = new Map(current);
+      next.set(position, { ...current.get(position)!, ...change });
+      return next;
+    });
+    dirty.current.add(position);
+  };
+
+  const openAnswer = async () => {
+    if (seen) {
+      setShowAnswer(true);
+      return;
+    }
+    setOpening(true);
+    try {
+      const shown = await api.revealAnswer(attempt.id, question.position);
+      setRevealed((current) => new Map(current).set(question.position, shown));
+      setShowAnswer(true);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'time_up') onFinished();
+      else setSaveState('failed');
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLInputElement || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === 'ArrowRight') goTo(Math.min(index + 1, questions.length - 1));
+      else if (event.key === 'ArrowLeft') goTo(Math.max(index - 1, 0));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const markedCount = [...answers.values()].filter((a) => a.selfMark !== null).length;
+  const urgent = attempt.timed && secondsLeft <= 60;
+
+  return (
+    <section className="take written">
+      <div className="take-bar">
+        <div>
+          <h1 className="take-title">{attempt.examTitle} <span className="badge written-tag">{t('typeWritten')}</span></h1>
+          <span className="muted small">
+            {t('markedOf', { a: markedCount, n: questions.length })}
+            {' · '}
+            <span className={saveState === 'failed' ? 'save-state bad' : 'save-state'}>
+              {saveState === 'saving' ? t('saving') : saveState === 'saved' ? t('saved') : saveState === 'failed' ? t('saveFailed') : ''}
+            </span>
+          </span>
+        </div>
+        {attempt.timed && (
+          <div className={urgent ? 'timer urgent' : 'timer'} role="timer" aria-label={t('timeLeft')}>
+            <small>{t('timeLeft')}</small>
+            <strong>{formatDuration(secondsLeft, num)}</strong>
+          </div>
+        )}
+        <button type="button" className="btn primary" disabled={isSubmitting} onClick={() => submit(true)}>
+          {isSubmitting ? t('submitting') : t('finishWritten')}
+        </button>
+      </div>
+
+      <div className="take-body single">
+        <article id={`q-${question.position}`} className="card question-card written-card">
+          <div className="question-head">
+            <span className="q-number">{t('questionN', { n: index + 1 })}</span>
+            <label className="review-toggle">
+              <input
+                type="checkbox"
+                checked={answer.markedForReview}
+                onChange={(e) => update(question.position, { markedForReview: e.target.checked })}
+              />
+              {t('markReview')}
+            </label>
+          </div>
+          {showAnswer && seen ? (
+            <div className="written-answer">
+              <button type="button" className="btn ghost back-to-question" onClick={() => setShowAnswer(false)}>
+                ← {t('backToQuestion')}
+              </button>
+              <div className="explanation">
+                <strong>{t('answer')}</strong>
+                <QuestionText text={seen.answer} />
+              </div>
+              {seen.explanation && (
+                <div className="explanation">
+                  <strong>{t('explanation')}</strong>
+                  <QuestionText text={seen.explanation} />
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <QuestionText className="prompt" text={question.prompt} />
+              <button type="button" className="btn see-answer" disabled={opening} onClick={openAnswer}>
+                {seen ? t('showAnswerAgain') : t('seeAnswer')} →
+              </button>
+            </>
+          )}
+          {seen && (
+            <fieldset className="self-mark">
+              <legend>{t('selfMarkPrompt')}</legend>
+              <div className="segmented">
+                {SELF_MARKS.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={answer.selfMark === m ? `on mark-${m}` : `mark-${m}`}
+                    onClick={() => update(question.position, { selfMark: answer.selfMark === m ? null : m })}
+                  >
+                    {t(MARK_LABEL[m])}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          <div className="question-foot">
+            <button type="button" className="btn ghost" disabled={index === 0} onClick={() => goTo(index - 1)}>
+              ← {t('prev')}
+            </button>
+            <button type="button" className="btn primary" disabled={index === questions.length - 1} onClick={() => goTo(index + 1)}>
+              {t('next')} →
+            </button>
+          </div>
+        </article>
+
+        <aside className="card palette-card">
+          <div className="palette">
+            {questions.map((q, i) => {
+              const a = answers.get(q.position)!;
+              const classes = ['cell'];
+              if (a.selfMark) classes.push(`mark-${a.selfMark}`);
+              else if (revealed.has(q.position)) classes.push('seen');
+              if (a.markedForReview) classes.push('marked');
+              if (i === index) classes.push('current');
+              return (
+                <button key={q.position} type="button" className={classes.join(' ')} onClick={() => goTo(i)}>
+                  {num(i + 1)}
+                </button>
+              );
+            })}
+          </div>
+          <p className="muted small keyboard-hint">{t('writtenLegend')}</p>
+        </aside>
+      </div>
+    </section>
+  );
+}
+
+type WrittenFilter = 'all' | 'weak' | 'unmarked';
+
+/** A finished written attempt: the student's own marks, then every question with its answer. */
+function WrittenResult({ attempt }: { attempt: Attempt }) {
+  const { t, num } = useI18n();
+  const result = attempt.result!;
+  const [filter, setFilter] = useState<WrittenFilter>('all');
+  const unmarked = result.questionCount - result.knewCount - result.partlyCount - result.missedCount;
+  const percent = result.questionCount ? (result.knewCount / result.questionCount) * 100 : 0;
+  const shown = attempt.questions.filter((q) =>
+    filter === 'all' || (filter === 'weak' ? q.selfMark === 'missed' || q.selfMark === 'partly' : q.selfMark === null));
+
+  return (
+    <>
+      <div className="stats written-stats">
+        <div className="stat score-stat">
+          <small>{t('markKnew')}</small>
+          <strong>{num(result.knewCount)}<span className="muted"> / {num(result.questionCount)}</span></strong>
+          <div className="meter good" aria-hidden="true"><span style={{ width: `${percent}%` }} /></div>
+        </div>
+        <div className="stat partly"><small>{t('markPartly')}</small><strong>{num(result.partlyCount)}</strong></div>
+        <div className="stat bad"><small>{t('markMissed')}</small><strong>{num(result.missedCount)}</strong></div>
+        <div className="stat"><small>{t('unmarked')}</small><strong>{num(unmarked)}</strong></div>
+      </div>
+      <p className="muted small">{t('writtenResultHint')}</p>
+
+      <div className="segmented filter-tabs">
+        {(['all', 'weak', 'unmarked'] as const).map((f) => (
+          <button key={f} type="button" className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>
+            {t(f === 'all' ? 'showAll' : f === 'weak' ? 'showWeak' : 'showUnmarked')}
+          </button>
+        ))}
+      </div>
+
+      {shown.length === 0 ? <p className="muted pad">{t('nothingHere')}</p> : (
+        <ol className="review-list">
+          {shown.map((q) => (
+            <li key={q.position} className={`card review-item ${q.selfMark ? MARK_STATE[q.selfMark] : 'skipped'}`}>
+              <div className="question-head">
+                <span className="q-number">{t('questionN', { n: q.position })}</span>
+                <span className={`badge ${q.selfMark ? MARK_STATE[q.selfMark] : ''}`}>
+                  {q.selfMark ? t(MARK_LABEL[q.selfMark]) : q.answerViewed ? t('unmarked') : t('answerNotSeen')}
+                </span>
+              </div>
+              <QuestionText className="prompt" text={q.prompt} />
+              <div className="explanation">
+                <strong>{t('answer')}</strong>
+                <QuestionText text={q.answer ?? ''} />
+              </div>
+              {q.explanation && (
+                <div className="explanation">
+                  <strong>{t('explanation')}</strong>
+                  <QuestionText text={q.explanation} />
+                </div>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+    </>
   );
 }

@@ -184,7 +184,7 @@ access.get('/uploads', async (c) => {
   const [rows, count] = await db.batch<any>([
     db.prepare(
       `SELECT r.attempt_id, r.exam_id, r.exam_title, r.status, r.started_at, r.question_count, r.correct_count,
-              r.wrong_count, r.skipped_count, r.full_marks, r.score, d.uploaded_at, d.device_id
+              r.wrong_count, r.skipped_count, r.full_marks, r.score, r.exam_type, r.knew_count, d.uploaded_at, d.device_id
        ${where} ORDER BY d.uploaded_at DESC, r.attempt_id DESC LIMIT ?4 OFFSET ?5`,
     ).bind(email, from, to, UPLOADS_PAGE_SIZE, (page - 1) * UPLOADS_PAGE_SIZE),
     db.prepare(`SELECT count(*) AS n ${where}`).bind(email, from, to),
@@ -203,6 +203,8 @@ access.get('/uploads', async (c) => {
       skippedCount: r.skipped_count,
       fullMarks: r.full_marks,
       score: r.score,
+      examType: r.exam_type,
+      knewCount: r.knew_count,
       // Enough of the install id to tell phones apart.
       device: r.device_id.slice(0, 8),
     })),

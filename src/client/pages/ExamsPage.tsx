@@ -104,11 +104,14 @@ function ExamCard({ exam, onStart, onArchive }: {
         <h2>{exam.title}</h2>
         <div className="chips">
           <span className="chip class-chip">📚 {exam.className}</span>
+          {exam.questionType === 'written' && <span className="chip written-tag">{t('typeWritten')}</span>}
           <span className="chip">{t('questionsN', { n: exam.questionCount })}</span>
-          <span className="chip">{t('minutesN', { n: exam.durationSeconds / 60 })}</span>
-          <span className="chip">
-            {exam.negativeMarks ? t('negativeN', { n: exam.negativeMarks }) : t('noNegative')}
-          </span>
+          <span className="chip">{exam.timed ? t('minutesN', { n: exam.durationSeconds / 60 }) : t('noTimeLimit')}</span>
+          {exam.questionType === 'mcq' && (
+            <span className="chip">
+              {exam.negativeMarks ? t('negativeN', { n: exam.negativeMarks }) : t('noNegative')}
+            </span>
+          )}
           <span className="chip">{t(exam.questionSetMode === 'fixed' ? 'modeFixed' : 'modePerAttempt')}</span>
         </div>
         <p className="muted small filters-line">{filters.length ? filters.join(' · ') : t('allQuestions')}</p>

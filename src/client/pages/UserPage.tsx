@@ -274,12 +274,15 @@ function UploadsCard({ email, query }: { email: string; query: URLSearchParams }
                   <td>
                     {/* In the app, attempt pages read the phone's own database, which uses other ids. */}
                     {localMode ? r.examTitle : <a href={`#/attempt/${r.attemptId}`}>{r.examTitle}</a>}
+                    {r.examType === 'written' && <span className="badge written-tag">{t('typeWritten')}</span>}
                     {r.status === 'expired' && <span className="badge">{t('status_expired')}</span>}
                   </td>
                   <td className="small">{date(r.startedAt)}</td>
                   <td className="small">
-                    {num(r.score)} / {num(r.fullMarks)}
-                    <span className="muted"> · ✓{num(r.correctCount)} ✗{num(r.wrongCount)} –{num(r.skippedCount)}</span>
+                    {r.examType === 'written' ? t('knewOf', { a: num(r.knewCount), n: num(r.questionCount) }) : (<>
+                      {num(r.score)} / {num(r.fullMarks)}
+                      <span className="muted"> · ✓{num(r.correctCount)} ✗{num(r.wrongCount)} –{num(r.skippedCount)}</span>
+                    </>)}
                   </td>
                   <td className="muted small"><code>{r.device}</code></td>
                 </tr>

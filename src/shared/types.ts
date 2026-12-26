@@ -57,7 +57,7 @@ export type SubjectNode = {
 };
 export type ClassNode = { id: number; name: string; questionCount: number; mcqCount: number; subjects: SubjectNode[] };
 
-export type Topic = { id: number; slug: string; name: string; mcqCount: number };
+export type Topic = { id: number; slug: string; name: string; mcqCount: number; writtenCount: number };
 
 export type Source = {
   id: number;
@@ -65,6 +65,7 @@ export type Source = {
   organization: string;
   title: string;
   mcqCount: number;
+  writtenCount: number;
 };
 
 export type Preset = { slug: string; name: string; questionCount: number; durationSeconds: number; isDefault: boolean };
@@ -75,6 +76,10 @@ export type QuestionSetMode = 'fixed' | 'per_attempt';
 
 export type NewExam = {
   title: string;
+  /** Written exams show prompts only; the student opens each answer and marks it. Never mixed with MCQs. */
+  questionType: QuestionType;
+  /** false: no time limit (the attempt stays open for 7 days). durationMinutes is then ignored. */
+  timed: boolean;
   questionCount: number;
   durationMinutes: number;
   negativeMarks: number;
@@ -85,13 +90,15 @@ export type NewExam = {
   chapterIds: number[];
   topicIds: number[];
   sourceIds: number[];
-  /** Practise one concept: the exam is its linked MCQs, and the filters above are ignored. */
+  /** Practise one concept: the exam is its linked questions of questionType, and the filters above are ignored. */
   conceptId?: number;
 };
 
 export type ExamSummary = {
   id: number;
   title: string;
+  questionType: QuestionType;
+  timed: boolean;
   questionCount: number;
   durationSeconds: number;
   negativeMarks: number;
@@ -113,6 +120,7 @@ export type AttemptResult = {
   attemptId: number;
   examId: number;
   examTitle: string;
+  examType: QuestionType;
   status: AttemptStatus;
   startedAt: string;
   endedAt: string | null;
@@ -123,6 +131,10 @@ export type AttemptResult = {
   skippedCount: number;
   fullMarks: number;
   score: number;
+  /** A written attempt's own marks. */
+  knewCount: number;
+  partlyCount: number;
+  missedCount: number;
 };
 
 /** examAttemptCount: every attempt at this exam, by anyone, so a delete can say what it removes. */
@@ -148,15 +160,25 @@ export type AttemptQuestion = {
   options: string[];
   selectedOption: string | null;
   markedForReview: boolean;
-  // Present only after the attempt has ended.
+  /** Written questions: the student's mark, and whether the answer has been opened. */
+  selfMark: SelfMark | null;
+  answerViewed: boolean;
+  // Present after the attempt has ended, or once a written question's answer has been opened.
   answer?: string;
   explanation?: string;
 };
+
+export type SelfMark = 'knew' | 'partly' | 'missed';
+
+export type RevealedAnswer = { answer: string; explanation: string | null };
 
 export type Attempt = {
   id: number;
   examId: number;
   examTitle: string;
+  examType: QuestionType;
+  /** false: no time limit; the deadline is only the 7-day limit and is not shown. */
+  timed: boolean;
   /** Set when an admin is reviewing someone else's attempt. */
   ownerName: string | null;
   status: AttemptStatus;
@@ -169,7 +191,7 @@ export type Attempt = {
   result: AttemptResult | null;
 };
 
-export type AnswerChange = { position: number; selectedOption: string | null; markedForReview: boolean };
+export type AnswerChange = { position: number; selectedOption: string | null; markedForReview: boolean; selfMark?: SelfMark | null };
 
 export type TopicPerformance = {
   slug: string;
@@ -344,6 +366,9 @@ export type ResultUpload = {
     title: string;
     classId: number;
     questionSetMode: QuestionSetMode;
+    // Missing from apps before 2.0: an MCQ exam with a time limit.
+    questionType?: QuestionType;
+    timed?: boolean;
     questionCount: number;
     durationSeconds: number;
     marksPerCorrect: number;
@@ -375,6 +400,8 @@ export type ResultUpload = {
       selectedOption: string | null;
       answeredAt: string | null;
       markedForReview: boolean;
+      selfMark?: SelfMark | null;
+      answerViewedAt?: string | null;
     }[];
   };
 };
@@ -393,6 +420,8 @@ export type UploadedResult = {
   skippedCount: number;
   fullMarks: number;
   score: number;
+  examType: QuestionType;
+  knewCount: number;
   device: string;
 };
 

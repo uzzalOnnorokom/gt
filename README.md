@@ -91,6 +91,16 @@ A concept is a short lesson: a title and an explanation, placed like a question 
 - **The Concept menu** (Question bank → Concept) writes concepts with a form or in markup (`## title` lines and their text; see `src/client/conceptMarkup.ts`). On the markup page the admin picks the class, subject, chapter and tags for the pasted concepts, so the guide copied for an AI tool holds no site names and stays short; `@class:` and the other `@` lines in the markup still override the picker. The page also takes what AI tools tend to produce: the whole answer in one code block, and equations in `\( \)` or `\[ \]`. Both previews (questions and concepts) hold back equations KaTeX cannot read, or fractions that lost their braces when copied (`brokenMath` in `src/client/questionText.tsx`). As with questions, unknown names are never created. A concept's page links questions by searching the class's questions; a question's page links concepts too (Questions menu). In the markup preview each concept can also pick existing questions the same way, and saving the concept links them (`PUT /api/bank/concepts/<id>/questions`).
 - **The app** gets concepts in the change feed. The rebuilt `sync_change` (its table CHECK now lists `concept`) is renamed with `legacy_alter_table`, so the other tables' triggers keep writing to it. A concept's tags and questions travel with it. An app updated from a version without concepts reads the feed again from the start once (`src/local/db.ts`).
 
+## Written exams
+
+An exam is either MCQ or written, never both (migration `0017`: `exam.question_type`, `exam.timed`, `attempt_question.self_mark` and `answer_viewed_at`). The triggers check that every question of an exam has the exam's type.
+
+- **New exam** starts with the type. A written exam has no presets and no negative marking: a question count, and either no time limit or a time in minutes. Without a time limit the attempt stays open until the student finishes it, or closes by itself after 7 days.
+- **Taking it**: each question shows its prompt only. **See answer** opens the answer and explanation (`POST /api/attempts/<id>/questions/<n>/reveal`, which records when; MCQ attempts get 404 there, so their answers stay hidden until the end). **Back to question** returns. Once the answer is seen, the student marks it knew, partly or missed; the triggers refuse a mark before the answer is opened, and on an MCQ.
+- **Results**: the result page, History and the admin's list of app results show the marks instead of a score, with a Written tag. The Report and the topic stats count MCQ answers only.
+- **Concepts** with linked written questions offer a second button that starts an untimed written exam of them.
+- **The app** sends written attempts like any other, with `questionType`, `timed` and each question's mark and answer time. An upload without them (apps before 2.0) is a timed MCQ exam.
+
 ## Import questions from Excel
 
 Admins see **Excel import** under Question bank. The page lists the columns a file needs and has a downloadable template. Row 1 holds the column titles and each later row is one question, up to 500 per file.

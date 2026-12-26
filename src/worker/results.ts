@@ -32,7 +32,11 @@ function parse(body: any): ResultUpload | null {
     || !isInt(exam.questionCount, 1, 200) || !isInt(exam.durationSeconds, 60, 14400)
     || !(exam.maxAttempts === null || isInt(exam.maxAttempts, 1, 100))
     || !['submitted', 'expired'].includes(attempt.status)
+    // Apps before 2.0 send neither: a timed MCQ exam.
+    || !(exam.questionType === undefined || ['mcq', 'written'].includes(exam.questionType))
+    || !(exam.timed === undefined || typeof exam.timed === 'boolean')
   ) return null;
+  const written = exam.questionType === 'written';
   const questions = attempt.questions.map((q: any) => {
     if (!isInt(q?.position, 1, 200) || !isInt(q.questionId, 1, Number.MAX_SAFE_INTEGER)) return null;
     if (!Array.isArray(q.optionOrder) || !q.optionOrder.every((o: unknown) => typeof o === 'string')) return null;
@@ -40,13 +44,17 @@ function parse(body: any): ResultUpload | null {
     if (selected !== null && !q.optionOrder.includes(selected)) return null;
     // The table requires an answer time exactly when there is an answer.
     const answeredAt = selected === null ? null : time(q.answeredAt) ?? endedAt;
+    // A written question's mark needs its answer opened; only written questions carry either.
+    const selfMark = written && ['knew', 'partly', 'missed'].includes(q.selfMark) ? q.selfMark : null;
+    const answerViewedAt = written ? time(q.answerViewedAt) ?? (selfMark ? endedAt : null) : null;
     return { position: q.position, questionId: q.questionId, optionOrder: q.optionOrder, selectedOption: selected,
-      answeredAt, markedForReview: q.markedForReview === true };
+      answeredAt, markedForReview: q.markedForReview === true, selfMark, answerViewedAt };
   });
   if (questions.some((q: unknown) => q === null)) return null;
   return {
     deviceId: body.deviceId,
-    exam: { ...exam, title: exam.title.trim(), createdAt, archivedAt: time(exam.archivedAt),
+    exam: { ...exam, title: exam.title.trim(), questionType: written ? 'written' : 'mcq', timed: exam.timed ?? true,
+      createdAt, archivedAt: time(exam.archivedAt),
       subjectIds: lists[0]!, chapterIds: lists[1]!, topicIds: lists[2]!, sourceIds: lists[3]!, questionIds: lists[4]! },
     attempt: { ...attempt, startedAt, deadlineAt,
       // An expired attempt ends at its deadline, as on the site.
@@ -96,10 +104,12 @@ results.post('/upload', async (c) => {
     statements.push(
       db.prepare(
         `INSERT INTO exam (created_by_user_id, title, question_set_mode, question_count, duration_seconds, marks_per_correct,
-                           negative_marks_per_wrong, shuffle_questions, shuffle_options, max_attempts, class_id, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`,
+                           negative_marks_per_wrong, shuffle_questions, shuffle_options, max_attempts, class_id, created_at,
+                           question_type, timed)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
       ).bind(userId, exam.title, exam.questionSetMode, exam.questionCount, exam.durationSeconds, exam.marksPerCorrect,
-        exam.negativeMarks, exam.shuffleQuestions ? 1 : 0, exam.shuffleOptions ? 1 : 0, exam.maxAttempts, exam.classId, exam.createdAt),
+        exam.negativeMarks, exam.shuffleQuestions ? 1 : 0, exam.shuffleOptions ? 1 : 0, exam.maxAttempts, exam.classId, exam.createdAt,
+        exam.questionType, exam.timed ? 1 : 0),
       // The batch is one transaction, so the newest exam is the one just inserted.
       db.prepare(`INSERT INTO device_upload (device_id, kind, local_id, cloud_id, user_id)
                   VALUES (?1, 'exam', ?2, (SELECT max(id) FROM exam), ?3)`).bind(deviceId, exam.localId, userId),
@@ -126,9 +136,11 @@ results.post('/upload', async (c) => {
     db.prepare(`INSERT INTO device_upload (device_id, kind, local_id, cloud_id, user_id)
                 VALUES (?1, 'attempt', ?3, (SELECT max(id) FROM exam_attempt), ?4)`).bind(deviceId, null, attempt.localId, userId),
     db.prepare(
-      `INSERT INTO attempt_question (attempt_id, position, question_id, option_order_json, selected_option, answered_at, marked_for_review)
+      `INSERT INTO attempt_question (attempt_id, position, question_id, option_order_json, selected_option, answered_at, marked_for_review,
+                                    self_mark, answer_viewed_at)
        SELECT ${attemptRef}, value ->> '$.position', value ->> '$.questionId', value ->> '$.optionOrder',
-              value ->> '$.selectedOption', value ->> '$.answeredAt', value ->> '$.markedForReview'
+              value ->> '$.selectedOption', value ->> '$.answeredAt', value ->> '$.markedForReview',
+              value ->> '$.selfMark', value ->> '$.answerViewedAt'
        FROM json_each(?4)`,
     ).bind(deviceId, null, attempt.localId, JSON.stringify(rows)),
     db.prepare(`UPDATE exam_attempt SET status = ?4, ended_at = ?5 WHERE id = ${attemptRef}`)

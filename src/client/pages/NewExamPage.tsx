@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { Catalog, ClassNode, QuestionSetMode } from '../../shared/types';
+import type { Catalog, ClassNode, QuestionSetMode, QuestionType } from '../../shared/types';
 import { api, ApiError } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
 import { Picker } from '../components';
@@ -9,6 +9,13 @@ import { navigate } from '../router';
 const NEGATIVE_OPTIONS = [0, 0.25, 0.5];
 const ATTEMPT_OPTIONS = [null, 1, 3, 5];
 const CLASS_KEY = 'examClass';
+// Written exams: how many questions to start with, and the time when a limit is chosen.
+const WRITTEN_COUNT = 10;
+const WRITTEN_MINUTES = 60;
+
+/** A count of one type from a node that has the total and the MCQs. */
+const countOf = (type: QuestionType, node: { questionCount: number; mcqCount: number }) =>
+  type === 'mcq' ? node.mcqCount : node.questionCount - node.mcqCount;
 
 /** The class picked last time, if it still exists, else the first class. */
 function startingClass(classes: ClassNode[]) {
@@ -42,6 +49,7 @@ function NewExamForm({ classes, startClassId, startCatalog }: {
   const { t, num } = useI18n();
   const defaultPreset = startCatalog.presets.find((p) => p.isDefault) ?? startCatalog.presets[0];
 
+  const [questionType, setQuestionType] = useState<QuestionType>('mcq');
   const [classId, setClassId] = useState(startClassId);
   const [subjectIds, setSubjectIds] = useState<number[]>([]);
   const [chapterIds, setChapterIds] = useState<number[]>([]);
@@ -57,7 +65,7 @@ function NewExamForm({ classes, startClassId, startCatalog }: {
   const chapterItems = chapterSubjects.flatMap((s) => s.chapters.map((h) => ({
     id: h.id,
     label: chapterSubjects.length > 1 ? `${s.name} › ${h.name}` : h.name,
-    count: h.mcqCount,
+    count: countOf(questionType, h),
   })));
 
   const chooseClass = (id: number) => {
@@ -84,6 +92,7 @@ function NewExamForm({ classes, startClassId, startCatalog }: {
   const [questionCount, setQuestionCount] = useState(defaultPreset?.questionCount ?? 25);
   const [durationMinutes, setDurationMinutes] = useState((defaultPreset?.durationSeconds ?? 1200) / 60);
   const [negativeMarks, setNegativeMarks] = useState(0);
+  const [timed, setTimed] = useState(true);
   const [questionSetMode, setQuestionSetMode] = useState<QuestionSetMode>('fixed');
   const [maxAttempts, setMaxAttempts] = useState<number | null>(null);
   const [topicIds, setTopicIds] = useState<number[]>([]);
@@ -95,7 +104,7 @@ function NewExamForm({ classes, startClassId, startCatalog }: {
   useEffect(() => {
     let live = true;
     const timer = setTimeout(() => {
-      api.candidateCount({ classId, subjectIds, chapterIds, topicIds, sourceIds }).then(
+      api.candidateCount({ questionType, classId, subjectIds, chapterIds, topicIds, sourceIds }).then(
         ({ count }) => live && setAvailable(count),
         () => live && setAvailable(null),
       );
@@ -104,7 +113,7 @@ function NewExamForm({ classes, startClassId, startCatalog }: {
       live = false;
       clearTimeout(timer);
     };
-  }, [classId, subjectIds, chapterIds, topicIds, sourceIds]);
+  }, [questionType, classId, subjectIds, chapterIds, topicIds, sourceIds]);
 
   const choosePreset = (slug: string) => {
     setPresetSlug(slug);
@@ -115,9 +124,25 @@ function NewExamForm({ classes, startClassId, startCatalog }: {
     }
   };
 
+  // Written exams have no presets: a count, and a time limit only if wanted.
+  const chooseType = (type: QuestionType) => {
+    setQuestionType(type);
+    if (type === 'written') {
+      setPresetSlug('custom');
+      setQuestionCount(WRITTEN_COUNT);
+      setDurationMinutes(WRITTEN_MINUTES);
+      setTimed(false);
+    } else {
+      choosePreset(defaultPreset?.slug ?? 'custom');
+      setTimed(true);
+    }
+  };
+  const written = questionType === 'written';
+  const kind = t(written ? 'kindWritten' : 'kindMcq');
+
   const tooFew = available !== null && available < questionCount;
   const validNumbers = Number.isInteger(questionCount) && questionCount >= 1 && questionCount <= 200
-    && Number.isInteger(durationMinutes) && durationMinutes >= 1 && durationMinutes <= 240;
+    && (!timed || (Number.isInteger(durationMinutes) && durationMinutes >= 1 && durationMinutes <= 240));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -125,7 +150,9 @@ function NewExamForm({ classes, startClassId, startCatalog }: {
     setMessage(null);
     try {
       await api.createExam({
-        title: title.trim() || t('defaultTitle'),
+        title: title.trim() || t(written ? 'defaultWrittenTitle' : 'defaultTitle'),
+        questionType,
+        timed,
         questionCount,
         durationMinutes,
         negativeMarks,
@@ -140,7 +167,7 @@ function NewExamForm({ classes, startClassId, startCatalog }: {
       navigate('/');
     } catch (e) {
       setMessage(e instanceof ApiError && e.code === 'not_enough_questions'
-        ? t('notEnough', { n: Number(e.body.available) })
+        ? t('notEnough', { n: Number(e.body.available), kind })
         : t('genericError'));
       setSaving(false);
     }
@@ -154,12 +181,23 @@ function NewExamForm({ classes, startClassId, startCatalog }: {
 
       <div className="card form-card">
         <fieldset className="field">
+          <legend>{t('examType')}</legend>
+          <div className="segmented exam-type">
+            {(['mcq', 'written'] as const).map((type) => (
+              <button key={type} type="button" className={questionType === type ? 'on' : ''} onClick={() => chooseType(type)}>
+                <strong>{t(type === 'mcq' ? 'typeMcq' : 'typeWritten')}</strong>
+                <small>{t(type === 'mcq' ? 'examTypeMcqHint' : 'examTypeWrittenHint')}</small>
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset className="field">
           <legend>{t('className')} <span className="badge wrong">{t('reqRequired')}</span></legend>
           <div className="segmented wrap">
             {classes.map((k) => (
               <button key={k.id} type="button" className={classId === k.id ? 'on' : ''} onClick={() => chooseClass(k.id)}>
                 <strong>{k.name}</strong>
-                <small>MCQ {num(k.mcqCount)}</small>
+                <small>{written ? t('writtenN', { n: num(countOf('written', k)) }) : `MCQ ${num(k.mcqCount)}`}</small>
               </button>
             ))}
           </div>
@@ -169,7 +207,7 @@ function NewExamForm({ classes, startClassId, startCatalog }: {
             <Picker
               label={`${t('subjectName')} (${t('reqOptional')})`}
               searchLabel={t('search')}
-              items={klass.subjects.map((s) => ({ id: s.id, label: s.name, count: s.mcqCount }))}
+              items={klass.subjects.map((s) => ({ id: s.id, label: s.name, count: countOf(questionType, s) }))}
               selected={subjectIds}
               onChange={chooseSubjects}
             />
@@ -193,11 +231,48 @@ function NewExamForm({ classes, startClassId, startCatalog }: {
             type="text"
             value={title}
             maxLength={120}
-            placeholder={t('defaultTitle')}
+            placeholder={t(written ? 'defaultWrittenTitle' : 'defaultTitle')}
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
 
+        {written ? (
+          <fieldset className="field">
+            <legend>{t('timeAndCount')}</legend>
+            <div className="row">
+              <label className="field compact">
+                <span>{t('questionCount')}</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={questionCount}
+                  onChange={(e) => setQuestionCount(Math.trunc(Number(e.target.value)))}
+                />
+              </label>
+              <div className="field compact">
+                <span>{t('timeLimit')}</span>
+                <div className="segmented">
+                  <button type="button" className={timed ? '' : 'on'} onClick={() => setTimed(false)}>{t('noTimeLimit')}</button>
+                  <button type="button" className={timed ? 'on' : ''} onClick={() => setTimed(true)}>{t('withTimeLimit')}</button>
+                </div>
+              </div>
+              {timed && (
+                <label className="field compact">
+                  <span>{t('durationMinutes')}</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={240}
+                    value={durationMinutes}
+                    onChange={(e) => setDurationMinutes(Math.trunc(Number(e.target.value)))}
+                  />
+                </label>
+              )}
+            </div>
+            {!timed && <small className="muted">{t('noTimeLimitHint')}</small>}
+          </fieldset>
+        ) : (
         <fieldset className="field">
           <legend>{t('timeAndCount')}</legend>
           <div className="segmented wrap">
@@ -242,8 +317,10 @@ function NewExamForm({ classes, startClassId, startCatalog }: {
             </div>
           )}
         </fieldset>
+        )}
 
         <div className="row">
+          {!written && (
           <fieldset className="field">
             <legend>{t('marking')}</legend>
             <div className="segmented">
@@ -255,6 +332,7 @@ function NewExamForm({ classes, startClassId, startCatalog }: {
             </div>
             <small className="muted">{t('markingHint')}</small>
           </fieldset>
+          )}
 
           <fieldset className="field">
             <legend>{t('maxAttempts')}</legend>
@@ -282,12 +360,12 @@ function NewExamForm({ classes, startClassId, startCatalog }: {
 
       <div className="card form-card">
         <h2>{t('filters')}</h2>
-        <p className="muted small">{t('filtersHint')}</p>
+        <p className="muted small">{t('filtersHint', { kind })}</p>
         <div className="pickers">
           <Picker
             label={t('topics')}
             searchLabel={t('searchTopics')}
-            items={catalog.topics.map((x) => ({ id: x.id, label: x.name, count: x.mcqCount }))}
+            items={catalog.topics.map((x) => ({ id: x.id, label: x.name, count: written ? x.writtenCount : x.mcqCount }))}
             selected={topicIds}
             onChange={setTopicIds}
           />
@@ -297,7 +375,7 @@ function NewExamForm({ classes, startClassId, startCatalog }: {
             items={catalog.sources.map((x) => ({
               id: x.id,
               label: `${x.organization} ${x.year} — ${x.title}`,
-              count: x.mcqCount,
+              count: written ? x.writtenCount : x.mcqCount,
             }))}
             selected={sourceIds}
             onChange={setSourceIds}
@@ -307,7 +385,7 @@ function NewExamForm({ classes, startClassId, startCatalog }: {
 
       <div className="form-footer">
         <span className={tooFew ? 'availability bad' : 'availability'}>
-          {available === null ? '…' : tooFew ? t('notEnough', { n: available }) : t('availableN', { n: available })}
+          {available === null ? '…' : tooFew ? t('notEnough', { n: available, kind }) : t('availableN', { n: available, kind })}
         </span>
         <div className="actions">
           <a className="btn ghost" href="#/">{t('cancel')}</a>

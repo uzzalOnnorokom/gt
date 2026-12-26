@@ -65,7 +65,7 @@ export function ReportPage({ query, isAdmin }: { query: URLSearchParams; isAdmin
       <div className="page-head">
         <div>
           <h1>{t('navReport')}</h1>
-          <p className="muted small">{t('reportHint')}</p>
+          <p className="muted small">{t('reportHint')} {t('reportMcqOnly')}</p>
         </div>
         {isAdmin && (
           <select className="report-user" value={userKey} onChange={(e) => navigate('/report', { user: e.target.value, view: query.get('view') })}>
