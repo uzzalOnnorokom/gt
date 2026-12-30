@@ -1187,6 +1187,11 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .print-explanation .question-text { display: inline; }
 .print-explanation .question-text p { display: inline; }
 .print-key { margin-top: 1.5rem; break-before: page; }
+/* A series' PDF: each concept, then its questions. */
+.print-concept { margin-bottom: 1.25rem; }
+.concept-pages .print-concept + .print-concept { break-before: page; }
+.print-concept-title { font-size: 1.15rem; margin: 1rem 0 0.5rem; padding-bottom: 0.25rem; border-bottom: 1px solid #111; break-after: avoid; }
+.print-concept-questions { font-size: 0.95rem; margin: 0.9rem 0 0.2rem; break-after: avoid; }
 .print-key h2 { font-size: 1.1rem; text-align: center; border-bottom: 2px solid #111; padding-bottom: 0.3rem; }
 .print-key-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 0.2rem 1rem; font-size: 0.88rem; }
 .print-key-list { list-style: none; padding: 0; margin: 0; font-size: 0.88rem; }

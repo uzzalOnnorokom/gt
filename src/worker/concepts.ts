@@ -11,6 +11,7 @@ import type {
   ConceptSeriesSummary,
   ConceptSummary,
   DraftSeries,
+  SeriesPrint,
   ImportNote,
 } from '../shared/types';
 import { errorText, isInt, routeId, text } from './bank';
@@ -146,6 +147,48 @@ concepts.get('/series/:id', async (c) => {
     })),
   };
   return c.json(detail);
+});
+
+// A series for print (PDF): each concept's text in order, and its questions with their answers for users who
+// may see the bank's questions, as on a concept's page.
+concepts.get('/series/:id/print', async (c) => {
+  const id = routeId(c.req.param('id'));
+  if (id === null) return c.json({ error: 'not_found' }, 404);
+  const db = c.env.DB;
+  const withQuestions = hasMenu(c, 'questions', 'concepts');
+  const [series, items, questions] = await db.batch<any>([
+    db.prepare(`SELECT ${SERIES_COLUMNS} FROM concept_series AS s JOIN class AS k ON k.id = s.class_id WHERE s.id = ?1`)
+      .bind(id, c.get('userId')),
+    db.prepare(
+      `SELECT c.id, c.title, c.body, i.position FROM concept_series_item AS i JOIN concept AS c ON c.id = i.concept_id
+       WHERE i.series_id = ?1 ORDER BY i.position, c.id`,
+    ).bind(id),
+    db.prepare(
+      `SELECT cq.concept_id, q.id, q.question_type, q.prompt, q.options_json, q.answer, q.explanation
+       FROM concept_series_item AS i
+       JOIN concept_question AS cq ON cq.concept_id = i.concept_id
+       JOIN question AS q ON q.id = cq.question_id AND q.archived_at IS NULL
+       WHERE i.series_id = ?1 AND ?2 = 1 ORDER BY i.position, q.id`,
+    ).bind(id, withQuestions ? 1 : 0),
+  ]);
+  const r = series.results[0];
+  if (!r || !await mayUseClass(c, r.class_id)) return c.json({ error: 'not_found' }, 404);
+  const body: SeriesPrint = {
+    ...toSeries(r),
+    concepts: items.results.map((x) => ({
+      id: x.id,
+      title: x.title,
+      body: x.body,
+      position: x.position,
+      questions: withQuestions
+        ? questions.results.filter((q) => q.concept_id === x.id).map((q) => ({
+          id: q.id, type: q.question_type, prompt: q.prompt, options: q.options_json && JSON.parse(q.options_json),
+          answer: q.answer, explanation: q.explanation,
+        }))
+        : null,
+    })),
+  };
+  return c.json(body);
 });
 
 // Marks a concept read ({ read: true }) or not. In the app this stays on the phone.

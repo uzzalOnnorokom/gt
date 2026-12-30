@@ -608,6 +608,17 @@ export type ConceptSeriesDetail = ConceptSeriesSummary & {
   concepts: { id: number; title: string; position: number; read: boolean; questionCount: number }[];
 };
 
+/** A series laid out for print. questions is null for users who may not see the bank's questions (and answers). */
+export type SeriesPrint = ConceptSeriesSummary & {
+  concepts: {
+    id: number;
+    title: string;
+    body: string;
+    position: number;
+    questions: Omit<PrintQuestion, 'className' | 'subjectName' | 'chapterName'>[] | null;
+  }[];
+};
+
 export type ConceptSeriesInput = { title: string; description: string | null; classId: number; conceptIds: number[] };
 
 /** Saving markup drafts may also put the saved concepts, in order, into a new series or at the end of one. */

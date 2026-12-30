@@ -127,12 +127,17 @@ export function SeriesPage({ seriesId, canEdit }: { seriesId: number; canEdit: b
           <h1>{series.title}</h1>
           <span className="muted small">{series.className} · {t('seriesConceptsN', { n: num(series.conceptCount) })}</span>
         </div>
-        {canEdit && (
-          <div className="actions">
-            <a className="btn ghost" href={`#/bank/series/${series.id}/edit`}>{t('edit')}</a>
-            <button type="button" className="btn ghost danger" onClick={remove}>{t('delete')}</button>
-          </div>
-        )}
+        <div className="actions">
+          {series.concepts.length > 0 && (
+            <a className="btn ghost" href={`#${seriesBase(canEdit)}/${series.id}/print`}>🖨 {t('seriesPdf')}</a>
+          )}
+          {canEdit && (
+            <>
+              <a className="btn ghost" href={`#/bank/series/${series.id}/edit`}>{t('edit')}</a>
+              <button type="button" className="btn ghost danger" onClick={remove}>{t('delete')}</button>
+            </>
+          )}
+        </div>
       </div>
       {message && <div className="notice error">{message}</div>}
       {series.description && <p className="series-description">{series.description}</p>}

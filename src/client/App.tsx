@@ -17,6 +17,7 @@ import { SourcesPage } from './pages/bank/SourcesPage';
 import { SubjectPage } from './pages/bank/SubjectPage';
 import { AddConceptsPage, ConceptFormPage, ConceptPage, ConceptsPage } from './pages/ConceptsPage';
 import { SeriesFormPage, SeriesListPage, SeriesPage } from './pages/ConceptSeries';
+import { SeriesPrintPage } from './pages/SeriesPrintPage';
 import { SubjectsPage } from './pages/bank/SubjectsPage';
 import { SubjectTopicsPage } from './pages/bank/SubjectTopicsPage';
 import { TopicsPage } from './pages/bank/TopicsPage';
@@ -108,6 +109,7 @@ function renderPage({ path, query }: Route, user: User) {
     if (a === 'series') {
       if (b === 'new') return <SeriesFormPage key="new" />;
       if (b && c === 'edit') return <SeriesFormPage key={b} seriesId={Number(b)} />;
+      if (b && c === 'print') return <SeriesPrintPage key={b} seriesId={Number(b)} canEdit />;
       if (b) return <SeriesPage key={b} seriesId={Number(b)} canEdit />;
       return <SeriesListPage canEdit />;
     }
@@ -142,6 +144,7 @@ function renderPage({ path, query }: Route, user: User) {
     case 'history':
       return <HistoryPage query={query} isAdmin={user.isAdmin} />;
     case 'series':
+      if (a && b === 'print') return <SeriesPrintPage key={a} seriesId={Number(a)} canEdit={false} />;
       return a ? <SeriesPage key={a} seriesId={Number(a)} canEdit={false} /> : <SeriesListPage canEdit={false} />;
     case 'concepts':
       // The old address of a series, from before Series had its own menu.

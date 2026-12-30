@@ -13,7 +13,7 @@ const DEFAULT_PART_SIZE = 100;
 // Options shorter than this sit two to a row.
 const SHORT_OPTION = 38;
 
-type AnswerMode = 'inline' | 'key' | 'none';
+export type AnswerMode = 'inline' | 'key' | 'none';
 
 /**
  * One part of the filtered questions laid out for paper. The browser's print dialog saves it as a PDF,
@@ -21,7 +21,7 @@ type AnswerMode = 'inline' | 'key' | 'none';
  * The filters, part size and part number live in the URL, so a part can be reopened or shared.
  */
 export function PrintQuestionsPage({ query }: { query: URLSearchParams }) {
-  const { t, num, lang } = useI18n();
+  const { t } = useI18n();
   const size = PART_SIZES.includes(Number(query.get('size'))) ? Number(query.get('size')) : DEFAULT_PART_SIZE;
   const part = Math.max(1, Number(query.get('part')) || 1);
   const [data, setData] = useState<PrintQuestionPage | null>(null);
@@ -75,7 +75,6 @@ export function PrintQuestionsPage({ query }: { query: URLSearchParams }) {
   if (error) return <LoadError onRetry={() => setVersion((v) => v + 1)} />;
 
   const questions = data?.items ?? null;
-  const labels = OPTION_LABELS[lang];
   const places = questions ? [...new Set(questions.map(placeOf))] : [];
   const subtitle = places.length === 1 ? places[0] : places.length > 1 ? t('printPlacesN', { n: places.length }) : '';
 
@@ -156,60 +155,15 @@ export function PrintQuestionsPage({ query }: { query: URLSearchParams }) {
           {questions.map((q, i) => {
             const place = placeOf(q);
             const heading = headings && (i === 0 || placeOf(questions[i - 1]) !== place);
-            const short = q.options?.every((o) => o.length <= SHORT_OPTION && !o.includes('\n'));
             return (
               <div key={q.id}>
                 {heading && <h2 className="print-group">{place}</h2>}
-                <div className="print-q">
-                  <div className="print-q-head">
-                    <span className="print-q-number">{num(i + 1)}.</span>
-                    <QuestionText text={q.prompt} />
-                  </div>
-                  {q.options && (
-                    <ol className={short ? 'print-options two' : 'print-options'}>
-                      {q.options.map((option, j) => {
-                        const right = answers === 'inline' && option === q.answer;
-                        return (
-                          <li key={option} className={right ? 'right' : undefined}>
-                            <span className="print-option-label">{labels[j] ?? j + 1})</span>
-                            <span><InlineText text={option} />{right && ' ✓'}</span>
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  )}
-                  {answers === 'inline' && !q.options && (
-                    <p className="print-answer"><strong>{t('answer')}:</strong> {q.answer}</p>
-                  )}
-                  {answers === 'inline' && explanations && q.explanation && (
-                    <div className="print-explanation"><strong>{t('explanation')}:</strong> <QuestionText text={q.explanation} /></div>
-                  )}
-                </div>
+                <PrintQuestionItem q={q} n={i + 1} answers={answers} explanations={explanations} />
               </div>
             );
           })}
 
-          {answers === 'key' && (
-            <section className="print-key">
-              <h2>{t('printAnswerKey')}</h2>
-              {explanations ? (
-                <ol className="print-key-list">
-                  {questions.map((q, i) => (
-                    <li key={q.id}>
-                      <strong>{num(i + 1)}. {answerText(q, labels)}</strong>
-                      {q.explanation && <QuestionText text={q.explanation} />}
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <div className="print-key-grid">
-                  {questions.map((q, i) => (
-                    <span key={q.id}><strong>{num(i + 1)}.</strong> {answerText(q, labels)}</span>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
+          {answers === 'key' && <PrintAnswerKey questions={questions} explanations={explanations} />}
         </article>
       )}
     </section>
@@ -218,8 +172,71 @@ export function PrintQuestionsPage({ query }: { query: URLSearchParams }) {
 
 const placeOf = (q: PrintQuestion) => placementText(q.className, q.subjectName, q.chapterName);
 
+type Printable = Pick<PrintQuestion, 'id' | 'prompt' | 'options' | 'answer' | 'explanation'>;
+
+/** One question on the sheet, numbered n, with its answer marked and explained when asked. Also used by a series' PDF. */
+export function PrintQuestionItem({ q, n, answers, explanations }: { q: Printable; n: number; answers: AnswerMode; explanations: boolean }) {
+  const { t, num, lang } = useI18n();
+  const labels = OPTION_LABELS[lang];
+  const short = q.options?.every((o) => o.length <= SHORT_OPTION && !o.includes('\n'));
+  return (
+    <div className="print-q">
+      <div className="print-q-head">
+        <span className="print-q-number">{num(n)}.</span>
+        <QuestionText text={q.prompt} />
+      </div>
+      {q.options && (
+        <ol className={short ? 'print-options two' : 'print-options'}>
+          {q.options.map((option, j) => {
+            const right = answers === 'inline' && option === q.answer;
+            return (
+              <li key={option} className={right ? 'right' : undefined}>
+                <span className="print-option-label">{labels[j] ?? j + 1})</span>
+                <span><InlineText text={option} />{right && ' ✓'}</span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {answers === 'inline' && !q.options && (
+        <p className="print-answer"><strong>{t('answer')}:</strong> {q.answer}</p>
+      )}
+      {answers === 'inline' && explanations && q.explanation && (
+        <div className="print-explanation"><strong>{t('explanation')}:</strong> <QuestionText text={q.explanation} /></div>
+      )}
+    </div>
+  );
+}
+
+/** The answer key at the end of the sheet, numbered from 1 in the order given. */
+export function PrintAnswerKey({ questions, explanations }: { questions: Printable[]; explanations: boolean }) {
+  const { t, num, lang } = useI18n();
+  const labels = OPTION_LABELS[lang];
+  return (
+    <section className="print-key">
+      <h2>{t('printAnswerKey')}</h2>
+      {explanations ? (
+        <ol className="print-key-list">
+          {questions.map((q, i) => (
+            <li key={`${q.id}-${i}`}>
+              <strong>{num(i + 1)}. {answerText(q, labels)}</strong>
+              {q.explanation && <QuestionText text={q.explanation} />}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <div className="print-key-grid">
+          {questions.map((q, i) => (
+            <span key={`${q.id}-${i}`}><strong>{num(i + 1)}.</strong> {answerText(q, labels)}</span>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** "খ) 254" for an MCQ, or the written answer itself. */
-function answerText(q: PrintQuestion, labels: string[]) {
+function answerText(q: Printable, labels: string[]) {
   if (!q.options) return q.answer;
   const index = q.options.indexOf(q.answer);
   return index < 0 ? q.answer : `${labels[index] ?? index + 1}) ${q.answer}`;
