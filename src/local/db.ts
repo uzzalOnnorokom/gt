@@ -8,7 +8,8 @@ const FILE = '/examghor.sqlite3';
 // Triggers that only the server needs. The change-feed triggers record edits for the feed; on the device
 // every synced row comes with its updated_at. The placement checks guard admins' edits, which the server
 // has already checked, and would reject a question that arrives in the feed before its new chapter.
-const SERVER_TRIGGERS = ['trg_sync_%', 'trg_question_placement_%', 'trg_concept_placement_%', 'trg_question_subject_topic_%']
+const SERVER_TRIGGERS = ['trg_sync_%', 'trg_question_placement_%', 'trg_concept_placement_%', 'trg_question_subject_topic_%',
+  'trg_concept_series_%']
   .map((pattern) => `name LIKE '${pattern}'`).join(' OR ');
 
 /**
@@ -62,7 +63,10 @@ function migrate(db: Database) {
   db.exec('CREATE TABLE IF NOT EXISTS local_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT');
   // An app updated to one with concepts has passed their place in the feed already, so it reads the feed again
   // from the start once. Rows it has are updated in place.
-  if (added.includes('0014_concept.sql') && applied.size > 0) db.exec("DELETE FROM local_meta WHERE key = 'sync_seq'");
+  // The same for series (0018), which an older app skipped in the feed.
+  if ((added.includes('0014_concept.sql') || added.includes('0018_concept_series.sql')) && applied.size > 0) {
+    db.exec("DELETE FROM local_meta WHERE key = 'sync_seq'");
+  }
   // The site's id for each exam and attempt sent to it (0: the site rejected the attempt). A separate table,
   // because the triggers shared with the site keep a finished attempt's row from changing.
   db.exec(`CREATE TABLE IF NOT EXISTS local_upload (

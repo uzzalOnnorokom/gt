@@ -8,12 +8,13 @@ import type { SyncState } from '../shared/local';
 // Insert order: question_exam_source refers to question_exam_origin. Deletes go in reverse.
 const LINK_TABLES: SyncLinkTable[] = [
   'question_exam_origin', 'question_exam_source', 'question_unattributed_source', 'question_topic', 'question_subject_topic',
-  'concept_topic', 'concept_question',
+  'concept_topic', 'concept_question', 'concept_series_item',
 ];
 
 /** The table each link table's rows belong to, and the column naming that row. */
-const linkOwner = (link: SyncLinkTable): ['question' | 'concept', string] =>
-  (link.startsWith('concept_') ? ['concept', 'concept_id'] : ['question', 'question_id']);
+const linkOwner = (link: SyncLinkTable): ['question' | 'concept' | 'concept_series', string] =>
+  (link === 'concept_series_item' ? ['concept_series', 'series_id']
+    : link.startsWith('concept_') ? ['concept', 'concept_id'] : ['question', 'question_id']);
 
 // The bank rows a fresh database has from the migrations' seed data, children first.
 const BANK_TABLES: string[] = [...[...LINK_TABLES].reverse(), ...[...SYNC_TABLES].reverse(), 'exam_time_preset'];
@@ -44,7 +45,9 @@ function insertRow(db: Database, table: string, row: Record<string, unknown>, up
 function deleteRow(db: Database, table: SyncTable, id: number) {
   try {
     db.transaction('DEFERRED', () => {
-      if (table === 'question' || table === 'concept') {
+      if (table === 'question' || table === 'concept' || table === 'concept_series') {
+        // A concept also leaves the series it was in (the series' own change brings their new order).
+        if (table === 'concept') run(db, 'DELETE FROM concept_series_item WHERE concept_id = ?1', [id]);
         for (const link of [...LINK_TABLES].reverse()) {
           const [owner, column] = linkOwner(link);
           if (owner === table) run(db, `DELETE FROM ${link} WHERE ${column} = ?1`, [id]);
@@ -95,8 +98,8 @@ function upsertPage(db: Database, page: SyncPage) {
   for (const table of SYNC_TABLES) {
     for (const row of page.rows[table] ?? []) insertRow(db, table, row, true);
   }
-  // Each changed question and concept comes with all of its links, which replace the ones kept here.
-  // A server older than the concepts sends no concept rows or links.
+  // Each changed question, concept and series comes with all of its links, which replace the ones kept here.
+  // A server older than the concepts or series sends no rows or links for them.
   for (const link of [...LINK_TABLES].reverse()) {
     const [owner, column] = linkOwner(link);
     for (const row of page.rows[owner] ?? []) run(db, `DELETE FROM ${link} WHERE ${column} = ?1`, [row.id as number]);

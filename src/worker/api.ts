@@ -64,6 +64,7 @@ function parseNewExam(body: any): NewExam | null {
     || !(body.maxAttempts === null || isInt(body.maxAttempts, 1, 100))
     || !topicIds || !sourceIds
     || !(body.conceptId === undefined || (isInt(body.conceptId, 1, Number.MAX_SAFE_INTEGER) && body.questionSetMode === 'fixed'))
+    || !(body.seriesId === undefined || (isInt(body.seriesId, 1, Number.MAX_SAFE_INTEGER) && body.questionSetMode === 'fixed'))
   ) return null;
   // A written exam has nothing to mark wrong.
   const negativeMarks = questionType === 'written' ? 0 : body.negativeMarks;
@@ -327,6 +328,16 @@ api.post('/exams', async (c) => {
              WHERE cq.concept_id = ?3 AND q.question_type = ?5 AND q.archived_at IS NULL AND q.class_id = ?4
              ORDER BY random() LIMIT ?2)`,
     ).bind(examId, exam.questionCount, exam.conceptId, exam.classId, exam.questionType));
+  } else if (exam.seriesId !== undefined) {
+    // The linked questions of every concept in a series, each once, in random order.
+    statements.push(db.prepare(
+      `INSERT INTO exam_question (exam_id, position, question_id)
+       SELECT ?1, row_number() OVER (), id
+       FROM (SELECT DISTINCT q.id FROM concept_series_item AS i JOIN concept_question AS cq ON cq.concept_id = i.concept_id
+             JOIN question AS q ON q.id = cq.question_id
+             WHERE i.series_id = ?3 AND q.question_type = ?5 AND q.archived_at IS NULL AND q.class_id = ?4
+             ORDER BY random() LIMIT ?2)`,
+    ).bind(examId, exam.questionCount, exam.seriesId, exam.classId, exam.questionType));
   } else if (exam.questionSetMode === 'fixed') {
     statements.push(db.prepare(
       `INSERT INTO exam_question (exam_id, position, question_id)

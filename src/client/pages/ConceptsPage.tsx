@@ -1,5 +1,5 @@
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import type { BankTopic, ClassNode, ConceptDetail, ConceptDraftCheck, ConceptInput, QuestionListItem, QuestionType } from '../../shared/types';
+import type { BankTopic, ClassNode, ConceptDetail, ConceptDraftCheck, ConceptInput, DraftSeries, QuestionListItem, QuestionType } from '../../shared/types';
 import { api, ApiError } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
 import { MultiSelect, Pagination, PlacementSelect, placementText, type Placement } from '../components';
@@ -10,6 +10,7 @@ import { findMarkup } from '../markup';
 import { brokenMath, InlineText, QuestionText } from '../questionText';
 import { href, navigate } from '../router';
 import { MarkupWarning } from './bank/QuestionFormPage';
+import { ConceptSeriesNav, SeriesBar, SeriesStrip } from './ConceptSeries';
 
 // Concepts: everyone reads them under Practice (#/concepts); the Concept menu edits them (#/bank/concepts).
 // The same list and page serve both, with canEdit adding the editing tools.
@@ -74,6 +75,7 @@ export function ConceptsPage({ query, canEdit }: { query: URLSearchParams; canEd
           {page && <span className="muted small toolbar-count">{t('conceptsCount', { n: page.total })}</span>}
         </form>
       </div>
+      {!query.get('search') && <SeriesStrip classId={placement.classId} canEdit={canEdit} />}
       {error ? <LoadError onRetry={reload} /> : !page ? <Loading /> : page.items.length === 0 ? (
         <div className="empty"><p>{t('noConcepts')}</p></div>
       ) : (
@@ -100,7 +102,13 @@ export function ConceptsPage({ query, canEdit }: { query: URLSearchParams; canEd
   );
 }
 
-export function ConceptPage({ conceptId, canEdit, canSeeQuestions }: { conceptId: number; canEdit: boolean; canSeeQuestions: boolean }) {
+export function ConceptPage({ conceptId, canEdit, canSeeQuestions, seriesId = null }: {
+  conceptId: number;
+  canEdit: boolean;
+  canSeeQuestions: boolean;
+  /** Read inside this series: its bar, and previous and next. */
+  seriesId?: number | null;
+}) {
   const { t, num } = useI18n();
   const ask = useConfirm();
   const { data: concept, error, reload } = useLoad(() => api.concepts.get(conceptId), [conceptId]);
@@ -145,6 +153,7 @@ export function ConceptPage({ conceptId, canEdit, canSeeQuestions }: { conceptId
   return (
     <section className="concept-page">
       <a className="back-link" href={`#${base(canEdit)}`}>← {t('backToList')}</a>
+      <SeriesBar concept={concept} seriesId={seriesId} canEdit={canEdit} />
       <div className="page-head">
         <div className="title-line">
           <h1>{concept.title}</h1>
@@ -164,6 +173,7 @@ export function ConceptPage({ conceptId, canEdit, canSeeQuestions }: { conceptId
         )}
         <QuestionText text={concept.body} />
       </article>
+      <ConceptSeriesNav key={concept.id} concept={concept} seriesId={seriesId} canEdit={canEdit} />
       <div className="card concept-practice">
         <span>{t('conceptQuestionsN', { n: num(concept.questionCount), m: num(concept.mcqCount) })}</span>
         <button type="button" className="btn primary" disabled={busy || concept.mcqCount === 0} onClick={() => practise('mcq')}>
@@ -551,6 +561,12 @@ function ConceptDraftPreview({ concepts, classId, subjectId, onGoToLine, onSelec
   const pick = (row: number, list: QuestionListItem[]) => setPicked(new Map(picked).set(row, list));
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
+  // Optionally the saved concepts, in their pasted order, become a new series or join the end of one.
+  const [seriesMode, setSeriesMode] = useState<'none' | 'new' | 'existing'>('none');
+  const [seriesTitle, setSeriesTitle] = useState('');
+  const [seriesPick, setSeriesPick] = useState(0);
+  const [savedSeries, setSavedSeries] = useState<number | null>(null);
+  const { data: seriesList } = useLoad(() => (classId ? api.concepts.series(classId) : Promise.resolve([])), [classId]);
 
   useEffect(() => {
     let live = true;
@@ -594,15 +610,27 @@ function ConceptDraftPreview({ concepts, classId, subjectId, onGoToLine, onSelec
   const count = (s: DraftStatus) => view.filter((v) => v.status === s).length;
   const bad = count('bad') + count('duplicate') + count('repeat');
 
+  const wantSeries: DraftSeries | undefined = seriesMode === 'new' && seriesTitle.trim() ? { title: seriesTitle.trim() }
+    : seriesMode === 'existing' && seriesPick ? { id: seriesPick } : undefined;
+  const seriesIncomplete = seriesMode !== 'none' && !wantSeries;
+
   const save = async () => {
     if (bad > 0 && !await ask({ message: t('conceptDraftsSaveConfirm', { n: savable.length, bad }) })) return;
     setSaving(true);
     setMessage(null);
     const done = new Map(saved);
+    // For a series, concepts already in the bank go too, so they take their place in the order; the site skips saving them.
+    const sent = wantSeries ? view.filter((v) => v.status === 'ok' || v.status === 'duplicate') : savable;
+    let series = wantSeries;
     try {
-      for (let i = 0; i < savable.length; i += SAVE_BATCH) {
-        const rows = savable.slice(i, i + SAVE_BATCH).map((v) => ({ rowNumber: v.draft.rowNumber, cells: v.draft.cells }));
-        const result = await api.concepts.saveDrafts(rows);
+      for (let i = 0; i < sent.length; i += SAVE_BATCH) {
+        const rows = sent.slice(i, i + SAVE_BATCH).map((v) => ({ rowNumber: v.draft.rowNumber, cells: v.draft.cells }));
+        const result = await api.concepts.saveDrafts(rows, series);
+        // Later batches join the series the first one made.
+        if (result.seriesId) {
+          series = { id: result.seriesId };
+          setSavedSeries(result.seriesId);
+        }
         for (const s of result.saved) {
           const questions = picked.get(s.rowNumber) ?? [];
           if (questions.length) await api.concepts.setQuestions(s.conceptId, questions.map((q) => q.id));
@@ -624,11 +652,33 @@ function ConceptDraftPreview({ concepts, classId, subjectId, onGoToLine, onSelec
           {t('conceptDraftsSummary', { ok: count('ok'), dup: count('duplicate') + count('repeat'), bad: count('bad') })}
           {count('saved') > 0 && ` · ${t('draftsSavedN', { n: count('saved') })}`}
         </span>
-        <button type="button" className="btn primary" disabled={saving || savable.length === 0} onClick={save}>
+        <button type="button" className="btn primary" disabled={saving || savable.length === 0 || seriesIncomplete} onClick={save}>
           {saving ? t('draftsSaving') : t('draftsSave', { n: savable.length })}
         </button>
       </div>
+      {classId && (
+        <div className="card draft-series">
+          <div className="segmented">
+            <button type="button" className={seriesMode === 'none' ? 'on' : ''} onClick={() => setSeriesMode('none')}>{t('draftSeriesNone')}</button>
+            <button type="button" className={seriesMode === 'new' ? 'on' : ''} onClick={() => setSeriesMode('new')}>{t('draftSeriesNew')}</button>
+            {(seriesList?.length ?? 0) > 0 && (
+              <button type="button" className={seriesMode === 'existing' ? 'on' : ''} onClick={() => setSeriesMode('existing')}>{t('draftSeriesExisting')}</button>
+            )}
+          </div>
+          {seriesMode === 'new' && (
+            <input type="text" maxLength={200} placeholder={t('seriesTitle')} value={seriesTitle} onChange={(e) => setSeriesTitle(e.target.value)} />
+          )}
+          {seriesMode === 'existing' && (
+            <select value={seriesPick} onChange={(e) => setSeriesPick(Number(e.target.value))}>
+              <option value={0}>{t('draftSeriesPick')}</option>
+              {seriesList?.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+            </select>
+          )}
+          {seriesMode !== 'none' && <small className="muted">{t('draftSeriesHint')}</small>}
+        </div>
+      )}
       {message && <div className={message.bad ? 'notice error' : 'notice info'}>{message.text}</div>}
+      {savedSeries && <div className="notice info"><a href={`#/bank/concepts/series/${savedSeries}`}>{t('draftSeriesOpen')} →</a></div>}
       <ol className="draft-list">
         {view.map(({ draft, check, markup, math, status, repeatOf }) => {
           const { cells } = draft;

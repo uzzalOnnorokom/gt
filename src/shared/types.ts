@@ -92,6 +92,8 @@ export type NewExam = {
   sourceIds: number[];
   /** Practise one concept: the exam is its linked questions of questionType, and the filters above are ignored. */
   conceptId?: number;
+  /** Practise a concept series: the linked questions of all its concepts, like conceptId. */
+  seriesId?: number;
 };
 
 export type ExamSummary = {
@@ -318,11 +320,11 @@ export type PrintQuestion = {
 export type PrintQuestionPage = { items: PrintQuestion[]; total: number; page: number; pageSize: number };
 
 /** Question-bank tables in the sync feed, parents first, which is also the order the app applies them. */
-export const SYNC_TABLES = ['class', 'subject', 'chapter', 'topic', 'subject_topic', 'exam_origin', 'question', 'concept'] as const;
+export const SYNC_TABLES = ['class', 'subject', 'chapter', 'topic', 'subject_topic', 'exam_origin', 'question', 'concept', 'concept_series'] as const;
 export type SyncTable = (typeof SYNC_TABLES)[number];
 export type SyncLinkTable =
   | 'question_topic' | 'question_subject_topic' | 'question_exam_origin' | 'question_exam_source' | 'question_unattributed_source'
-  | 'concept_topic' | 'concept_question';
+  | 'concept_topic' | 'concept_question' | 'concept_series_item';
 
 /**
  * One page of the change feed (GET /api/sync/changes?after=seq). Rows hold the database columns as they are.
@@ -572,7 +574,44 @@ export type ConceptDetail = ConceptSummary & {
   topicIds: number[];
   /** Only for users with the Questions or Concept menu; others see the counts. */
   questions: ConceptQuestion[] | null;
+  /** Whether this user has marked it read. */
+  read: boolean;
+  /** The series it is in, with its place and neighbours there. */
+  series: ConceptSeriesPlace[];
+  /** Concepts of the same class sharing its tags (or else its chapter or subject), closest first. */
+  related: { id: number; title: string }[];
 };
+
+export type ConceptSeriesPlace = {
+  id: number;
+  title: string;
+  position: number;
+  count: number;
+  prevId: number | null;
+  nextId: number | null;
+};
+
+export type ConceptSeriesSummary = {
+  id: number;
+  title: string;
+  description: string | null;
+  classId: number;
+  className: string;
+  conceptCount: number;
+  /** How many of its concepts this user has read. */
+  readCount: number;
+  /** MCQs linked to its concepts, for practice. */
+  mcqCount: number;
+};
+
+export type ConceptSeriesDetail = ConceptSeriesSummary & {
+  concepts: { id: number; title: string; position: number; read: boolean; questionCount: number }[];
+};
+
+export type ConceptSeriesInput = { title: string; description: string | null; classId: number; conceptIds: number[] };
+
+/** Saving markup drafts may also put the saved concepts, in order, into a new series or at the end of one. */
+export type DraftSeries = { title: string } | { id: number };
 
 export type ConceptInput = {
   title: string;
@@ -590,4 +629,6 @@ export type ConceptDraftCheck = { rowNumber: number; notes: ImportNote[]; proble
 export type ConceptDraftSaveResult = {
   saved: { rowNumber: number; conceptId: number }[];
   skipped: { rowNumber: number; reason: 'problems' | 'unknown_name' | 'duplicate' }[];
+  /** The series the saved concepts were added to, when one was asked for. */
+  seriesId?: number;
 };

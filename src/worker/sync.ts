@@ -28,9 +28,10 @@ const COLUMNS: Record<SyncTable, string> = {
   question: `id, question_type, prompt, options_json, answer, explanation, answer_origin, answer_source_url,
              class_id, subject_id, chapter_id, archived_at, updated_at`,
   concept: 'id, title, body, class_id, subject_id, chapter_id, created_at, updated_at',
+  concept_series: 'id, title, description, class_id, created_at, updated_at',
 };
 
-// A question's and a concept's link rows travel with it: the app replaces all of them for each changed one.
+// A question's, a concept's and a series' link rows travel with it: the app replaces all of them for each changed one.
 // Each link table: its columns, the table it belongs to, and the column naming that row.
 const LINKS = {
   question_topic: ['question_id, topic_id', 'question', 'question_id'],
@@ -40,6 +41,7 @@ const LINKS = {
   question_unattributed_source: ['question_id, source_url, source_locator', 'question', 'question_id'],
   concept_topic: ['concept_id, topic_id', 'concept', 'concept_id'],
   concept_question: ['concept_id, question_id', 'concept', 'concept_id'],
+  concept_series_item: ['series_id, concept_id, position', 'concept_series', 'series_id'],
 } as const satisfies Record<SyncLinkTable, readonly [string, SyncTable, string]>;
 
 sync.get('/changes', async (c) => {

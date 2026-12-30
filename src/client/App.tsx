@@ -16,6 +16,7 @@ import { QuestionsPage } from './pages/bank/QuestionsPage';
 import { SourcesPage } from './pages/bank/SourcesPage';
 import { SubjectPage } from './pages/bank/SubjectPage';
 import { AddConceptsPage, ConceptFormPage, ConceptPage, ConceptsPage } from './pages/ConceptsPage';
+import { SeriesFormPage, SeriesPage } from './pages/ConceptSeries';
 import { SubjectsPage } from './pages/bank/SubjectsPage';
 import { SubjectTopicsPage } from './pages/bank/SubjectTopicsPage';
 import { TopicsPage } from './pages/bank/TopicsPage';
@@ -99,10 +100,19 @@ function renderPage({ path, query }: Route, user: User) {
     if (a === 'sources') return <SourcesPage canEdit />;
     if (a === 'add') return <AddQuestionsPage query={query} />;
     if (a === 'concepts') {
+      if (b === 'series') {
+        const d = path[4];
+        if (c === 'new') return <SeriesFormPage key="new" />;
+        if (c && d === 'edit') return <SeriesFormPage key={c} seriesId={Number(c)} />;
+        if (c) return <SeriesPage key={c} seriesId={Number(c)} canEdit />;
+      }
       if (b === 'new') return <ConceptFormPage key="new" />;
       if (b === 'add') return <AddConceptsPage />;
       if (b && c === 'edit') return <ConceptFormPage key={b} conceptId={Number(b)} />;
-      if (b) return <ConceptPage key={b} conceptId={Number(b)} canEdit canSeeQuestions={can(user, 'questions')} />;
+      if (b) {
+        return <ConceptPage key={`${b}-${query.get('series')}`} conceptId={Number(b)} canEdit canSeeQuestions={can(user, 'questions')}
+          seriesId={Number(query.get('series')) || null} />;
+      }
       return <ConceptsPage query={query} canEdit />;
     }
     if (a === 'imports') {
@@ -126,8 +136,10 @@ function renderPage({ path, query }: Route, user: User) {
     case 'history':
       return <HistoryPage query={query} isAdmin={user.isAdmin} />;
     case 'concepts':
+      if (a === 'series' && b) return <SeriesPage key={b} seriesId={Number(b)} canEdit={false} />;
       return a
-        ? <ConceptPage key={a} conceptId={Number(a)} canEdit={false} canSeeQuestions={false} />
+        ? <ConceptPage key={`${a}-${query.get('series')}`} conceptId={Number(a)} canEdit={false} canSeeQuestions={false}
+          seriesId={Number(query.get('series')) || null} />
         : <ConceptsPage query={query} canEdit={false} />;
     case 'progress':
       return <ProgressPage />;

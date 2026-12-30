@@ -1,4 +1,8 @@
 import type {
+  ConceptSeriesDetail,
+  ConceptSeriesInput,
+  ConceptSeriesSummary,
+  DraftSeries,
   RevealedAnswer,
   AllowedEmail,
   ApproveResult,
@@ -150,7 +154,14 @@ export const api = {
     setQuestions: (id: number, questionIds: number[]) =>
       request<void>('PUT', `/api/bank/concepts/${id}/questions`, { questionIds }),
     checkDrafts: (rows: ConceptDraftRow[]) => request<ConceptDraftCheck[]>('POST', '/api/bank/concepts/drafts/check', { rows }),
-    saveDrafts: (rows: ConceptDraftRow[]) => request<ConceptDraftSaveResult>('POST', '/api/bank/concepts/drafts/save', { rows }),
+    saveDrafts: (rows: ConceptDraftRow[], series?: DraftSeries) =>
+      request<ConceptDraftSaveResult>('POST', '/api/bank/concepts/drafts/save', { rows, series }),
+    series: (classId: number | null) => request<ConceptSeriesSummary[]>('GET', `/api/concepts/series${classId ? `?class=${classId}` : ''}`),
+    seriesGet: (id: number) => request<ConceptSeriesDetail>('GET', `/api/concepts/series/${id}`),
+    markRead: (id: number, read: boolean) => request<void>('POST', `/api/concepts/${id}/read`, { read }),
+    createSeries: (input: ConceptSeriesInput) => request<{ id: number }>('POST', '/api/bank/concepts/series', input),
+    updateSeries: (id: number, input: ConceptSeriesInput) => request<void>('PUT', `/api/bank/concepts/series/${id}`, input),
+    removeSeries: (id: number) => request<void>('DELETE', `/api/bank/concepts/series/${id}`),
   },
   attempt: (id: number) => request<Attempt>('GET', `/api/attempts/${id}`),
   revealAnswer: (id: number, position: number) =>
