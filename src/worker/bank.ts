@@ -507,7 +507,8 @@ export function checkQuestion(body: any): { input: QuestionInput; problems: [] }
   const problems: QuestionProblem[] = [];
   const type = body?.type;
   const prompt = text(body?.prompt, 5000);
-  const answer = text(body?.answer, 2000);
+  // A written answer is the whole answer, so it may be longer than an MCQ option.
+  const answer = text(body?.answer, type === 'written' ? 5000 : 2000);
   const explanation = text(body?.explanation, 5000);
   const optionalId = (value: unknown) =>
     value === null || value === undefined ? null : isInt(value, 1, Number.MAX_SAFE_INTEGER) ? value : NaN;

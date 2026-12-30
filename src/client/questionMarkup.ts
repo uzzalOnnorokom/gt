@@ -11,7 +11,9 @@
 //   উত্তর: খ                          ← the answer: a letter, or the option's text; or *খ) before an option
 //   ব্যাখ্যা: …                        ← the explanation; may run over several lines until a blank line
 //
-// A question without options is a written question. ``` lines fence code, kept as it is. Headings (#) and ---
+// A question without options is a written question; its answer may run over several lines, numbered points
+// included, until the explanation or a blank line. "@type: written" (or লিখিত) keeps ক) খ) lines in its prompt,
+// for questions in parts. ``` lines fence code, kept as it is. Headings (#) and ---
 // end a question. Markdown bold and italics that AI tools add are removed, so their output pastes as it is.
 // The result is rows of named cells, the same as an Excel row, which the server reads (src/worker/drafts.ts).
 
@@ -102,6 +104,8 @@ const trimLines = (lines: string[]) => {
 };
 
 const splitTags = (value: string) => value.split(/[,;|]/).map((t) => t.trim()).filter(Boolean);
+
+const isWritten = (type: string | undefined) => ['written', 'w', 'লিখিত'].includes((type ?? '').trim().toLowerCase());
 
 export function parseMarkup(text: string): MarkupResult {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
@@ -218,7 +222,9 @@ export function parseMarkup(text: string): MarkupResult {
     const marked = new RegExp(`^\\s*\\*\\s*[([]?${LABEL}[)\\]]`, 'u').test(raw);
     const line = stripEmphasis(raw);
     const start = QUESTION_START.exec(line);
-    if (start && !(q && q.mode === 'options' && OPTION.test(line))) {
+    // A written answer's numbered points stay in the answer; the next question starts after a blank line.
+    const writtenAnswer = q && q.mode === 'answer' && q.options.length === 0;
+    if (start && !writtenAnswer && !(q && q.mode === 'options' && OPTION.test(line))) {
       finish();
       current = {
         line: lineNo, prompt: [start[1]], options: [], marked: -1, answer: [], explanation: [],
@@ -244,7 +250,8 @@ export function parseMarkup(text: string): MarkupResult {
       return;
     }
 
-    if ((q.mode === 'prompt' || q.mode === 'options') && OPTION.test(marked ? raw.replace('*', '') : line)) {
+    const written = isWritten(q.settings.type ?? shared.type);
+    if (!written && (q.mode === 'prompt' || q.mode === 'options') && OPTION.test(marked ? raw.replace('*', '') : line)) {
       const inline = [...line.matchAll(INLINE_OPTION)];
       // Several labels in a row (a, b, c… or ক, খ, গ…) split the line; otherwise it is one option.
       const sequential = inline.length > 1 && inline.every((m, k) => k === 0

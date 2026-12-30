@@ -70,6 +70,7 @@ The **PDF** button on the Questions page opens the questions that match the curr
 Question bank → **Add questions** has three tabs: Markup, Form and Excel.
 
 - **Markup:** a text box for questions in a simple plain-text format. The rules are in [docs/markup-guide.md](docs/markup-guide.md) and under "Markup rules" on the page. The format is lenient, so AI output with Markdown bold or `**সঠিক উত্তর:**` pastes as it is. **Copy the AI guide** puts the rules on the clipboard together with the site's current classes, subjects, chapters and tags, ready to give to Gemini or another model.
+- **Written questions in markup:** a question without options is written. Its answer may run over several lines after `উত্তর:`, with `- ` or numbered points, until the explanation; a blank line ends it. A question in parts (ক) খ) …) takes `@type: লিখিত` after its first line, so the parts stay in the prompt instead of becoming options; `@type: লিখিত` before the questions applies to all of them. A written answer may be up to 5000 characters (2000 for an MCQ).
 - **Form:** each question is a card with a question box, options with a radio button for the correct one, an explanation, and per-question tags and chapter. Enter in the last option adds an option; Ctrl+Enter adds a question.
 - **Excel:** the import described below.
 
