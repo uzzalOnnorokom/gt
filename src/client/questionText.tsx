@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { IMAGE_LINE, type ImageSize, mediaUrl } from './media';
 
 // Question and concept text is plain text with a few simple formats:
 // - Code shows as a code block when it sits on its own lines (a question like "What does this print?"
@@ -83,7 +84,8 @@ export type Block =
   | { kind: 'text'; text: string }
   | { kind: 'math'; tex: string }
   | { kind: 'list'; items: { marker: string | null; text: string }[] }
-  | { kind: 'table'; head: string[] | null; rows: string[][] };
+  | { kind: 'table'; head: string[] | null; rows: string[][] }
+  | { kind: 'image'; key: string; alt: string; size: ImageSize };
 
 const cells = (line: string) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
 
@@ -104,6 +106,13 @@ export function textBlocks(text: string): Block[] {
     };
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
+      // A picture: ![description](img:KEY){size} on a line of its own.
+      const image = IMAGE_LINE.exec(line);
+      if (image) {
+        endParagraph();
+        blocks.push({ kind: 'image', alt: image[1], key: image[2], size: (image[3] as ImageSize) ?? 'medium' });
+        continue;
+      }
       // $$ … $$ on one line, or opening a displayed equation that ends at a later $$.
       const display = /^\s*\$\$(.*)$/.exec(line);
       if (display) {
@@ -251,6 +260,13 @@ export function QuestionText({ text, className }: { text: string; className?: st
             return <h4 key={i} className="text-heading"><InlineText text={b.text} /></h4>;
           case 'math':
             return <div key={i} className="math-block"><MathText tex={b.tex} display /></div>;
+          case 'image':
+            return (
+              <figure key={i} className={`text-image size-${b.size}`}>
+                <img src={mediaUrl(b.key)} alt={b.alt} loading="lazy" />
+                {b.alt && <figcaption>{b.alt}</figcaption>}
+              </figure>
+            );
           case 'list':
             return (
               <ul key={i} className={b.items.some((x) => x.marker) ? 'text-list marked' : 'text-list'}>

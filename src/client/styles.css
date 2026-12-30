@@ -1236,6 +1236,22 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .markup-actions { flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem; }
 .markup-rules { margin: 0 0 0.75rem; }
 .markup-rules summary { cursor: pointer; color: var(--primary); font-size: 0.9rem; }
+/* Pictures in question and concept texts */
+.text-image { margin: 0.6rem 0; }
+.text-image img { display: block; max-width: 100%; height: auto; border-radius: 6px; background: #fff; }
+.text-image.size-small img { width: min(220px, 100%); }
+.text-image.size-medium img { width: min(420px, 100%); }
+.text-image.size-large img { width: min(680px, 100%); }
+.text-image.size-full img { width: 100%; }
+.text-image figcaption { font-size: 0.85rem; color: var(--muted); margin-top: 0.2rem; }
+.image-textarea { display: grid; gap: 0.35rem; }
+.image-textarea textarea { width: 100%; box-sizing: border-box; }
+.image-textarea-tools { display: flex; gap: 0.4rem; }
+.image-textarea-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.image-textarea-list li { display: flex; align-items: center; gap: 0.35rem; padding: 0.3rem; border: 1px solid var(--border); border-radius: 8px; }
+.image-textarea-list img { width: 64px; height: 48px; object-fit: contain; background: #fff; border-radius: 4px; }
+.image-dialog-options { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: end; }
+.image-alt { flex: 1 1 14rem; }
 /* OCR tab */
 .ocr-input { padding: 1rem 1.1rem; display: grid; gap: 0.75rem; margin-bottom: 1rem; }
 .ocr-input-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }

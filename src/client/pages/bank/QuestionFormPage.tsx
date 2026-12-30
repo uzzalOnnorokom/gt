@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { ImageTextArea } from '../../imageField';
 import type {
   AnswerOrigin,
   BankSource,
@@ -195,10 +196,10 @@ export function QuestionForm({ classes, topics, sources: givenSources, initial, 
           </div>
         </fieldset>
 
-        <label className="field">
+        <div className="field">
           <span>{t('promptLabel')}</span>
-          <textarea required rows={4} maxLength={5000} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-        </label>
+          <ImageTextArea aria-label={t('promptLabel')} required rows={4} maxLength={5000} value={prompt} onChange={setPrompt} />
+        </div>
 
         {type === 'mcq' ? (
           <fieldset className="field">
@@ -227,16 +228,16 @@ export function QuestionForm({ classes, topics, sources: givenSources, initial, 
             )}
           </fieldset>
         ) : (
-          <label className="field">
+          <div className="field">
             <span>{t('answer')}</span>
-            <textarea required rows={5} maxLength={2000} value={writtenAnswer} onChange={(e) => setWrittenAnswer(e.target.value)} />
-          </label>
+            <ImageTextArea aria-label={t('answer')} required rows={5} maxLength={5000} value={writtenAnswer} onChange={setWrittenAnswer} />
+          </div>
         )}
 
-        <label className="field">
+        <div className="field">
           <span>{t('explanation')}</span>
-          <textarea required rows={4} maxLength={5000} value={explanation} onChange={(e) => setExplanation(e.target.value)} />
-        </label>
+          <ImageTextArea aria-label={t('explanation')} required rows={4} maxLength={5000} value={explanation} onChange={setExplanation} />
+        </div>
         {markup.length > 0 && <MarkupWarning snippets={markup} />}
 
         <div className="row">

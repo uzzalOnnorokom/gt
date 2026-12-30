@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ImageTextArea } from '../../imageField';
 import type { BankSource, BankTopic, ClassNode, DraftCheck, DraftRow } from '../../../shared/types';
 import { api } from '../../api';
 import { LoadError, Loading, useLoad } from '../../common';
@@ -471,10 +472,11 @@ function FormTab({ form, onForm, classes, topics, onToMarkup, markupEmpty }: {
                 {t('formRemove')}
               </button>
             </div>
-            <label className="field">
+            <div className="field">
               <span>{t('formPrompt')}</span>
-              <textarea id={`prompt-${card.id}`} rows={3} value={card.prompt} onChange={(e) => setCard(card.id, { prompt: e.target.value })} />
-            </label>
+              <ImageTextArea id={`prompt-${card.id}`} aria-label={t('formPrompt')} rows={3} value={card.prompt}
+                onChange={(v) => setCard(card.id, { prompt: v })} />
+            </div>
             {card.type === 'mcq' ? (
               <div className="field">
                 <span>{t('formOptions')}</span>
@@ -505,15 +507,16 @@ function FormTab({ form, onForm, classes, topics, onToMarkup, markupEmpty }: {
                 {card.correct < 0 && card.prompt.trim() && <p className="issue bad small">{t('formNoCorrect')}</p>}
               </div>
             ) : (
-              <label className="field">
+              <div className="field">
                 <span>{t('answer')}</span>
-                <textarea rows={2} value={card.answer} onChange={(e) => setCard(card.id, { answer: e.target.value })} />
-              </label>
+                <ImageTextArea aria-label={t('answer')} rows={2} value={card.answer} onChange={(v) => setCard(card.id, { answer: v })} />
+              </div>
             )}
-            <label className="field">
+            <div className="field">
               <span>{t('explanation')}</span>
-              <textarea rows={2} value={card.explanation} onChange={(e) => setCard(card.id, { explanation: e.target.value })} />
-            </label>
+              <ImageTextArea aria-label={t('explanation')} rows={2} value={card.explanation}
+                onChange={(v) => setCard(card.id, { explanation: v })} />
+            </div>
             <button type="button" className="btn ghost small" onClick={() => setCard(card.id, { more: !card.more })}>
               {card.more ? '▾' : '▸'} {t('formMore')}
             </button>

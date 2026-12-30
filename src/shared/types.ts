@@ -632,3 +632,6 @@ export type ConceptDraftSaveResult = {
   /** The series the saved concepts were added to, when one was asked for. */
   seriesId?: number;
 };
+
+/** A picture just added (POST /api/bank/media): its key, for an ![…](img:KEY){size} line. */
+export type MediaUpload = { key: string; width: number; height: number };

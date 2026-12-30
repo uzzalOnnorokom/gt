@@ -1,4 +1,5 @@
 import type {
+  MediaUpload,
   ConceptSeriesDetail,
   ConceptSeriesInput,
   ConceptSeriesSummary,
@@ -181,6 +182,14 @@ export const api = {
   bank: {
     // Questions written in markup or the form: what saving would do, and saving (50 and 25 rows at most).
     checkDrafts: (rows: DraftRow[]) => request<DraftCheck[]>('POST', '/api/bank/drafts/check', { rows }),
+    // A picture for a question or concept text; sent as the image itself, so not through request().
+    uploadMedia: async (blob: Blob, width: number, height: number) => {
+      const response = await serverFetch(`/api/bank/media?w=${width}&h=${height}`,
+        { method: 'POST', headers: { 'content-type': blob.type }, body: blob });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new ApiError(response.status, data.error ?? 'server_error', data);
+      return data as MediaUpload;
+    },
     saveDrafts: (rows: DraftRow[]) => request<DraftSaveResult>('POST', '/api/bank/drafts/save', { rows }),
     classes: () => request<ClassNode[]>('GET', '/api/bank/classes'),
     createClass: (name: string) => request<{ id: number }>('POST', '/api/bank/classes', { name }),

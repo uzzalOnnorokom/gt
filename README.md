@@ -85,6 +85,12 @@ Names are never created: an unknown name stops the question. The page suggests t
 
 Both tabs turn questions into rows of named cells, like Excel rows. `src/client/questionMarkup.ts` reads the markup. The server reads the cells with the Excel import's own code, through `POST /api/bank/drafts/check` and `/save` (`src/worker/drafts.ts`). The tabs convert into each other: **Open in the form** and **Show as markup**. Saved questions reach students' apps after the next Publish.
 
+## Pictures in questions and concepts
+
+The question form (prompt, written answer, explanation), the Add questions form, and the concept form have an **Add picture** button under each text box. It takes a picture from a file, a drop, or a copied image (Ctrl+V or **Paste**); a box dragged over it keeps only that part, and the size is Small, Medium, Large or Full width, with an optional caption. The page crops, shrinks (at most 1600 px) and encodes it (WebP, else JPEG) before uploading (`POST /api/bank/media`, for the Questions, Add questions and Concept menus), and puts a line `![caption](img:KEY){size}` where the cursor was. The pictures in a text are listed under its box, where their size can be changed or they can be taken out.
+
+Pictures are kept in the R2 bucket `examghor-media` (binding `MEDIA`), with a row each in `media` (migration `0019`), and served at `/api/media/<key>` to anyone with the key, cached for a year, so they show in the app too (from the site, so not offline). `QuestionText` draws the line as a figure at its size, wherever questions and concepts appear.
+
 ## OCR of question papers
 
 Add questions has a fourth tab, **OCR** (`#/bank/add?tab=ocr`), for photos of question papers. Nothing reaches the bank from it.

@@ -45,6 +45,8 @@ function menusFor(method: string, path: string): BankMenu[] | 'anyone' {
     case 'imports':
     case 'drafts': return ['add'];
     case 'concepts': return ['concepts'];
+    // Pictures go into questions (Questions, Add questions) and concepts.
+    case 'media': return ['questions', 'add', 'concepts'];
     default: return [];
   }
 }

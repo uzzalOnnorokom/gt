@@ -4,7 +4,7 @@ import { Capacitor } from '@capacitor/core';
 // address and signs requests with the bearer token from POST /auth/google/token instead of a cookie.
 export const isNative = Capacitor.isNativePlatform();
 
-const SERVER = 'https://examghor.govt-it-exam.workers.dev';
+export const SERVER = 'https://examghor.govt-it-exam.workers.dev';
 // The site's web client (GOOGLE_CLIENT_ID in wrangler.jsonc). The phone's Google sign-in issues ID tokens
 // for it; the Android client in Google Cloud only vouches for the app's package name and signing key.
 const WEB_CLIENT_ID = '549351953862-8ago67ctiesihcl9bhgij3bobtmt3am8.apps.googleusercontent.com';

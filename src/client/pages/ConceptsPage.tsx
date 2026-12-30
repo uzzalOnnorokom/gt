@@ -1,4 +1,5 @@
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { ImageTextArea } from '../imageField';
 import type { BankTopic, ClassNode, ConceptDetail, ConceptDraftCheck, ConceptInput, DraftSeries, QuestionListItem, QuestionType } from '../../shared/types';
 import { api, ApiError } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
@@ -350,11 +351,11 @@ function ConceptForm({ classes, topics, initial, cancelHref }: {
         <span>{t('conceptTitle')}</span>
         <input type="text" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
       </label>
-      <label className="field">
+      <div className="field">
         <span>{t('conceptBody')}</span>
-        <textarea required rows={14} className="concept-textarea" value={body} onChange={(e) => setBody(e.target.value)} />
+        <ImageTextArea aria-label={t('conceptBody')} required rows={14} className="concept-textarea" value={body} onChange={setBody} />
         <small className="muted">{t('conceptBodyHint')}</small>
-      </label>
+      </div>
       <div className="field">
         <span>{t('navBankTopics')}</span>
         <MultiSelect label={t('navBankTopics')} allLabel={t('noneOption')} searchLabel={t('searchTopics')}
