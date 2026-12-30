@@ -7,9 +7,10 @@ import { useI18n } from '../i18n';
 import { navigate } from '../router';
 
 // Concept series (migration 0018): concepts read in a set order. Everyone reads them under Practice
-// (#/concepts/series/<id>); the Concept menu makes and orders them (#/bank/concepts/series/...).
+// (#/concepts/series/<id>); the Series menu, given with the Concept menu, makes and orders them (#/bank/series/...).
 
 const base = (canEdit: boolean) => (canEdit ? '/bank/concepts' : '/concepts');
+const seriesBase = (canEdit: boolean) => (canEdit ? '/bank/series' : '/concepts/series');
 
 /** A concept's link when read inside a series, so its page shows previous and next. */
 export const inSeries = (canEdit: boolean, conceptId: number, seriesId: number) =>
@@ -26,30 +27,64 @@ function Progress({ read, total }: { read: number; total: number }) {
   );
 }
 
-/** The series at the top of the concept list. Nothing shows while there are none. */
-export function SeriesStrip({ classId, canEdit }: { classId: number | null; canEdit: boolean }) {
+function SeriesCards({ series, canEdit }: { series: ConceptSeriesSummary[]; canEdit: boolean }) {
   const { t, num } = useI18n();
+  return (
+    <ul className="series-cards">
+      {series.map((s) => (
+        <li key={s.id}>
+          <a className="card series-card" href={`#${seriesBase(canEdit)}/${s.id}`}>
+            <strong>{s.title}</strong>
+            <span className="muted small">{s.className} · {t('seriesConceptsN', { n: num(s.conceptCount) })}</span>
+            <Progress read={s.readCount} total={s.conceptCount} />
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The series at the top of the students' concept list. Nothing shows while there are none. */
+export function SeriesStrip({ classId }: { classId: number | null }) {
+  const { t } = useI18n();
   const { data: series } = useLoad(() => api.concepts.series(classId), [classId]);
-  if (!series || (series.length === 0 && !canEdit)) return null;
+  if (!series || series.length === 0) return null;
   return (
     <section className="series-strip">
-      <div className="series-strip-head">
-        <h2>{t('seriesHeading')}</h2>
-        {canEdit && <a className="btn ghost small" href="#/bank/concepts/series/new">+ {t('newSeries')}</a>}
+      <div className="series-strip-head"><h2>{t('seriesHeading')}</h2></div>
+      <SeriesCards series={series} canEdit={false} />
+    </section>
+  );
+}
+
+/** The Series menu: every series, by class, and a new one. */
+export function SeriesListPage() {
+  const { t } = useI18n();
+  const [classId, setClassId] = useState(0);
+  const { data: classes } = useLoad(api.bank.classes);
+  const { data: series, error, reload } = useLoad(() => api.concepts.series(classId || null), [classId]);
+  return (
+    <section className="series-list-page">
+      <div className="page-head">
+        <div>
+          <h1>{t('navSeries')}</h1>
+          <p className="muted small">{t('seriesMenuHint')}</p>
+        </div>
+        <div className="actions">
+          <a className="btn primary" href="#/bank/series/new">+ {t('newSeries')}</a>
+        </div>
       </div>
-      {series.length === 0 ? <p className="muted small">{t('noSeries')}</p> : (
-        <ul className="series-cards">
-          {series.map((s) => (
-            <li key={s.id}>
-              <a className="card series-card" href={`#${base(canEdit)}/series/${s.id}`}>
-                <strong>{s.title}</strong>
-                <span className="muted small">{s.className} · {t('seriesConceptsN', { n: num(s.conceptCount) })}</span>
-                <Progress read={s.readCount} total={s.conceptCount} />
-              </a>
-            </li>
-          ))}
-        </ul>
+      {classes && classes.length > 1 && (
+        <div className="card concept-filters">
+          <select aria-label={t('className')} value={classId} onChange={(e) => setClassId(Number(e.target.value))}>
+            <option value={0}>{t('allClasses')}</option>
+            {classes.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+          </select>
+        </div>
       )}
+      {error ? <LoadError onRetry={reload} /> : !series ? <Loading />
+        : series.length === 0 ? <div className="empty"><p>{t('noSeries')}</p></div>
+        : <SeriesCards series={series} canEdit />}
     </section>
   );
 }
@@ -89,7 +124,7 @@ export function SeriesPage({ seriesId, canEdit }: { seriesId: number; canEdit: b
     if (!await ask({ message: t('deleteSeriesConfirm', { name: series.title }), tone: 'danger' })) return;
     try {
       await api.concepts.removeSeries(series.id);
-      navigate('/bank/concepts');
+      navigate('/bank/series');
     } catch {
       setMessage(t('genericError'));
     }
@@ -97,7 +132,7 @@ export function SeriesPage({ seriesId, canEdit }: { seriesId: number; canEdit: b
 
   return (
     <section className="series-page">
-      <a className="back-link" href={`#${base(canEdit)}`}>← {t('backToList')}</a>
+      <a className="back-link" href={`#${canEdit ? '/bank/series' : '/concepts'}`}>← {t('backToList')}</a>
       <div className="page-head">
         <div className="title-line">
           <h1>{series.title}</h1>
@@ -105,7 +140,7 @@ export function SeriesPage({ seriesId, canEdit }: { seriesId: number; canEdit: b
         </div>
         {canEdit && (
           <div className="actions">
-            <a className="btn ghost" href={`#/bank/concepts/series/${series.id}/edit`}>{t('edit')}</a>
+            <a className="btn ghost" href={`#/bank/series/${series.id}/edit`}>{t('edit')}</a>
             <button type="button" className="btn ghost danger" onClick={remove}>{t('delete')}</button>
           </div>
         )}
@@ -166,7 +201,7 @@ export function ConceptSeriesNav({ concept, seriesId, canEdit }: {
   };
   const goNext = async () => {
     if (!read) await mark(true);
-    navigate(place?.nextId ? `${base(canEdit)}/${place.nextId}` : `${base(canEdit)}/series/${place!.id}`,
+    navigate(place?.nextId ? `${base(canEdit)}/${place.nextId}` : `${seriesBase(canEdit)}/${place!.id}`,
       place?.nextId ? { series: place.id } : undefined);
   };
 
@@ -217,7 +252,7 @@ export function SeriesBar({ concept, seriesId, canEdit }: { concept: ConceptDeta
   const place = concept.series.find((s) => s.id === seriesId);
   if (!place) return null;
   return (
-    <a className="series-bar" href={`#${base(canEdit)}/series/${place.id}`}>
+    <a className="series-bar" href={`#${seriesBase(canEdit)}/${place.id}`}>
       <span>📚 {place.title}</span>
       <strong>{num(place.position)}/{num(place.count)}</strong>
     </a>
@@ -302,10 +337,10 @@ function SeriesForm({ classes, topics, series }: {
     try {
       if (series) {
         await api.concepts.updateSeries(series.id, input);
-        navigate(`/bank/concepts/series/${series.id}`);
+        navigate(`/bank/series/${series.id}`);
       } else {
         const { id } = await api.concepts.createSeries(input);
-        navigate(`/bank/concepts/series/${id}`);
+        navigate(`/bank/series/${id}`);
       }
     } catch (e) {
       setMessage(e instanceof ApiError && e.code === 'duplicate' ? t('seriesDuplicate') : t('genericError'));
@@ -316,7 +351,7 @@ function SeriesForm({ classes, topics, series }: {
   const inList = new Set(items.map((x) => x.id));
   return (
     <form className="series-form" onSubmit={save}>
-      <a className="back-link" href={series ? `#/bank/concepts/series/${series.id}` : '#/bank/concepts'}>← {t('backToList')}</a>
+      <a className="back-link" href={series ? `#/bank/series/${series.id}` : '#/bank/series'}>← {t('backToList')}</a>
       <div className="page-head"><h1>{series ? t('editSeries') : t('newSeries')}</h1></div>
       <div className="card form-card">
         <label className="field">

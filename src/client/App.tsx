@@ -16,7 +16,7 @@ import { QuestionsPage } from './pages/bank/QuestionsPage';
 import { SourcesPage } from './pages/bank/SourcesPage';
 import { SubjectPage } from './pages/bank/SubjectPage';
 import { AddConceptsPage, ConceptFormPage, ConceptPage, ConceptsPage } from './pages/ConceptsPage';
-import { SeriesFormPage, SeriesPage } from './pages/ConceptSeries';
+import { SeriesFormPage, SeriesListPage, SeriesPage } from './pages/ConceptSeries';
 import { SubjectsPage } from './pages/bank/SubjectsPage';
 import { SubjectTopicsPage } from './pages/bank/SubjectTopicsPage';
 import { TopicsPage } from './pages/bank/TopicsPage';
@@ -31,7 +31,8 @@ import { UserPage } from './pages/UserPage';
 import { UsersPage } from './pages/UsersPage';
 import { type Route, useRoute } from './router';
 
-type MenuItem = { key: string; label: TextKey; href: string; icon: string };
+// menu: the bank menu that shows the item, when it is not the item's own key.
+type MenuItem = { key: string; label: TextKey; href: string; icon: string; menu?: BankMenu };
 
 // The Admin group is for admins only. Of the question bank, a user sees the menus an admin gave them
 // (an item's key is its BankMenu). The server refuses other requests anyway.
@@ -58,6 +59,7 @@ const MENU: { label: TextKey; adminOnly?: boolean; bank?: boolean; items: MenuIt
       { key: 'sources', label: 'navSources', href: '#/bank/sources', icon: '🏛️' },
       { key: 'add', label: 'navAddQuestions', href: '#/bank/add', icon: '➕' },
       { key: 'concepts', label: 'navConcepts', href: '#/bank/concepts', icon: '💡' },
+      { key: 'series', label: 'navSeries', href: '#/bank/series', icon: '🗂️', menu: 'concepts' },
     ],
   },
   {
@@ -73,6 +75,8 @@ const MENU: { label: TextKey; adminOnly?: boolean; bank?: boolean; items: MenuIt
 /** The menu a bank page belongs to: its first path part, except Excel import (a tab of Add questions) and questions. */
 function bankMenuOf(sub: string | undefined): BankMenu {
   if (sub === 'imports') return 'add';
+  // Series go with the Concept menu.
+  if (sub === 'series') return 'concepts';
   return (BANK_MENUS as readonly string[]).includes(sub ?? '') ? (sub as BankMenu) : 'questions';
 }
 
@@ -99,13 +103,13 @@ function renderPage({ path, query }: Route, user: User) {
     if (a === 'subject-topics') return <SubjectTopicsPage query={query} canEdit />;
     if (a === 'sources') return <SourcesPage canEdit />;
     if (a === 'add') return <AddQuestionsPage query={query} />;
+    if (a === 'series') {
+      if (b === 'new') return <SeriesFormPage key="new" />;
+      if (b && c === 'edit') return <SeriesFormPage key={b} seriesId={Number(b)} />;
+      if (b) return <SeriesPage key={b} seriesId={Number(b)} canEdit />;
+      return <SeriesListPage />;
+    }
     if (a === 'concepts') {
-      if (b === 'series') {
-        const d = path[4];
-        if (c === 'new') return <SeriesFormPage key="new" />;
-        if (c && d === 'edit') return <SeriesFormPage key={c} seriesId={Number(c)} />;
-        if (c) return <SeriesPage key={c} seriesId={Number(c)} canEdit />;
-      }
       if (b === 'new') return <ConceptFormPage key="new" />;
       if (b === 'add') return <AddConceptsPage />;
       if (b && c === 'edit') return <ConceptFormPage key={b} conceptId={Number(b)} />;
@@ -213,7 +217,7 @@ export function App() {
         <nav className="menu">
           {MENU.map((group) => ({
             ...group,
-            items: group.bank ? group.items.filter((item) => can(user, item.key as BankMenu)) : group.items,
+            items: group.bank ? group.items.filter((item) => can(user, item.menu ?? item.key as BankMenu)) : group.items,
           })).filter((group) => (!group.adminOnly || user.isAdmin) && group.items.length > 0).map((group) => (
             <div key={group.label} className="menu-group">
               <span className="menu-label">{t(group.label)}</span>

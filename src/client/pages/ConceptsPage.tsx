@@ -75,7 +75,7 @@ export function ConceptsPage({ query, canEdit }: { query: URLSearchParams; canEd
           {page && <span className="muted small toolbar-count">{t('conceptsCount', { n: page.total })}</span>}
         </form>
       </div>
-      {!query.get('search') && <SeriesStrip classId={placement.classId} canEdit={canEdit} />}
+      {!canEdit && !query.get('search') && <SeriesStrip classId={placement.classId} />}
       {error ? <LoadError onRetry={reload} /> : !page ? <Loading /> : page.items.length === 0 ? (
         <div className="empty"><p>{t('noConcepts')}</p></div>
       ) : (
@@ -678,7 +678,7 @@ function ConceptDraftPreview({ concepts, classId, subjectId, onGoToLine, onSelec
         </div>
       )}
       {message && <div className={message.bad ? 'notice error' : 'notice info'}>{message.text}</div>}
-      {savedSeries && <div className="notice info"><a href={`#/bank/concepts/series/${savedSeries}`}>{t('draftSeriesOpen')} →</a></div>}
+      {savedSeries && <div className="notice info"><a href={`#/bank/series/${savedSeries}`}>{t('draftSeriesOpen')} →</a></div>}
       <ol className="draft-list">
         {view.map(({ draft, check, markup, math, status, repeatOf }) => {
           const { cells } = draft;
