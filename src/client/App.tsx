@@ -18,6 +18,8 @@ import { SubjectPage } from './pages/bank/SubjectPage';
 import { AddConceptsPage, ConceptFormPage, ConceptPage, ConceptsPage } from './pages/ConceptsPage';
 import { SeriesFormPage, SeriesListPage, SeriesPage } from './pages/ConceptSeries';
 import { SeriesPrintPage } from './pages/SeriesPrintPage';
+import { EnglishAttemptPage, EnglishPage, EnglishStartPage } from './pages/passages/EnglishPage';
+import { PassageAddPage, PassageBankPage, PassagesListPage } from './pages/passages/PassagesBankPage';
 import { SubjectsPage } from './pages/bank/SubjectsPage';
 import { SubjectTopicsPage } from './pages/bank/SubjectTopicsPage';
 import { TopicsPage } from './pages/bank/TopicsPage';
@@ -47,6 +49,7 @@ const MENU: { label: TextKey; adminOnly?: boolean; bank?: boolean; items: MenuIt
       { key: 'report', label: 'navReport', href: '#/report', icon: '📋' },
       { key: 'learn', label: 'navLearn', href: '#/concepts', icon: '💡' },
       { key: 'learn-series', label: 'navSeries', href: '#/series', icon: '🗂️' },
+      { key: 'english', label: 'navEnglish', href: '#/english', icon: '🔤' },
     ],
   },
   {
@@ -62,6 +65,7 @@ const MENU: { label: TextKey; adminOnly?: boolean; bank?: boolean; items: MenuIt
       { key: 'add', label: 'navAddQuestions', href: '#/bank/add', icon: '➕' },
       { key: 'concepts', label: 'navConcepts', href: '#/bank/concepts', icon: '💡' },
       { key: 'series', label: 'navSeries', href: '#/bank/series', icon: '🗂️', menu: 'concepts' },
+      { key: 'passages', label: 'navPassages', href: '#/bank/passages', icon: '🔤' },
     ],
   },
   {
@@ -89,6 +93,7 @@ function activeMenu([section, sub]: string[]) {
   if (section === 'history' || section === 'progress' || section === 'report') return section;
   if (section === 'concepts') return sub === 'series' ? 'learn-series' : 'learn';
   if (section === 'series') return 'learn-series';
+  if (section === 'english') return 'english';
   return 'exams';
 }
 
@@ -106,6 +111,11 @@ function renderPage({ path, query }: Route, user: User) {
     if (a === 'subject-topics') return <SubjectTopicsPage query={query} canEdit />;
     if (a === 'sources') return <SourcesPage canEdit />;
     if (a === 'add') return <AddQuestionsPage query={query} />;
+    if (a === 'passages') {
+      if (b === 'add') return <PassageAddPage query={query} />;
+      if (b) return <PassageBankPage key={b} passageId={Number(b)} />;
+      return <PassagesListPage query={query} />;
+    }
     if (a === 'series') {
       if (b === 'new') return <SeriesFormPage key="new" />;
       if (b && c === 'edit') return <SeriesFormPage key={b} seriesId={Number(b)} />;
@@ -153,6 +163,9 @@ function renderPage({ path, query }: Route, user: User) {
         ? <ConceptPage key={`${a}-${query.get('series')}`} conceptId={Number(a)} canEdit={false} canSeeQuestions={false}
           seriesId={Number(query.get('series')) || null} />
         : <ConceptsPage query={query} canEdit={false} />;
+    case 'english':
+      if (a === 'new' && query.get('passage')) return <EnglishStartPage key={query.get('passage')} passageId={Number(query.get('passage'))} />;
+      return a ? <EnglishAttemptPage key={a} attemptId={Number(a)} /> : <EnglishPage query={query} />;
     case 'progress':
       return <ProgressPage />;
     case 'report':

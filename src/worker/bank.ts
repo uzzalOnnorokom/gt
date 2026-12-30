@@ -36,8 +36,10 @@ function menusFor(method: string, path: string): BankMenu[] | 'anyone' {
   switch (section) {
     case 'classes': return reading ? 'anyone' : ['classes'];
     case 'subjects':
-    case 'chapters': return ['subjects'];
-    case 'subject-topics': return ['subjects', 'subject-topics'];
+    // The Passages menu makes the chapters (papers) its passages name.
+    case 'chapters': return method === 'POST' ? ['subjects', 'passages'] : ['subjects'];
+    // The Passages menu makes the topics its passages name.
+    case 'subject-topics': return method === 'POST' ? ['subjects', 'subject-topics', 'passages'] : ['subjects', 'subject-topics'];
     case 'topics': return reading ? [...BANK_MENUS] : method === 'POST' ? ['topics', 'questions'] : ['topics'];
     case 'sources': return reading ? [...BANK_MENUS] : ['sources'];
     // The Concept menu searches questions to link; the list shows no answers.
@@ -45,8 +47,9 @@ function menusFor(method: string, path: string): BankMenu[] | 'anyone' {
     case 'imports':
     case 'drafts': return ['add'];
     case 'concepts': return ['concepts'];
+    case 'passages': return ['passages'];
     // Pictures go into questions (Questions, Add questions) and concepts.
-    case 'media': return ['questions', 'add', 'concepts'];
+    case 'media': return ['questions', 'add', 'concepts', 'passages'];
     default: return [];
   }
 }

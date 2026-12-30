@@ -1,4 +1,13 @@
 import type {
+  NewPassageAttempt,
+  PassageAttempt,
+  PassageAttemptSummary,
+  PassageCheck,
+  PassageDetail,
+  PassageInput,
+  PassageListPage,
+  PassageSaveResult,
+  PassagePaper,
   MediaUpload,
   ConceptSeriesDetail,
   ConceptSeriesInput,
@@ -167,6 +176,28 @@ export const api = {
     removeSeries: (id: number) => request<void>('DELETE', `/api/bank/concepts/series/${id}`),
   },
   attempt: (id: number) => request<Attempt>('GET', `/api/attempts/${id}`),
+  passages: {
+    list: (query: URLSearchParams) => request<PassageListPage>('GET', `/api/passages?${query}`),
+    papers: () => request<PassagePaper[]>('GET', '/api/passages/papers'),
+    attempts: () => request<PassageAttemptSummary[]>('GET', '/api/passages/attempts'),
+    start: (input: NewPassageAttempt) => request<{ id: number }>('POST', '/api/passages/attempts', input),
+    attempt: (id: number) => request<PassageAttempt>('GET', `/api/passages/attempts/${id}`),
+    save: (id: number, items: { position: number; responses: Record<string, string[]> }[], keepalive = false) =>
+      request<void>('PUT', `/api/passages/attempts/${id}/responses`, { items }, keepalive),
+    submit: (id: number, items: { position: number; responses: Record<string, string[]> }[]) =>
+      request<PassageAttempt>('POST', `/api/passages/attempts/${id}/submit`, { items }),
+    judge: (id: number, position: number, body: { label: string; result: 'right' | 'wrong' | 'self' } | { selfMark: string }) =>
+      request<PassageAttempt>('PUT', `/api/passages/attempts/${id}/items/${position}/judge`, body),
+    removeAttempt: (id: number) => request<void>('DELETE', `/api/passages/attempts/${id}`),
+    // The Passages bank menu.
+    bankList: (query: URLSearchParams) => request<PassageListPage>('GET', `/api/bank/passages?${query}`),
+    get: (id: number) => request<PassageDetail>('GET', `/api/bank/passages/${id}`),
+    check: (passages: PassageInput[]) => request<PassageCheck[]>('POST', '/api/bank/passages/check', { passages }),
+    saveAll: (passages: PassageInput[]) => request<PassageSaveResult>('POST', '/api/bank/passages/save', { passages }),
+    update: (id: number, passage: PassageInput) => request<void>('PUT', `/api/bank/passages/${id}`, passage),
+    remove: (id: number) => request<{ archived: boolean }>('DELETE', `/api/bank/passages/${id}`),
+    restore: (id: number) => request<void>('POST', `/api/bank/passages/${id}/restore`),
+  },
   revealAnswer: (id: number, position: number) =>
     request<RevealedAnswer>('POST', `/api/attempts/${id}/questions/${position}/reveal`),
   saveAnswers: (id: number, answers: AnswerChange[], keepalive = false) =>

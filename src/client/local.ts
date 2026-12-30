@@ -25,6 +25,9 @@ export const isLocalPath = (method: string, path: string) =>
   && !path.startsWith('/api/sync/')
   && !path.startsWith('/api/results/')
   && !path.startsWith('/api/bank/imports')
+  // English passages live on the website only for now.
+  && !path.startsWith('/api/passages')
+  && !path.startsWith('/api/bank/passages')
   && (!path.startsWith('/api/bank/') || method === 'GET');
 
 let worker: Worker | undefined;

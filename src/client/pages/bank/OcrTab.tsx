@@ -5,16 +5,21 @@ import { useI18n } from '../../i18n';
 import { guideWithNames } from '../../markupGuide';
 import { type Crop, prepare, recognize } from '../../ocr/engine';
 import { extract, type OcrExamInfo, ocrProfileOf, type OcrQuestion, toMarkup } from '../../ocr/extract';
+import { ocrToPassageMarkup, passageGuide } from '../../passageMarkup';
 import { OcrPhotoEditor } from './OcrPhotoEditor';
 
 // The OCR tab of Add questions: photos of a question paper go through Tesseract in the browser, and the questions
 // are split out by the chosen class's rules (src/client/ocr). Nothing reaches the question bank from here: each set
 // of photos is kept as a batch in this browser, to correct, then send to the Markup tab or copy for an AI tool.
+// The Passages menu uses it too (mode 'passages'): English papers of any class, read in English alone, split by
+// the English rules and sent on as passage markup, each with its topic guessed from the instruction.
 
 type Batch = {
   id: string;
   title: string;
   classId: number;
+  /** Passages: the subject whose topics the questions are matched to. */
+  subjectId?: number;
   createdAt: string;
   info: OcrExamInfo;
   questions: OcrQuestion[];
@@ -27,36 +32,43 @@ type Photo = {
 };
 
 const BATCHES_KEY = 'examghor.ocr.batches';
+const PASSAGE_BATCHES_KEY = 'examghor.ocr.passages';
 const newId = () => Math.random().toString(36).slice(2, 10);
 
-function loadBatches(): Batch[] {
+function loadBatches(key: string): Batch[] {
   try {
-    return JSON.parse(localStorage.getItem(BATCHES_KEY) ?? '[]');
+    return JSON.parse(localStorage.getItem(key) ?? '[]');
   } catch {
     return [];
   }
 }
-function saveBatches(batches: Batch[]) {
+function saveBatches(key: string, batches: Batch[]) {
   try {
-    localStorage.setItem(BATCHES_KEY, JSON.stringify(batches));
+    localStorage.setItem(key, JSON.stringify(batches));
   } catch {
     // Storage full or blocked: the batch still lives while the page is open.
   }
 }
 
-export function OcrTab({ classes, topics, sources, onToMarkup }: {
+export function OcrTab({ classes, topics, sources, onToMarkup, mode = 'questions', classId: startClass, subjectId: startSubject }: {
   classes: ClassNode[];
   topics: BankTopic[];
   sources: BankSource[];
   onToMarkup: (text: string) => void;
+  mode?: 'questions' | 'passages';
+  classId?: number;
+  subjectId?: number;
 }) {
   const { t, num, date } = useI18n();
   const ask = useConfirm();
-  const usable = classes.filter((k) => ocrProfileOf(k.name));
-  const [classId, setClassId] = useState(usable[0]?.id ?? 0);
+  const passages = mode === 'passages';
+  const usable = passages ? classes : classes.filter((k) => ocrProfileOf(k.name));
+  const [classId, setClassId] = useState(usable.find((k) => k.id === startClass)?.id ?? usable[0]?.id ?? 0);
+  const [subjectId, setSubjectId] = useState(startSubject ?? 0);
   const [photos, setPhotos] = useState<Photo[]>([]);
-  const [batches, setBatches] = useState<Batch[]>(loadBatches);
-  const [currentId, setCurrentId] = useState<string | null>(() => loadBatches()[0]?.id ?? null);
+  const storeKey = passages ? PASSAGE_BATCHES_KEY : BATCHES_KEY;
+  const [batches, setBatches] = useState<Batch[]>(() => loadBatches(storeKey));
+  const [currentId, setCurrentId] = useState<string | null>(() => loadBatches(storeKey)[0]?.id ?? null);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -65,7 +77,7 @@ export function OcrTab({ classes, topics, sources, onToMarkup }: {
   const fileInput = useRef<HTMLInputElement>(null);
   // Where the cursor last stood in each question's text, for splitting it there.
   const carets = useRef(new Map<string, number>());
-  useEffect(() => saveBatches(batches), [batches]);
+  useEffect(() => saveBatches(storeKey, batches), [batches]);
 
   const addFiles = (files: Iterable<Blob>) => {
     const added = [...files].filter((f) => f.type.startsWith('image/'))
@@ -107,7 +119,9 @@ export function OcrTab({ classes, topics, sources, onToMarkup }: {
   const editingPhoto = photos.find((p) => p.id === editing);
 
   const klass = classes.find((k) => k.id === classId);
-  const profile = ocrProfileOf(klass?.name);
+  const profile = passages ? 'english' : ocrProfileOf(klass?.name);
+  const subjects = klass?.subjects ?? [];
+  const subject = subjects.find((s) => s.id === subjectId) ?? subjects[0];
   const batch = batches.find((b) => b.id === currentId) ?? null;
   const update = (change: Partial<Batch>) =>
     setBatches((all) => all.map((b) => (b.id === currentId ? { ...b, ...change } : b)));
@@ -125,13 +139,14 @@ export function OcrTab({ classes, topics, sources, onToMarkup }: {
           status.startsWith('recognizing')
             ? t('ocrReading', { n: num(i + 1), m: num(photos.length), p: num(Math.round(p * 100)) })
             : t('ocrLoading'),
-        )));
+        ), passages ? 'eng' : 'ben+eng'));
       }
       const result = extract(profile, pages);
       const next: Batch = {
         id: newId(),
         title: [result.info.title, result.info.post].filter(Boolean).join(' · ') || t('ocrUntitled'),
         classId: klass.id,
+        subjectId: subject?.id,
         createdAt: new Date().toISOString(),
         info: result.info,
         questions: result.questions,
@@ -155,8 +170,31 @@ export function OcrTab({ classes, topics, sources, onToMarkup }: {
   };
 
   const batchClass = classes.find((k) => k.id === batch?.classId);
+  const batchSubject = batchClass?.subjects.find((s) => s.id === batch?.subjectId) ?? batchClass?.subjects[0];
+  const markupOf = (b: Batch) => (passages
+    ? ocrToPassageMarkup(batchClass!.name, batchSubject, b.questions)
+    : toMarkup(batchClass!.name, b.questions));
   const forAi = async () => {
     if (!batch || !batchClass) return;
+    if (passages) {
+      const text = [
+        passageGuide(classes, batchClass.id, batchSubject?.id),
+        '',
+        '## Your task',
+        '',
+        'The questions below were read by OCR from photos of an English question paper. Fix the OCR mistakes without changing the meaning, keep the format above, give every blank its answer (and a model answer for written ones), and check each @topic. If I attach the photos too, follow the photos where the OCR text is wrong.',
+        '',
+        markupOf(batch),
+      ].join('\n');
+      try {
+        await navigator.clipboard.writeText(text);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 4000);
+      } catch {
+        setCopied(false);
+      }
+      return;
+    }
     const exam = [batch.info.title, batch.info.post, batch.info.jobId && `Job ID ${batch.info.jobId}`].filter(Boolean).join(', ');
     const text = [
       guideWithNames(classes, topics, 'written', batchClass.id, sources),
@@ -182,10 +220,15 @@ export function OcrTab({ classes, topics, sources, onToMarkup }: {
     <div className="ocr-tab">
       <div className="card ocr-input">
         <div className="ocr-input-head">
-          <select aria-label={t('className')} value={classId} onChange={(e) => setClassId(Number(e.target.value))}>
+          <select aria-label={t('className')} value={classId} onChange={(e) => { setClassId(Number(e.target.value)); setSubjectId(0); }}>
             {usable.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
           </select>
-          <span className="muted small">{t('ocrHint')}</span>
+          {passages && (
+            <select aria-label={t('subjectName')} value={subject?.id ?? 0} onChange={(e) => setSubjectId(Number(e.target.value))}>
+              {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          )}
+          <span className="muted small">{t(passages ? 'passageOcrHint' : 'ocrHint')}</span>
         </div>
         <div className="ocr-drop" onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); addFiles(e.dataTransfer.files); }}>
@@ -271,7 +314,7 @@ export function OcrTab({ classes, topics, sources, onToMarkup }: {
             </p>
             <div className="actions">
               <button type="button" className="btn primary" disabled={!batch.questions.length || !batchClass}
-                onClick={() => batchClass && onToMarkup(toMarkup(batchClass.name, batch.questions))}>{t('ocrToMarkup')}</button>
+                onClick={() => batchClass && onToMarkup(markupOf(batch))}>{t('ocrToMarkup')}</button>
               <button type="button" className="btn" disabled={!batch.questions.length} onClick={forAi}>
                 {copied ? t('guideCopiedShort') : t('ocrCopyForAi')}
               </button>

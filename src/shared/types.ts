@@ -1,7 +1,8 @@
 // Shapes shared by the Worker API and the React client.
+import type { BlankResult, PassageBlank, PassageKind } from './passage';
 
 /** Question bank menus an admin may give a user, each with everything in it. The Admin menu is never given. */
-export const BANK_MENUS = ['questions', 'classes', 'subjects', 'subject-topics', 'topics', 'sources', 'add', 'concepts'] as const;
+export const BANK_MENUS = ['questions', 'classes', 'subjects', 'subject-topics', 'topics', 'sources', 'add', 'concepts', 'passages'] as const;
 export type BankMenu = (typeof BANK_MENUS)[number];
 
 /**
@@ -646,3 +647,112 @@ export type ConceptDraftSaveResult = {
 
 /** A picture just added (POST /api/bank/media): its key, for an ![…](img:KEY){size} line. */
 export type MediaUpload = { key: string; width: number; height: number };
+
+// English passages (migration 0020, src/shared/passage.ts).
+
+/** A passage as written in markup or the form; blanks are [a] [b] … in body. */
+export type PassageInput = {
+  kind: PassageKind;
+  classId: number;
+  subjectId: number;
+  /** The paper it came from, as a chapter of the subject ("Model Question 1"). */
+  chapterId: number | null;
+  topicId: number | null;
+  instruction: string;
+  body: string;
+  box: string | null;
+  blanks: PassageBlank[];
+  answer: string | null;
+  marks: number;
+  number: number | null;
+};
+
+/** A passage in the bank, with its answers. */
+export type PassageDetail = PassageInput & {
+  id: number;
+  className: string;
+  subjectName: string;
+  chapterName: string | null;
+  topicName: string | null;
+  archived: boolean;
+  attemptCount: number;
+  updatedAt: string;
+};
+
+/** A passage in a list: no text or answers. */
+export type PassageSummary = {
+  id: number;
+  kind: PassageKind;
+  classId: number;
+  className: string;
+  subjectId: number;
+  subjectName: string;
+  chapterId: number | null;
+  chapterName: string | null;
+  topicId: number | null;
+  topicName: string | null;
+  instruction: string;
+  marks: number;
+  blankCount: number;
+  number: number | null;
+  archived: boolean;
+};
+
+export type PassageListPage = { passages: PassageSummary[]; total: number; page: number; pageSize: number };
+
+/** A paper the passages came from: a chapter of their subject. */
+export type PassagePaper = { subjectId: number; chapterId: number; chapterName: string; count: number; marks: number };
+
+/** What saving a passage would do: its problems, or the passage it repeats. */
+export type PassageCheck = { problems: string[]; duplicateOf: number | null };
+export type PassageSaveResult = { saved: { index: number; id: number }[]; skipped: { index: number; reason: 'problems' | 'duplicate'; duplicateOf?: number }[] };
+
+/** Start a sitting: one passage or several, a whole paper (chapter), or one passage from each topic. minutes null: no time limit. */
+export type NewPassageAttempt =
+  | { passageIds: number[]; minutes: number | null }
+  | { chapterId: number; minutes: number | null }
+  | { subjectId: number; topicIds: number[]; perTopic: number; minutes: number | null };
+
+export type PassageAttemptItem = {
+  position: number;
+  passageId: number;
+  kind: PassageKind;
+  topicName: string | null;
+  instruction: string;
+  body: string;
+  box: string | null;
+  marks: number;
+  responses: Record<string, string[]>;
+  /** After the sitting ends: the answers, each blank's result, the model answer and the student's own mark. */
+  blanks: PassageBlank[] | null;
+  judged: Record<string, BlankResult> | null;
+  answer: string | null;
+  selfMark: SelfMark | null;
+  score: number;
+};
+
+export type PassageAttempt = {
+  id: number;
+  title: string;
+  status: 'in_progress' | 'submitted' | 'expired';
+  startedAt: string;
+  deadlineAt: string | null;
+  endedAt: string | null;
+  serverNow: string;
+  total: number;
+  score: number;
+  /** Sample answers and written passages the student has still to mark. */
+  toJudge: number;
+  items: PassageAttemptItem[];
+};
+
+export type PassageAttemptSummary = {
+  id: number;
+  title: string;
+  status: PassageAttempt['status'];
+  startedAt: string;
+  endedAt: string | null;
+  total: number;
+  score: number;
+  passageCount: number;
+};

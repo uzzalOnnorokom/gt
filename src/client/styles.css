@@ -1241,6 +1241,45 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .markup-actions { flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem; }
 .markup-rules { margin: 0 0 0.75rem; }
 .markup-rules summary { cursor: pointer; color: var(--primary); font-size: 0.9rem; }
+/* English passages */
+.passage-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.passage-row a { display: grid; gap: 0.3rem; color: inherit; text-decoration: none; }
+.passage-row { display: flex; gap: 0.6rem; align-items: flex-start; justify-content: space-between; }
+.passage-row .check { flex: 1; align-items: flex-start; }
+.passage-row-head { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.passage-row-text { display: block; color: var(--muted); font-size: 0.92rem; }
+.passage-filters { flex-wrap: wrap; }
+.passage-instruction { font-weight: 600; margin: 0.4rem 0; }
+.passage-body { white-space: pre-wrap; line-height: 2.1; }
+.passage-box { list-style: none; display: flex; flex-wrap: wrap; gap: 0.35rem; padding: 0.5rem; margin: 0.4rem 0;
+  border: 1px dashed var(--border); border-radius: 8px; }
+.passage-box li { padding: 0.15rem 0.55rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.blank { display: inline-flex; align-items: baseline; gap: 0.2rem; }
+.blank-label { color: var(--muted); font-size: 0.75rem; }
+.blank-input { font: inherit; padding: 0.05rem 0.35rem; border: 0; border-bottom: 2px solid var(--primary); border-radius: 0;
+  background: color-mix(in srgb, var(--primary) 6%, transparent); color: inherit; min-width: 4rem; max-width: 100%; }
+.passage-body input.blank-input { height: auto; min-height: 0; padding: 0 0.35rem; line-height: 1.5; border: 0;
+  border-bottom: 2px solid var(--primary); border-radius: 0; box-shadow: none; width: auto; }
+.english-result .result-summary { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: baseline; }
+.blank-input:focus { outline: none; background: color-mix(in srgb, var(--primary) 14%, transparent); }
+.blank-answer { font-weight: 600; color: var(--good); border-bottom: 1px dotted var(--good); padding: 0 0.2rem; }
+.blank-typed { padding: 0 0.3rem; border-radius: 4px; }
+.blank.right .blank-typed { background: var(--good-soft); color: var(--good); font-weight: 600; }
+.blank.wrong .blank-typed { background: var(--bad-soft); color: var(--bad); text-decoration: line-through; }
+.blank.self .blank-typed { background: color-mix(in srgb, var(--mid) 14%, transparent); color: var(--mid); }
+.blank-correct { color: var(--good); font-weight: 600; }
+.passage-previews, .english-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+.passage-preview.has-problem { border-color: var(--bad); }
+.english-papers, .english-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.english-papers li, .english-history li { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+.english-score { font-size: 2rem; }
+.english-judge { margin-top: 0.6rem; display: grid; gap: 0.4rem; }
+.english-judge-row { display: flex; gap: 0.5rem; align-items: center; }
+.english-judge .on.mark-knew { background: var(--good); border-color: var(--good); color: #fff; }
+.english-judge .on.mark-missed { background: var(--bad); border-color: var(--bad); color: #fff; }
+.english-item-score { text-align: right; margin: 0.4rem 0 0; }
+.chip.on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.chip { cursor: pointer; }
 /* Pictures in question and concept texts */
 .text-image { margin: 0.6rem 0; }
 .text-image img { display: block; max-width: 100%; height: auto; border-radius: 6px; background: #fff; }

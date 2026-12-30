@@ -149,6 +149,7 @@ hierarchy.delete('/classes/:id', async (c) => {
             (SELECT count(*) FROM question WHERE class_id = ?1) AS questions,
             (SELECT count(*) FROM concept WHERE class_id = ?1) AS concepts,
             (SELECT count(*) FROM exam WHERE class_id = ?1) AS exams,
+            (SELECT count(*) FROM passage WHERE class_id = ?1) AS passages,
             (SELECT count(*) FROM question_import WHERE default_class_id = ?1) AS imports`,
   ).bind(id).first<any>();
   if (!usage.found) return c.json({ error: 'not_found' }, 404);
@@ -156,6 +157,7 @@ hierarchy.delete('/classes/:id', async (c) => {
   if (usage.questions) return c.json({ error: 'has_questions', count: usage.questions }, 409);
   if (usage.concepts) return c.json({ error: 'has_concepts', count: usage.concepts }, 409);
   if (usage.exams) return c.json({ error: 'in_use', count: usage.exams }, 409);
+  if (usage.passages) return c.json({ error: 'has_questions', count: usage.passages }, 409);
   await c.env.DB.batch([
     c.env.DB.prepare('UPDATE question_import SET default_class_id = NULL WHERE default_class_id = ?1').bind(id),
     c.env.DB.prepare('DELETE FROM class WHERE id = ?1').bind(id),
@@ -173,6 +175,7 @@ hierarchy.delete('/subjects/:id', async (c) => {
             + (SELECT count(*) FROM subject_topic WHERE subject_id = ?1) AS chapters,
             (SELECT count(*) FROM question WHERE subject_id = ?1) AS questions,
             (SELECT count(*) FROM concept WHERE subject_id = ?1) AS concepts,
+            (SELECT count(*) FROM passage WHERE subject_id = ?1) AS passages,
             (SELECT count(*) FROM exam_subject_filter AS f JOIN exam AS e ON e.id = f.exam_id
              WHERE f.subject_id = ?1 AND e.archived_at IS NULL) AS exams`,
   ).bind(id).first<any>();
@@ -181,6 +184,7 @@ hierarchy.delete('/subjects/:id', async (c) => {
   if (usage.questions) return c.json({ error: 'has_questions', count: usage.questions }, 409);
   if (usage.concepts) return c.json({ error: 'has_concepts', count: usage.concepts }, 409);
   if (usage.exams) return c.json({ error: 'in_use', count: usage.exams }, 409);
+  if (usage.passages) return c.json({ error: 'has_questions', count: usage.passages }, 409);
   await db.batch([
     db.prepare('DELETE FROM exam_subject_filter WHERE subject_id = ?1').bind(id),
     db.prepare('DELETE FROM subject WHERE id = ?1').bind(id),
@@ -196,6 +200,7 @@ hierarchy.delete('/chapters/:id', async (c) => {
     `SELECT (SELECT count(*) FROM chapter WHERE id = ?1) AS found,
             (SELECT count(*) FROM question WHERE chapter_id = ?1) AS questions,
             (SELECT count(*) FROM concept WHERE chapter_id = ?1) AS concepts,
+            (SELECT count(*) FROM passage WHERE chapter_id = ?1) AS passages,
             (SELECT count(*) FROM exam_chapter_filter AS f JOIN exam AS e ON e.id = f.exam_id
              WHERE f.chapter_id = ?1 AND e.archived_at IS NULL) AS exams`,
   ).bind(id).first<any>();
@@ -203,6 +208,7 @@ hierarchy.delete('/chapters/:id', async (c) => {
   if (usage.questions) return c.json({ error: 'has_questions', count: usage.questions }, 409);
   if (usage.concepts) return c.json({ error: 'has_concepts', count: usage.concepts }, 409);
   if (usage.exams) return c.json({ error: 'in_use', count: usage.exams }, 409);
+  if (usage.passages) return c.json({ error: 'has_questions', count: usage.passages }, 409);
   await db.batch([
     db.prepare('DELETE FROM exam_chapter_filter WHERE chapter_id = ?1').bind(id),
     db.prepare('DELETE FROM chapter WHERE id = ?1').bind(id),

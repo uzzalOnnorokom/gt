@@ -20,7 +20,7 @@ export type OcrExamInfo = { title: string; post: string; jobId: string; marks: s
 
 export type ExtractResult = { info: OcrExamInfo; questions: OcrQuestion[] };
 
-export type OcrProfile = 'govt-it';
+export type OcrProfile = 'govt-it' | 'english';
 
 /** The class's extraction rules, or null when it has none yet. */
 export const ocrProfileOf = (className: string | undefined): OcrProfile | null => (/govt\s*it/i.test(className ?? '') ? 'govt-it' : null);
@@ -183,10 +183,100 @@ export function extractGovtIt(pages: { rows: OcrRow[]; width: number }[]): Extra
   return { info: examInfo(header), questions };
 }
 
+// English Second Paper (HSC model questions): numbered questions 1, 2, … under "Model Question 01" (the chapter
+// "Model Question 1"), each an
+// instruction ending in its marks ("0.5x10=5", "1x5=5", or "05" at the end of the line), then the text.
+const ENGLISH_NOISE = /^\W{0,3}$|^\W*\d{3}\W*$|advanced learner|^\W*model questions?\W*$|camscanner/i;
+const ENGLISH_HEADER = /^\W*(part\s*[ab]\b|english\s+(first|second|1st|2nd)\s+paper|full\s*marks|\[?answer all)/i;
+const MODEL = /model\s*question\s*[:\-]?\s*\(?\s*([0-9oOlI]{1,2})/i;
+const ENGLISH_NUMBER = /^\W{0,2}(\d{1,2})\s*[.,]\s+(.*)$/;
+const SPLIT_MARKS = /\(?\s*([0-9oO]+(?:\s*[.,]\s*\d+)?)\s*[x×*]\s*([0-9oOlI]{1,2})\s*[=-]?\s*([0-9oOlI]{1,3}(?:\.\d)?)?\s*\)?/;
+const INSTRUCTION = /^\W?(read|fill|complete|change|identify|use|write|rewrite|suppose|there|are|is|do|make|form|add|answer|give)\b/i;
+const END_MARKS = /\s+(0?[1-9]\d?)\s*$/;
+
+/** The question's marks from "0.5x10=5" (OCR may run "=5" into "55"), or a number closing the instruction line. */
+function englishMarks(text: string): { marks: string; rest: string } | null {
+  const split = SPLIT_MARKS.exec(text);
+  if (split) {
+    const digits = (v: string) => v.replace(/[oO]/g, '0').replace(/[lI]/g, '1').replace(/\s+/g, '').replace(',', '.');
+    const each = Number(digits(split[1]));
+    const count = Number(digits(split[2]));
+    const total = each * count;
+    return { marks: `${digits(split[1])}x${count}=${total}`, rest: (text.slice(0, split.index) + text.slice(split.index + split[0].length)).trim() };
+  }
+  const end = END_MARKS.exec(text);
+  return end ? { marks: String(Number(end[1])), rest: text.slice(0, end.index).trim() } : null;
+}
+
+export function extractEnglish(pages: { rows: OcrRow[]; width: number }[]): ExtractResult {
+  const questions: (OcrQuestion & { lines: string[]; marksAt: number })[] = [];
+  let section = '';
+  let lastNumber = 0;
+  let current: (typeof questions)[number] | null = null;
+  for (const page of pages) {
+    for (const row of page.rows) {
+      const text = row.text.trim();
+      if (!text || ENGLISH_NOISE.test(text)) continue;
+      const model = MODEL.exec(text);
+      if (model) {
+        section = `Model Question ${Number(model[1].replace(/[oO]/g, '0').replace(/[lI]/g, '1'))}`;
+        lastNumber = 0;
+        current = null;
+        continue;
+      }
+      if (ENGLISH_HEADER.test(text)) continue;
+      const numbered = ENGLISH_NUMBER.exec(text);
+      // A number starts a question only in order, so "2. " inside a passage does not; the first one seen may be
+      // any (a photo of a later page starts at 5).
+      const value = numbered ? Number(numbered[1]) : 0;
+      // A number OCR missed is skipped when the next one starts an instruction ("Read …", "Fill …", "Write …").
+      const skipped = numbered && value > lastNumber && value <= lastNumber + 3 && INSTRUCTION.test(numbered[2]);
+      if (numbered && (value === lastNumber + 1 || skipped || (lastNumber === 0 && value >= 1 && value <= 20))) {
+        lastNumber = value;
+        current = { id: newId(), number: numbered[1], text: '', marks: '', section, lines: [numbered[2]], marksAt: -1 };
+        questions.push(current);
+      } else if (current) {
+        current.lines.push(text);
+      } else {
+        continue;
+      }
+      // The marks close the instruction, on its first lines.
+      if (current.marksAt < 0 && current.lines.length <= 3) {
+        const last = current.lines.length - 1;
+        const found = englishMarks(current.lines[last]);
+        if (found && (SPLIT_MARKS.test(current.lines[last]) || last === 0)) {
+          current.marks = found.marks;
+          current.lines[last] = found.rest;
+          current.marksAt = last;
+        }
+      }
+    }
+  }
+  for (const q of questions) {
+    // The instruction on the first line, the passage under it.
+    let head: string[];
+    let body: string[];
+    if (q.marksAt >= 0) {
+      head = q.lines.slice(0, q.marksAt + 1);
+      body = q.lines.slice(q.marksAt + 1);
+    } else {
+      // No marks: the instruction ends at the first full stop or colon of the first line.
+      const first = q.lines[0];
+      const cut = first.search(/[.:?](\s|$)/);
+      head = [cut >= 0 ? first.slice(0, cut + 1) : first];
+      body = [cut >= 0 ? first.slice(cut + 1).trim() : '', ...q.lines.slice(1)].filter(Boolean);
+    }
+    q.text = [head.join(' ').replace(/\s+/g, ' ').trim(), ...body].join('\n');
+  }
+  return { info: { title: section, post: '', jobId: '', marks: '', time: '' }, questions: questions.map(({ lines, marksAt, ...q }) => q) };
+}
+
 export function extract(profile: OcrProfile, pages: { rows: OcrRow[]; width: number }[]): ExtractResult {
   switch (profile) {
     case 'govt-it':
       return extractGovtIt(pages);
+    case 'english':
+      return extractEnglish(pages);
   }
 }
 

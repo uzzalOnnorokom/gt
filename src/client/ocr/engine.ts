@@ -13,11 +13,16 @@ export type OcrPage = { rows: OcrRow[]; width: number; text: string };
 // Raise when ocr-data/tessdata changes, so browsers do not keep the old data they cached.
 const DATA_VERSION = 'tessdata-best-1';
 
-let worker: Promise<Worker> | null = null;
+/** The languages to read: Bangla and English, or English alone (English papers read better without Bangla). */
+export type OcrLangs = 'ben+eng' | 'eng';
+
+const workers = new Map<OcrLangs, Promise<Worker>>();
 let report: (progress: number, status: string) => void = () => {};
 
-function getWorker() {
-  worker ??= createWorker(['ben', 'eng'], 1, {
+function getWorker(langs: OcrLangs) {
+  const known = workers.get(langs);
+  if (known) return known;
+  const worker = createWorker(langs.split('+'), 1, {
     workerPath: '/ocr/worker.min.js',
     corePath: '/ocr/core',
     langPath: '/ocr/tessdata',
@@ -28,9 +33,10 @@ function getWorker() {
     await w.setParameters({ preserve_interword_spaces: '1' });
     return w;
   }).catch((error) => {
-    worker = null;
+    workers.delete(langs);
     throw error;
   });
+  workers.set(langs, worker);
   return worker;
 }
 
@@ -146,9 +152,10 @@ export function rowsOf(lines: OcrLine[], width: number): OcrRow[] {
 }
 
 /** Reads one prepared page. onProgress gets 0–1 and Tesseract's status (loading the data, recognizing…). */
-export async function recognize(canvas: HTMLCanvasElement, onProgress: (progress: number, status: string) => void): Promise<OcrPage> {
+export async function recognize(canvas: HTMLCanvasElement, onProgress: (progress: number, status: string) => void,
+  langs: OcrLangs = 'ben+eng'): Promise<OcrPage> {
   report = onProgress;
-  const w = await getWorker();
+  const w = await getWorker(langs);
   const { data } = await w.recognize(canvas);
   const lines: OcrLine[] = data.lines.map((l) => ({
     x0: l.bbox.x0, x1: l.bbox.x1, y0: l.bbox.y0, y1: l.bbox.y1,

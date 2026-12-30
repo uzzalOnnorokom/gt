@@ -32,6 +32,7 @@ export const MENU_LABELS: Record<BankMenu, TextKey> = {
   sources: 'navSources',
   add: 'navAddQuestions',
   concepts: 'navConcepts',
+  passages: 'navPassages',
 };
 
 export function UserPage({ email, query }: { email: string; query: URLSearchParams }) {
