@@ -104,6 +104,11 @@ const TOPIC_KEYS: TopicKey[] = [
 // paragraph" is about pronouns, not a paragraph to write).
 const keyOf = (text: string) => TOPIC_KEYS.find((k) => k.test.test(text)) ?? null;
 
+/** Whether a topic's passages are blanks or written ones, by its name; null when the name says nothing. */
+export const topicKindOf = (name: string) => keyOf(name)?.kind ?? null;
+/** Whether a topic's passages have a box of words to place. */
+export const topicHasBox = (name: string) => keyOf(name)?.key === 'box';
+
 /** The subject's topic an instruction is about: its name if the subject has one, else a name to make. */
 export function guessTopic(instruction: string, subject: SubjectNode | undefined): { name: string; kind: PassageKind } | null {
   const found = keyOf(instruction);
@@ -115,7 +120,8 @@ export function guessTopic(instruction: string, subject: SubjectNode | undefined
 type Block = { line: number; number: string; values: Record<string, string>; sections: Record<string, string[]> };
 
 /** Reads markup into passages, with the class, subject and topic names matched to the bank's. */
-export function parsePassages(text: string, classes: ClassNode[], defaults: { classId?: number; subjectId?: number } = {}) {
+export function parsePassages(text: string, classes: ClassNode[],
+  defaults: { classId?: number; subjectId?: number; chapterId?: number; topicId?: number } = {}) {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const head: Record<string, string> = {};
   const blocks: Block[] = [];
@@ -163,10 +169,12 @@ export function parsePassages(text: string, classes: ClassNode[], defaults: { cl
       : klass?.subjects.find((s) => s.id === defaults.subjectId);
     if (klass && !subject) problems.push(subjectLabel ? `unknown_subject:${subjectLabel}` : 'subject');
     const chapterLabel = value('chapter');
-    const chapter = chapterLabel ? subject?.chapters.find((h) => same(h.name, chapterLabel)) : undefined;
+    const chapter = chapterLabel ? subject?.chapters.find((h) => same(h.name, chapterLabel)) : subject?.chapters.find((h) => h.id === defaults.chapterId);
     if (subject && chapterLabel && !chapter) problems.push(`unknown_chapter:${chapterLabel}`);
     const instruction = section('Q');
-    const topicLabel = value('topic') || (instruction ? guessTopic(instruction, subject)?.name ?? '' : '');
+    // Without @topic: the topic chosen on the page, else the one the instruction names.
+    const topicLabel = value('topic') || subject?.topics.find((t) => t.id === defaults.topicId)?.name
+      || (instruction ? guessTopic(instruction, subject)?.name ?? '' : '');
     const topic = topicLabel ? subject?.topics.find((t) => same(t.name, topicLabel)) : undefined;
     if (subject && topicLabel && !topic) problems.push(`unknown_topic:${topicLabel}`);
 
@@ -312,10 +320,230 @@ A:
 Ratan wished Akash good morning and asked him if he had finished reading the book he had given him the day before.
 `;
 
-/** The rules an AI tool needs to write passages, with the class's subjects and topics to choose from. */
-export function passageGuide(classes: ClassNode[], classId?: number, subjectId?: number) {
+// Each topic's own rules and example, for the guide of one topic. Gap topics share the blank rules; written ones
+// share the model-answer rules.
+const TOPIC_GUIDES: Record<string, { rules: string; example: string }> = {
+  articles: {
+    rules: `- Every blank takes a, an, the, or no article: write x for no article.
+- More than one article fits: "b) a | the".`,
+    example: `Q: Fill in the blanks in the following text with articles (a/an/the) as necessary. Put a cross (x) in the blanks that need no article.
+P:
+[a] Artificial Intelligence is rapidly becoming [b] integral part of our lives. It can solve [c] complex problem in seconds.
+A:
+a) x
+b) an
+c) a`,
+  },
+  prepositions: {
+    rules: `- One preposition per blank; give every one that is correct: "g) for | to".`,
+    example: `Q: Complete the text with suitable prepositions.
+P:
+Physical exercise is essential [a] maintaining good health. It keeps our body free [b] diseases. A lazy person easily falls a victim [c] many ailments.
+A:
+a) for
+b) from
+c) to`,
+  },
+  box: {
+    rules: `- Put every item of the box under B:, one per line, exactly as printed.
+- Each answer is one box item. A blank printed in two places ("Mom, ---- an ostrich ----?") is [a] at both
+  places, and its box item is written with ... between the parts: "what does ... look like".
+- Students place the box items into the blanks by clicking, so answers must be the box items as written.`,
+    example: `Q: Complete the sentences with suitable phrase/words given in the box.
+B:
+what does ... look like
+was born
+had better
+P:
+(a) Daughter: Mom, [a] an ostrich [a]?
+(b) Rabindranath Tagore [b] into a renowned family in Kolkata.
+(c) The train will leave in ten minutes. We [c] hurry up.
+A:
+a) what does ... look like
+b) was born
+c) had better`,
+  },
+  verbs: {
+    rules: `- Keep the verb in brackets after each blank as printed: "[a] (take)".
+- The answer is the right form only: "a) took". Give every correct form: "g) are remembered | will be remembered".`,
+    example: `Q: Read the text and fill in the gaps with the correct form of verbs as per subject and context.
+P:
+The Liberation War of Bangladesh [a] (take) place in 1971. The heroic sons of this soil [b] (sacrifice) their lives. A nation [c] (not prosper) if it forgets its past.
+A:
+a) took
+b) sacrificed
+c) cannot prosper | can't prosper | will not prosper`,
+  },
+  modifiers: {
+    rules: `- Keep the direction in brackets after each blank: "[a] (Use an adjective to pre-modify the noun)".
+- A blank with one right word (an article, determiner, demonstrative, possessive) gets it: "f) a".
+- A blank where many words fit (adjective, adverbial, infinitive phrase) gets a sample answer with ~: "a) ~ hungry".`,
+    example: `Q: Read the following text and use modifiers as directed in the blank spaces.
+P:
+Once upon a time a [a] (Use an adjective to pre-modify the noun) fox was roaming in search of food. In the garden the fox saw [b] (Use article to pre-modify the noun) number of grape vines. The fox licked [c] (Use possessive to pre-modify the noun) chops.
+A:
+a) ~ hungry
+b) a
+c) his`,
+  },
+  connectors: {
+    rules: `- Several connectors usually fit, so give a sample answer with ~: "a) ~ In fact".
+- Use a plain answer only where one connector is clearly the only right one.`,
+    example: `Q: Use appropriate sentence connectors in the blank spaces of the following passage.
+P:
+Unemployment is a great curse for Bangladesh. [a], it hinders our national progress. [b], millions of educated youths are sitting idle.
+A:
+a) ~ In fact
+b) ~ At present`,
+  },
+  synonyms: {
+    rules: `- Put the passage in P:, then one line per word as printed, with its blank: "(a) essential (synonym): [a]".
+- Many words fit, so give a sample answer with ~ and a few good choices: "a) ~ necessary / vital".`,
+    example: `Q: Read the passage and then write the antonym or synonym of the words as directed below.
+P:
+Discipline is essential for achieving success in every sphere of life.
+
+(a) essential (synonym): [a]
+(b) success (antonym): [b]
+A:
+a) ~ necessary / vital / indispensable
+b) ~ failure`,
+  },
+  completing: {
+    rules: `- Each sentence on its own line, starting with its label: "(a) They work hard so that [a]."
+- Open clauses get a sample answer with ~: "a) ~ they can lead a better life".
+- A blank with one fixed answer (a proverb, an infinitive) gets it plainly: "g) there is a way".`,
+    example: `Q: Complete the sentences using suitable clauses/phrases.
+P:
+(a) Our parents work hard so that [a].
+(b) Always remember the proverb that where there is a will, [b].
+A:
+a) ~ we can lead a better life
+b) there is a way`,
+  },
+  suffix: {
+    rules: `- Keep the root word in brackets after each blank: "[a] (nation)". The answer is the changed word.`,
+    example: `Q: Fill in the gaps with appropriate suffixes or prefixes of the words in brackets.
+P:
+Bangladesh is a [a] (develop) country. Its people are [b] (hospitality).
+A:
+a) developing
+b) hospitable`,
+  },
+  tags: {
+    rules: `- One tag question per blank, with its punctuation: "a) isn't he?" Give other correct forms with |.`,
+    example: `Q: Add tag questions to the following sentences.
+P:
+(a) He is a good boy, [a]
+(b) Let us go out, [b]
+A:
+a) isn't he? | is not he?
+b) shall we?`,
+  },
+};
+
+const WRITTEN_GUIDES: Record<string, { rules: string; example: string }> = {
+  narration: {
+    rules: `- P: holds the conversation exactly as printed. A: holds the whole text in indirect speech.`,
+    example: `Q: Change the narrative style by using indirect speeches.
+P:
+"Good morning, Akash. Have you finished the book?" said Ratan.
+A:
+Ratan wished Akash good morning and asked him if he had finished the book.`,
+  },
+  transformation: {
+    rules: `- P: holds the text with each sentence's label and direction as printed: "(a) … (Positive)".
+- A: gives each changed sentence on its own line with its label.`,
+    example: `Q: Read the text and change the sentences as directed.
+P:
+(a) It is one of the most serious problems in Dhaka city. (Positive) (b) We must solve this problem. (Passive)
+A:
+(a) Very few problems in Dhaka city are as serious as it.
+(b) This problem must be solved by us.`,
+  },
+  pronoun: {
+    rules: `- P: holds the paragraph as printed. A: holds the whole paragraph rewritten with every pronoun clear.`,
+    example: `Q: Identify the unclear pronoun references in the following paragraph. Where necessary, rewrite the sentence so that all pronoun references are clear.
+P:
+Mainamati is a famous historical place. They is located in Cumilla.
+A:
+Mainamati is a famous historical place. It is located in Cumilla.`,
+  },
+  punctuation: {
+    rules: `- P: holds the text with its mistakes, exactly as printed. A: holds the corrected text, line for line.`,
+    example: `Q: There are ten errors in the use of punctuation marks in the following text. Rewrite the text correcting the errors.
+P:
+Father : Its a very good step. where did you get them
+A:
+Father : It's a very good step. Where did you get them?`,
+  },
+  letter: { rules: `- No P:. A: holds a complete model e-mail or letter with its address, subject, greeting and closing.`, example: `Q: Write an e-mail to your friend about your recent tour.\nA:\nTo: friend@example.com\nSubject: My recent tour\n\nDear Rafi,\n…\nYours,\nRahim` },
+  report: { rules: `- No P:. A: holds a complete model report with its title, place and date line.`, example: `Q: Write a report on a road accident.\nA:\nBus Accident Kills Five\n\nStaff Reporter, Dhaka, 12 March: …` },
+  dialogue: { rules: `- No P: unless the question gives a start. A: holds a complete model dialogue, one speaker per line.`, example: `Q: Write a dialogue between two friends about the importance of reading newspapers.\nA:\nRahim : Hello Karim, how are you?\nKarim : …` },
+  story: { rules: `- P: holds the beginning of the story when the question gives one. A: holds the complete model story with a title.`, example: `Q: Complete the following story.\nP:\nOnce there lived a poor woodcutter …\nA:\nThe Honest Woodcutter\n\nOnce there lived …` },
+  summary: { rules: `- P: holds the passage to summarise. A: holds the model summary.`, example: `Q: Write a summary of the following passage.\nP:\n…\nA:\n…` },
+  graph: { rules: `- P: describes the graph or chart in words, with its numbers. A: holds the model description.`, example: `Q: Describe the graph in at least 80 words.\nP:\nThe graph shows the number of students …\nA:\n…` },
+  paragraph: { rules: `- No P:. A: holds one complete model paragraph of the asked length.`, example: `Q: Write a paragraph on the uses and abuses of Internet. Use 150 words.\nA:\nThe Internet is a global network …` },
+  composition: { rules: `- No P:. A: holds a complete model composition of the asked length, with a title.`, example: `Q: Are Social Network Services expanding relationship among world people? Give reasons for your answer.\nA:\nSocial Network Services: Bringing the World Closer\n\nIn my opinion …` },
+};
+
+/** The guide for one topic: its own format, rules and example, nothing about the other topics. */
+function topicGuide(klass: string, subject: string, chapter: string | undefined, topic: string) {
+  const key = keyOf(topic)?.key ?? '';
+  const gap = TOPIC_GUIDES[key];
+  const written = WRITTEN_GUIDES[key];
+  const own = gap ?? written ?? { rules: '', example: '' };
+  const kind = written ? 'written' : 'gap';
+  const head = [`@class: ${klass}`, `@subject: ${subject}`, chapter ? `@chapter: ${chapter}` : '@chapter: Model Question 1        (the paper\'s name; leave out if unknown)']
+    .join('\n');
+  return `# English passage markup (ExamGhor): ${topic}
+
+Write every "${topic}" question I give you in this format. Reply with the whole result in one code block.
+
+## Header (once, at the top)
+${head}
+
+## Each question
+=== <question number>
+@topic: ${topic}
+@type: ${kind}
+@marks: <total marks, e.g. ${kind === 'gap' ? '0.5x10=5' : '5'}>
+Q: <the instruction, exactly as printed>
+${kind === 'gap' ? (key === 'box' ? 'B:\n<one box item per line>\n' : '') + 'P:\n<the text; write each blank as [a], [b], [c] … with its letter from the paper>\nA:\na) <answer>\nb) <answer>' : 'P:\n<the text to work on, when there is one>\nA:\n<the full model answer>'}
+
+## Rules for ${topic}
+${kind === 'gap' ? `- Every blank in P is [a] [b] …; A: has one line per blank, "a) answer", for every blank.
+- More than one correct answer: separate them with |.
+- An answer the student writes in their own words: start it with ~ and give a good sample answer.
+- When @marks is left out, each blank counts 0.5.
+` : `- The student writes the answer on paper and marks it against your model answer, so make it complete and
+  correct for HSC level.
+`}${own.rules}
+- Copy the instruction and text exactly; fix only OCR spelling mistakes.
+- Do not add explanations outside the code block.
+
+## Example
+\`\`\`
+${head.split('\n').slice(0, 2).join('\n')}
+
+=== 1
+@topic: ${topic}
+@type: ${kind}
+${own.example}
+\`\`\`
+`;
+}
+
+/**
+ * The rules an AI tool needs to write passages. With a topic chosen, only that topic's format, rules and example;
+ * otherwise every topic, with the subject's topics to choose from.
+ */
+export function passageGuide(classes: ClassNode[], classId?: number, subjectId?: number, pick: { chapterId?: number; topicId?: number } = {}) {
   const klass = classes.find((k) => k.id === classId) ?? classes[0];
   const subject = klass?.subjects.find((s) => s.id === subjectId) ?? klass?.subjects[0];
+  const chapter = subject?.chapters.find((h) => h.id === pick.chapterId)?.name;
+  const topic = subject?.topics.find((t) => t.id === pick.topicId)?.name;
+  if (topic) return topicGuide(klass?.name ?? 'Class 11', subject?.name ?? 'English 2nd Paper', chapter, topic);
   return `# English passage markup (ExamGhor)
 
 Write every question of an English paper (like HSC English Second Paper) in this format. Reply with the whole

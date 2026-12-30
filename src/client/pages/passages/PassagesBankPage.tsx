@@ -8,6 +8,7 @@ import { useI18n } from '../../i18n';
 import { PASSAGE_SAMPLE, type ParsedPassage, parsePassages, passageGuide, passageToMarkup } from '../../passageMarkup';
 import { href, navigate } from '../../router';
 import { OcrTab } from '../bank/OcrTab';
+import { PassageForm } from './PassageForm';
 import { PassageText } from './PassageText';
 
 // The Passages bank menu: English passages (src/shared/passage.ts) listed by class, subject and topic, added as
@@ -182,10 +183,11 @@ function PassagePreview({ p, check, onGoTo }: { p: ParsedPassage; check?: Passag
 export function PassageAddPage({ query }: { query: URLSearchParams }) {
   const { t, num } = useI18n();
   const ask = useConfirm();
-  const tab = query.get('tab') === 'ocr' ? 'ocr' : 'markup';
+  const tab = query.get('tab') === 'ocr' ? 'ocr' : query.get('tab') === 'form' ? 'form' : 'markup';
   const { data, error, reload, setData } = useLoad(() => Promise.all([api.bank.classes(), api.bank.topics(), api.bank.sources().catch(() => [])]));
   const [text, setText] = useState(() => stored(MARKUP_KEY, ''));
-  const [place, setPlace] = useState<{ classId?: number; subjectId?: number }>(() => stored(PLACE_KEY, {}));
+  // Where passages without @class, @subject, @chapter or @topic go; the topic also picks the guide.
+  const [place, setPlace] = useState<{ classId?: number; subjectId?: number; chapterId?: number; topicId?: number }>(() => stored(PLACE_KEY, {}));
   const [preview, setPreview] = useState<{ passages: ParsedPassage[]; checks: PassageCheck[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -199,10 +201,13 @@ export function PassageAddPage({ query }: { query: URLSearchParams }) {
   const [classes, topics, sources] = data;
   const klass = classes.find((k) => k.id === place.classId) ?? classes.find((k) => /\b(11|12)\b/.test(k.name)) ?? classes[0];
   const subject = klass?.subjects.find((s) => s.id === place.subjectId) ?? klass?.subjects.find((s) => /english/i.test(s.name)) ?? klass?.subjects[0];
+  const chapter = subject?.chapters.find((h) => h.id === place.chapterId);
+  const topic = subject?.topics.find((x) => x.id === place.topicId);
+  const guide = passageGuide(classes, klass?.id, subject?.id, { chapterId: chapter?.id, topicId: topic?.id });
 
   const show = async (classList = classes) => {
     setNote(null);
-    const { passages } = parsePassages(text, classList, { classId: klass?.id, subjectId: subject?.id });
+    const { passages } = parsePassages(text, classList, { classId: klass?.id, subjectId: subject?.id, chapterId: chapter?.id, topicId: topic?.id });
     const ready = passages.filter((p) => !p.problems.some((x) => /^(unknown_|class$|subject$)/.test(x)));
     let checks: PassageCheck[] = passages.map(() => ({ problems: [], duplicateOf: null }));
     if (ready.length) {
@@ -271,7 +276,7 @@ export function PassageAddPage({ query }: { query: URLSearchParams }) {
   };
   const copyGuide = async () => {
     try {
-      await navigator.clipboard.writeText(passageGuide(classes, klass?.id, subject?.id));
+      await navigator.clipboard.writeText(guide);
       setCopied(true);
       setTimeout(() => setCopied(false), 4000);
     } catch {
@@ -284,12 +289,13 @@ export function PassageAddPage({ query }: { query: URLSearchParams }) {
       <div className="page-head">
         <div>
           <h1>{t('passageAdd')}</h1>
-          <p className="muted small">{t(tab === 'ocr' ? 'passageOcrPageHint' : 'passageMarkupHint')}</p>
+          <p className="muted small">{t(tab === 'ocr' ? 'passageOcrPageHint' : tab === 'form' ? 'passageFormHint' : 'passageMarkupHint')}</p>
         </div>
         <a className="btn ghost" href="#/bank/passages">← {t('navPassages')}</a>
       </div>
       <nav className="tabs add-tabs">
         <a href="#/bank/passages/add" className={tab === 'markup' ? 'tab on' : 'tab'}>{t('addTabMarkup')}</a>
+        <a href="#/bank/passages/add?tab=form" className={tab === 'form' ? 'tab on' : 'tab'}>{t('addTabForm')}</a>
         <a href="#/bank/passages/add?tab=ocr" className={tab === 'ocr' ? 'tab on' : 'tab'}>{t('addTabOcr')}</a>
       </nav>
       {tab === 'ocr' ? (
@@ -301,7 +307,7 @@ export function PassageAddPage({ query }: { query: URLSearchParams }) {
             navigate('/bank/passages/add');
           }} />
       ) : (
-        <div className="markup-tab">
+        <>
           <div className="markup-kind">
             <select aria-label={t('className')} value={klass?.id ?? ''} onChange={(e) => setPlace({ classId: Number(e.target.value) })}>
               {classes.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
@@ -309,8 +315,24 @@ export function PassageAddPage({ query }: { query: URLSearchParams }) {
             <select aria-label={t('subjectName')} value={subject?.id ?? ''} onChange={(e) => setPlace({ classId: klass?.id, subjectId: Number(e.target.value) })}>
               {klass?.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
-            <small className="muted">{t('passagePlaceHint')}</small>
+            {tab === 'markup' && subject && (
+              <>
+                <select aria-label={t('chapterName')} value={chapter?.id ?? ''} onChange={(e) => setPlace({ ...place, chapterId: Number(e.target.value) || undefined })}>
+                  <option value="">{t('passageChapterAny')}</option>
+                  {subject.chapters.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+                </select>
+                <select aria-label={t('subjectTopics')} value={topic?.id ?? ''} onChange={(e) => setPlace({ ...place, topicId: Number(e.target.value) || undefined })}>
+                  <option value="">{t('passageTopicAuto')}</option>
+                  {subject.topics.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </>
+            )}
+            <small className="muted">{t(tab === 'form' ? 'passageFormPlaceHint' : topic ? 'passageTopicGuideHint' : 'passagePlaceHint', { v: topic?.name ?? '' })}</small>
           </div>
+          {tab === 'form' ? (
+            <PassageForm classes={classes} classId={klass?.id} subjectId={subject?.id} onProblem={(code) => problemText(t, code)} />
+          ) : (
+        <div className="markup-tab">
           <div className="toolbar markup-actions">
             <button type="button" className="btn small" onClick={copyGuide}>{copied ? t('guideCopiedShort') : t('passageCopyGuide')}</button>
             {!text.trim() && <button type="button" className="btn ghost small" onClick={() => setText(PASSAGE_SAMPLE)}>{t('markupSample')}</button>}
@@ -324,7 +346,7 @@ export function PassageAddPage({ query }: { query: URLSearchParams }) {
           {copied && <div className="notice info">{t('passageGuideCopied')}</div>}
           <details className="markup-rules">
             <summary>{t('markupRules')}</summary>
-            <pre>{passageGuide(classes, klass?.id, subject?.id)}</pre>
+            <pre>{guide}</pre>
           </details>
           <textarea ref={area} className="markup-input" rows={18} spellCheck={false} value={text} placeholder={PASSAGE_SAMPLE}
             onChange={(e) => { setText(e.target.value); setPreview(null); }} />
@@ -348,6 +370,8 @@ export function PassageAddPage({ query }: { query: URLSearchParams }) {
               </ol>
             ))}
         </div>
+          )}
+        </>
       )}
     </section>
   );

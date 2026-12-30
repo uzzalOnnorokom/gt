@@ -1262,6 +1262,18 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
   border-bottom: 2px solid var(--primary); border-radius: 0; box-shadow: none; width: auto; }
 .english-result .result-summary { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: baseline; }
 .blank-input:focus { outline: none; background: color-mix(in srgb, var(--primary) 14%, transparent); }
+.passage-box.placing { padding: 0.6rem; }
+.box-word { font: inherit; padding: 0.25rem 0.7rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
+  color: inherit; cursor: pointer; }
+.box-word:hover { border-color: var(--primary); }
+.box-word.on { border-color: var(--primary); background: var(--primary); color: #fff; }
+.box-word.used { visibility: hidden; }
+.passage-place-hint { margin: 0.2rem 0 0.4rem; }
+.blank-slot { font: inherit; min-width: 5.5rem; padding: 0 0.5rem; border: 0; border-bottom: 2px solid var(--primary);
+  background: color-mix(in srgb, var(--primary) 6%, transparent); color: inherit; cursor: pointer; line-height: 1.5; }
+.blank-slot.ready { background: color-mix(in srgb, var(--primary) 16%, transparent); border-bottom-style: dashed; }
+.blank-slot.filled { border: 1px solid var(--primary); border-radius: 6px; background: color-mix(in srgb, var(--primary) 12%, transparent);
+  font-weight: 600; }
 .blank-answer { font-weight: 600; color: var(--good); border-bottom: 1px dotted var(--good); padding: 0 0.2rem; }
 .blank-typed { padding: 0 0.3rem; border-radius: 4px; }
 .blank.right .blank-typed { background: var(--good-soft); color: var(--good); font-weight: 600; }
@@ -1438,3 +1450,9 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .hold-list { list-style: none; margin: 0 0 0.75rem; padding: 0; display: grid; gap: 0.35rem; }
 .hold-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; padding: 0.35rem 0; border-bottom: 1px solid var(--border); }
 .offline-notice { margin-bottom: 1rem; }
+.passage-form { display: grid; gap: 0.75rem; }
+.passage-form-row { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: end; }
+.passage-form-small input { width: 6rem; }
+.passage-form-answers { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.passage-form-answers li { display: flex; gap: 0.5rem; align-items: center; }
+.passage-form-answers li input[type=text] { flex: 1; min-width: 0; }
