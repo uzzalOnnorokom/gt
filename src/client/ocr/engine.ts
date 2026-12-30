@@ -34,17 +34,36 @@ function getWorker() {
   return worker;
 }
 
-export type PrepareOptions = { rotate: 0 | 90 | 180 | 270; enhance: boolean };
+/** A part of the (turned) photo, as fractions of its width and height. */
+export type Crop = { x: number; y: number; w: number; h: number };
+export type PrepareOptions = { rotate: 0 | 90 | 180 | 270; enhance: boolean; crop?: Crop | null };
+
+/** The photo turned, at full size: what the crop is drawn on and taken from. */
+export async function turned(file: Blob, rotate: PrepareOptions['rotate']): Promise<HTMLCanvasElement> {
+  const bitmap = await createImageBitmap(file);
+  const sideways = rotate === 90 || rotate === 270;
+  const canvas = document.createElement('canvas');
+  canvas.width = sideways ? bitmap.height : bitmap.width;
+  canvas.height = sideways ? bitmap.width : bitmap.height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate((rotate * Math.PI) / 180);
+  ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
+  bitmap.close();
+  return canvas;
+}
 
 /**
  * Grey, turned, upscaled when small, and with a white margin (tight crops make Tesseract misread words), as in
  * ocr.py. Enhance stretches the greys so paper goes white and ink black, for photos taken in poor light.
  */
-export async function prepare(file: Blob, { rotate, enhance }: PrepareOptions): Promise<HTMLCanvasElement> {
-  const bitmap = await createImageBitmap(file);
-  const turned = rotate === 90 || rotate === 270;
-  const w0 = turned ? bitmap.height : bitmap.width;
-  const h0 = turned ? bitmap.width : bitmap.height;
+export async function prepare(file: Blob, { rotate, enhance, crop }: PrepareOptions): Promise<HTMLCanvasElement> {
+  const source = await turned(file, rotate);
+  // Only the chosen part, when there is one; a small part is upscaled like a small photo.
+  const sx = crop ? Math.round(crop.x * source.width) : 0;
+  const sy = crop ? Math.round(crop.y * source.height) : 0;
+  const w0 = crop ? Math.max(1, Math.round(crop.w * source.width)) : source.width;
+  const h0 = crop ? Math.max(1, Math.round(crop.h * source.height)) : source.height;
   const scale = Math.max(w0, h0) < 2000 ? Math.min(3, 2000 / Math.max(w0, h0)) : 1;
   const margin = 40;
   const canvas = document.createElement('canvas');
@@ -53,11 +72,7 @@ export async function prepare(file: Blob, { rotate, enhance }: PrepareOptions): 
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.translate(canvas.width / 2, canvas.height / 2);
-  ctx.rotate((rotate * Math.PI) / 180);
-  ctx.drawImage(bitmap, (-bitmap.width * scale) / 2, (-bitmap.height * scale) / 2, bitmap.width * scale, bitmap.height * scale);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  bitmap.close();
+  ctx.drawImage(source, sx, sy, w0, h0, margin, margin, canvas.width - margin * 2, canvas.height - margin * 2);
 
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const px = image.data;

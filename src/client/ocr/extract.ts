@@ -125,7 +125,7 @@ export function extractGovtIt(pages: { rows: OcrRow[]; width: number }[]): Extra
       const numbered = NUMBER.exec(text);
       const bare = !numbered && BARE_NUMBER.exec(text);
       // A question number has a Latin digit; a Bangla digit alone is more often a misread part label ("b." → "৮").
-      let match = [numbered, bare].find((m) => m && /[0-9]/.test(m[1])) ?? null;
+      let match = [numbered, bare].find((m) => m && /[0-9]/.test(m[1]) && numberValue(m[1]) > 0) ?? null;
       // Papers end question numbers with "." and part labels with ")": "4)" with no marks is a misread "g)".
       if (match && match === numbered && /^\s*\S+?\s*\)/u.test(text) && !marks) match = null;
       // A number starts a question when it follows the last one (or is the first seen), so "2 bits" in a

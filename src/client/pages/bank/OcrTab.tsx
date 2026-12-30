@@ -3,8 +3,9 @@ import type { BankSource, BankTopic, ClassNode } from '../../../shared/types';
 import { useConfirm } from '../../confirm';
 import { useI18n } from '../../i18n';
 import { guideWithNames } from '../../markupGuide';
-import { prepare, recognize } from '../../ocr/engine';
+import { type Crop, prepare, recognize } from '../../ocr/engine';
 import { extract, type OcrExamInfo, ocrProfileOf, type OcrQuestion, toMarkup } from '../../ocr/extract';
+import { OcrPhotoEditor } from './OcrPhotoEditor';
 
 // The OCR tab of Add questions: photos of a question paper go through Tesseract in the browser, and the questions
 // are split out by the chosen class's rules (src/client/ocr). Nothing reaches the question bank from here: each set
@@ -20,7 +21,10 @@ type Batch = {
   raw: string;
 };
 
-type Photo = { id: string; file: Blob; url: string; rotate: 0 | 90 | 180 | 270; enhance: boolean };
+// crop: the part to read (null: the whole photo); preview: a picture of that part for the thumbnail.
+type Photo = {
+  id: string; file: Blob; url: string; rotate: 0 | 90 | 180 | 270; enhance: boolean; crop: Crop | null; preview: string | null;
+};
 
 const BATCHES_KEY = 'examghor.ocr.batches';
 const newId = () => Math.random().toString(36).slice(2, 10);
@@ -56,6 +60,8 @@ export function OcrTab({ classes, topics, sources, onToMarkup }: {
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [pasteNote, setPasteNote] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   // Where the cursor last stood in each question's text, for splitting it there.
   const carets = useRef(new Map<string, number>());
@@ -63,19 +69,42 @@ export function OcrTab({ classes, topics, sources, onToMarkup }: {
 
   const addFiles = (files: Iterable<Blob>) => {
     const added = [...files].filter((f) => f.type.startsWith('image/'))
-      .map((file) => ({ id: newId(), file, url: URL.createObjectURL(file), rotate: 0 as const, enhance: false }));
+      .map((file): Photo => ({ id: newId(), file, url: URL.createObjectURL(file), rotate: 0, enhance: false, crop: null, preview: null }));
     if (added.length) setPhotos((current) => [...current, ...added]);
+    return added.length;
   };
-  // A screenshot pasted anywhere on the tab joins the photos.
+  // An image copied anywhere (a screenshot, "Copy image" in a browser or viewer) and pasted on the tab joins the photos.
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
-      const files = [...(event.clipboardData?.files ?? [])];
-      if (files.length) addFiles(files);
+      const data = event.clipboardData;
+      const files = [...(data?.files ?? [])];
+      const fromItems = [...(data?.items ?? [])].filter((i) => i.kind === 'file' && i.type.startsWith('image/'))
+        .map((i) => i.getAsFile()).filter((f): f is File => !!f);
+      const images = files.length ? files : fromItems;
+      if (images.length && addFiles(images)) event.preventDefault();
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
   }, []);
   useEffect(() => () => photos.forEach((p) => URL.revokeObjectURL(p.url)), []);
+
+  // The Paste button reads the clipboard itself, for when Ctrl+V is not at hand (a phone, the app).
+  const pasteButton = async () => {
+    setPasteNote(null);
+    try {
+      const items = await navigator.clipboard.read();
+      const blobs: Blob[] = [];
+      for (const item of items) {
+        const type = item.types.find((x) => x.startsWith('image/'));
+        if (type) blobs.push(await item.getType(type));
+      }
+      if (!addFiles(blobs)) setPasteNote(t('ocrPasteNone'));
+    } catch {
+      setPasteNote(t('ocrPasteBlocked'));
+    }
+  };
+  const setPhoto = (id: string, change: Partial<Photo>) => setPhotos((all) => all.map((x) => (x.id === id ? { ...x, ...change } : x)));
+  const editingPhoto = photos.find((p) => p.id === editing);
 
   const klass = classes.find((k) => k.id === classId);
   const profile = ocrProfileOf(klass?.name);
@@ -162,21 +191,31 @@ export function OcrTab({ classes, topics, sources, onToMarkup }: {
         <div className="ocr-drop" onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); addFiles(e.dataTransfer.files); }}>
           <button type="button" className="btn" onClick={() => fileInput.current?.click()}>+ {t('ocrAddPhotos')}</button>
+          <button type="button" className="btn ghost" onClick={pasteButton}>📋 {t('ocrPaste')}</button>
           <span className="muted small">{t('ocrDropHint')}</span>
           <input ref={fileInput} type="file" accept="image/*" multiple hidden
             onChange={(e) => { addFiles(e.target.files ?? []); e.target.value = ''; }} />
         </div>
+        {pasteNote && <div className="notice info small">{pasteNote}</div>}
         {photos.length > 0 && (
           <ul className="ocr-photos">
             {photos.map((p, i) => (
               <li key={p.id} className="ocr-photo">
-                <img src={p.url} alt={t('ocrPhotoN', { n: num(i + 1) })} style={{ transform: `rotate(${p.rotate}deg)` }} />
+                <button type="button" className="ocr-thumb" title={t('ocrSelectPart')} onClick={() => setEditing(p.id)}>
+                  <img src={p.preview ?? p.url} alt={t('ocrPhotoN', { n: num(i + 1) })}
+                    style={p.preview ? undefined : { transform: `rotate(${p.rotate}deg)` }} />
+                  {p.crop && <span className="badge ocr-part-badge">{t('ocrPartChosen')}</span>}
+                </button>
                 <div className="ocr-photo-tools">
-                  <button type="button" className="btn ghost small" aria-label={t('ocrRotate')}
-                    onClick={() => setPhotos(photos.map((x) => (x.id === p.id ? { ...x, rotate: ((x.rotate + 90) % 360) as Photo['rotate'] } : x)))}>↻</button>
+                  <button type="button" className="btn ghost small" title={t('ocrSelectPart')} onClick={() => setEditing(p.id)}>✂</button>
+                  <button type="button" className="btn ghost small" aria-label={t('ocrRotate')} title={t('ocrRotate')}
+                    onClick={() => setPhoto(p.id, { rotate: ((p.rotate + 90) % 360) as Photo['rotate'], crop: null, preview: null })}>↻</button>
+                  <button type="button" className="btn ghost small" title={t('ocrAnotherPart')}
+                    onClick={() => setPhotos(photos.flatMap((x) => (x.id === p.id
+                      ? [x, { ...x, id: newId(), url: URL.createObjectURL(x.file), crop: null, preview: null }] : [x])))}>⧉</button>
                   <label className="check small">
                     <input type="checkbox" checked={p.enhance}
-                      onChange={() => setPhotos(photos.map((x) => (x.id === p.id ? { ...x, enhance: !x.enhance } : x)))} />
+                      onChange={() => setPhoto(p.id, { enhance: !p.enhance })} />
                     {t('ocrEnhance')}
                   </label>
                   <button type="button" className="btn ghost small danger" aria-label={t('remove')}
@@ -194,6 +233,11 @@ export function OcrTab({ classes, topics, sources, onToMarkup }: {
         </div>
         {error && <div className="notice error">{error}</div>}
       </div>
+      {editingPhoto && (
+        <OcrPhotoEditor file={editingPhoto.file} rotate={editingPhoto.rotate} crop={editingPhoto.crop}
+          onCancel={() => setEditing(null)}
+          onDone={(crop, preview) => { setPhoto(editingPhoto.id, { crop, preview }); setEditing(null); }} />
+      )}
 
       {batches.length > 0 && (
         <div className="ocr-batches toolbar">
