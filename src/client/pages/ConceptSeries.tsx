@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react';
-import type { ConceptDetail, ConceptSeriesSummary, ConceptSummary } from '../../shared/types';
+import type { BankTopic, ClassNode, ConceptDetail, ConceptSeriesSummary, ConceptSummary } from '../../shared/types';
 import { api, ApiError } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
 import { useConfirm } from '../confirm';
@@ -228,19 +228,21 @@ export function SeriesBar({ concept, seriesId, canEdit }: { concept: ConceptDeta
 export function SeriesFormPage({ seriesId }: { seriesId?: number }) {
   const { t } = useI18n();
   const { data, error, reload } = useLoad(async () => {
-    const classes = await api.bank.classes();
-    const series = seriesId ? await api.concepts.seriesGet(seriesId) : null;
-    return { classes, series };
+    const [classes, topics, series] = await Promise.all([
+      api.bank.classes(), api.bank.topics(), seriesId ? api.concepts.seriesGet(seriesId) : Promise.resolve(null),
+    ]);
+    return { classes, topics, series };
   }, [seriesId]);
   if (error) return <LoadError onRetry={reload} />;
   if (!data) return <Loading />;
-  return <SeriesForm classes={data.classes} series={data.series} />;
+  return <SeriesForm classes={data.classes} topics={data.topics} series={data.series} />;
 }
 
 type Item = { id: number; title: string };
 
-function SeriesForm({ classes, series }: {
-  classes: { id: number; name: string }[];
+function SeriesForm({ classes, topics, series }: {
+  classes: ClassNode[];
+  topics: BankTopic[];
   series: (ConceptSeriesSummary & { concepts: Item[] }) | null;
 }) {
   const { t, num } = useI18n();
@@ -249,15 +251,34 @@ function SeriesForm({ classes, series }: {
   const [classId, setClassId] = useState(series?.classId ?? classes[0]?.id ?? 0);
   const [items, setItems] = useState<Item[]>(series?.concepts.map((c) => ({ id: c.id, title: c.title })) ?? []);
   const [search, setSearch] = useState('');
+  // Narrow the concepts to add by subject, chapter and tag, beside the search.
+  const [subjectId, setSubjectId] = useState(0);
+  const [chapterId, setChapterId] = useState(0);
+  const [tagId, setTagId] = useState(0);
   const [found, setFound] = useState<ConceptSummary[] | null>(null);
+  const subjects = classes.find((k) => k.id === classId)?.subjects ?? [];
+  const chapters = subjects.find((s) => s.id === subjectId)?.chapters ?? [];
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  const find = async (event?: { preventDefault: () => void }) => {
+  const find = async (event?: { preventDefault: () => void },
+    filters = { subject: subjectId, chapter: chapterId, tag: tagId }) => {
     event?.preventDefault();
-    const query = new URLSearchParams({ class: String(classId), size: '50' });
+    const query = new URLSearchParams({ class: String(classId), size: '100' });
     if (search.trim()) query.set('search', search.trim());
+    if (filters.subject) query.set('subject', String(filters.subject));
+    if (filters.chapter) query.set('chapter', String(filters.chapter));
+    if (filters.tag) query.set('tag', String(filters.tag));
     setFound((await api.concepts.list(query)).items);
+  };
+  // A changed filter searches again at once.
+  const filter = (change: Partial<{ subject: number; chapter: number; tag: number }>) => {
+    const next = { subject: subjectId, chapter: chapterId, tag: tagId, ...change };
+    if ('subject' in change) next.chapter = 0;
+    setSubjectId(next.subject);
+    setChapterId(next.chapter);
+    setTagId(next.tag);
+    void find(undefined, next);
   };
   const move = (i: number, by: number) => {
     const next = [...items];
@@ -269,6 +290,8 @@ function SeriesForm({ classes, series }: {
     setClassId(id);
     setItems([]);
     setFound(null);
+    setSubjectId(0);
+    setChapterId(0);
   };
 
   const save = async (event: FormEvent) => {
@@ -326,9 +349,27 @@ function SeriesForm({ classes, series }: {
             ))}
           </ol>
         )}
-        <div className="toolbar">
+        <div className="toolbar series-filters">
           <input type="search" placeholder={t('searchConcepts')} value={search} onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') void find(e); }} />
+          {subjects.length > 0 && (
+            <select aria-label={t('subjectName')} value={subjectId} onChange={(e) => filter({ subject: Number(e.target.value) })}>
+              <option value={0}>{t('allSubjects')}</option>
+              {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          )}
+          {chapters.length > 0 && (
+            <select aria-label={t('chapterName')} value={chapterId} onChange={(e) => filter({ chapter: Number(e.target.value) })}>
+              <option value={0}>{t('allChapters')}</option>
+              {chapters.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+            </select>
+          )}
+          {topics.length > 0 && (
+            <select aria-label={t('navBankTopics')} value={tagId} onChange={(e) => filter({ tag: Number(e.target.value) })}>
+              <option value={0}>{t('allTags')}</option>
+              {topics.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          )}
           <button type="button" className="btn ghost" onClick={() => find()}>{t('search')}</button>
         </div>
         {found && (found.length === 0 ? <p className="muted small">{t('noConcepts')}</p> : (

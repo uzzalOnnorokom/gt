@@ -1290,6 +1290,9 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .series-item.read .series-number { background: var(--good-soft); color: var(--good); }
 .series-order li { display: flex; align-items: center; gap: 0.4rem; }
 .series-order-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.series-filters { flex-wrap: wrap; }
+.series-filters input[type=search] { flex: 1 1 12rem; }
+.series-filters select { flex: 0 1 12rem; min-width: 0; }
 .series-found { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.35rem; max-height: 22rem; overflow: auto; }
 .series-found li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .series-bar { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.5rem 0.9rem; margin: 0.25rem 0 0.75rem; border-radius: var(--radius);
