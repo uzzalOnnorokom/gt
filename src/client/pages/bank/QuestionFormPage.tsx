@@ -14,7 +14,7 @@ import { Picker, PlacementSelect, type Placement } from '../../components';
 import { useI18n } from '../../i18n';
 import { findMarkup } from '../../markup';
 import { navigate } from '../../router';
-import { sourceName } from './SourcesPage';
+import { SourceForm, sourceName } from './SourcesPage';
 
 /** A non-blocking note that some text looks like LaTeX or Markdown, which the site shows as typed. */
 export function MarkupWarning({ snippets }: { snippets: string[] }) {
@@ -28,8 +28,8 @@ export function MarkupWarning({ snippets }: { snippets: string[] }) {
 
 const MAX_OPTIONS = 8;
 
-/** Create a question, or edit one when questionId is given. Admins only. */
-export function QuestionFormPage({ questionId }: { questionId?: number }) {
+/** Create a question, or edit one when questionId is given. Admins only. sourceId starts a new one in that source exam. */
+export function QuestionFormPage({ questionId, sourceId }: { questionId?: number; sourceId?: number }) {
   const { t } = useI18n();
   const { data, error, reload } = useLoad(
     () => Promise.all([
@@ -43,7 +43,8 @@ export function QuestionFormPage({ questionId }: { questionId?: number }) {
   if (error) return <LoadError onRetry={reload} />;
   if (!data) return <Loading />;
   const [classes, topics, sources, question] = data;
-  const back = question ? `#/bank/questions/${question.id}` : '#/bank/questions';
+  const back = question ? `#/bank/questions/${question.id}` : sourceId ? '#/bank/sources' : '#/bank/questions';
+  const preset = sources.find((s) => s.id === sourceId);
 
   return (
     <section className="question-form-page">
@@ -56,6 +57,7 @@ export function QuestionFormPage({ questionId }: { questionId?: number }) {
         topics={topics}
         sources={sources}
         initial={question}
+        presetSource={question ? undefined : preset}
         locked={question?.inUse ?? false}
         cancelHref={back}
         onSave={async (input) => {
@@ -78,11 +80,13 @@ type Occurrence = QuestionOccurrence & { key: number };
  * The question editor. onSave may throw an ApiError; its code becomes the message shown.
  * locked keeps the type and options fixed, for a question that has appeared in exams.
  */
-export function QuestionForm({ classes, topics, sources, initial, locked = false, onSave, cancelHref, onCancel }: {
+export function QuestionForm({ classes, topics, sources: givenSources, initial, presetSource, locked = false, onSave, cancelHref, onCancel }: {
   classes: ClassNode[];
   topics: BankTopic[];
   sources: BankSource[];
   initial: QuestionInput | null;
+  /** A source exam a new question starts in. */
+  presetSource?: BankSource;
   locked?: boolean;
   onSave: (input: QuestionInput) => Promise<void>;
   cancelHref?: string;
@@ -108,8 +112,12 @@ export function QuestionForm({ classes, topics, sources, initial, locked = false
   // Only the chosen subject's topics can be picked; ones left from another subject are dropped on save.
   const subjectTopics = classes.flatMap((k) => k.subjects).find((s) => s.id === placement.subjectId)?.topics ?? [];
   const [occurrences, setOccurrences] = useState<Occurrence[]>(
-    (initial?.sources ?? []).map((s, key) => ({ ...s, key })),
+    initial ? initial.sources.map((s, key) => ({ ...s, key }))
+      : presetSource ? [{ key: 0, examOriginId: presetSource.id, sourceUrl: presetSource.sourceUrl, locator: '' }] : [],
   );
+  // Sources made from this form are added to the list without reloading the page.
+  const [sources, setSources] = useState(givenSources);
+  const [creatingSource, setCreatingSource] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; existingId?: number } | null>(null);
 
@@ -169,6 +177,7 @@ export function QuestionForm({ classes, topics, sources, initial, locked = false
   };
 
   return (
+    <>
     <form className="question-form" onSubmit={submit}>
       {locked && <div className="notice info">{t('inUseNote')}</div>}
 
@@ -301,6 +310,8 @@ export function QuestionForm({ classes, topics, sources, initial, locked = false
         >
           {t('addSource')}
         </button>
+        {' · '}
+        <button type="button" className="link" onClick={() => setCreatingSource(true)}>+ {t('newSource')}</button>
       </div>
 
       <div className="form-footer">
@@ -320,5 +331,15 @@ export function QuestionForm({ classes, topics, sources, initial, locked = false
         </div>
       </div>
     </form>
+    {/* Outside the question's form, so saving the source does not submit the question. */}
+    {creatingSource && (
+      <SourceForm source={null} onClose={() => setCreatingSource(false)}
+        onSaved={(id, input) => {
+          setCreatingSource(false);
+          setSources([...sources, { ...input, id, examKey: '', questionCount: 0, mcqCount: 0 }]);
+          setOccurrences([...occurrences, { key: Date.now(), examOriginId: id, sourceUrl: input.sourceUrl, locator: '' }]);
+        }} />
+    )}
+    </>
   );
 }

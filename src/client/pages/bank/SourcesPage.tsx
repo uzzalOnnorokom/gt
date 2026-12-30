@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import type { BankSource } from '../../../shared/types';
+import type { BankSource, QuestionListItem, SourceInput } from '../../../shared/types';
 import { api, ApiError } from '../../api';
 import { LoadError, Loading, useLoad } from '../../common';
 import { Modal } from '../../components';
@@ -16,6 +16,7 @@ export function SourcesPage({ canEdit }: { canEdit: boolean }) {
   const { data: sources, error, reload } = useLoad(api.bank.sources);
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<BankSource | 'new' | null>(null);
+  const [adding, setAdding] = useState<BankSource | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const visible = useMemo(() => {
@@ -84,6 +85,7 @@ export function SourcesPage({ canEdit }: { canEdit: boolean }) {
                   <a className="btn ghost small" href={source.sourceUrl} target="_blank" rel="noreferrer">{t('seeSource')} ↗</a>
                   {canEdit && (
                     <>
+                      <button type="button" className="btn ghost small" onClick={() => setAdding(source)}>{t('sourceAddQuestions')}</button>
                       <button type="button" className="btn ghost small" onClick={() => setEditing(source)}>{t('edit')}</button>
                       <button type="button" className="btn ghost small danger" onClick={() => remove(source)}>{t('delete')}</button>
                     </>
@@ -105,11 +107,17 @@ export function SourcesPage({ canEdit }: { canEdit: boolean }) {
           }}
         />
       )}
+      {adding && <SourceQuestionsModal source={adding} onClose={() => { setAdding(null); reload(); }} />}
     </section>
   );
 }
 
-function SourceForm({ source, onClose, onSaved }: { source: BankSource | null; onClose: () => void; onSaved: () => void }) {
+/** Adds or edits a source exam; also opened from a question, to add a source that is not on the site yet. */
+export function SourceForm({ source, onClose, onSaved }: {
+  source: BankSource | null;
+  onClose: () => void;
+  onSaved: (id: number, input: SourceInput) => void;
+}) {
   const { t } = useI18n();
   const [year, setYear] = useState(source?.year ?? new Date().getFullYear());
   const [organization, setOrganization] = useState(source?.organization ?? '');
@@ -125,9 +133,8 @@ function SourceForm({ source, onClose, onSaved }: { source: BankSource | null; o
     setMessage(null);
     const input = { year, organization, title, date: date || null, sourceUrl };
     try {
-      if (source) await api.bank.updateSource(source.id, input);
-      else await api.bank.createSource(input);
-      onSaved();
+      const id = source ? (await api.bank.updateSource(source.id, input), source.id) : (await api.bank.createSource(input)).id;
+      onSaved(id, input);
     } catch (e) {
       setMessage(e instanceof ApiError && e.code === 'duplicate' ? t('duplicateSource') : t('invalidForm'));
       setSaving(false);
@@ -169,6 +176,86 @@ function SourceForm({ source, onClose, onSaved }: { source: BankSource | null; o
           <button type="submit" className="btn primary" disabled={saving}>{saving ? t('saving') : t('save')}</button>
         </div>
       </form>
+    </Modal>
+  );
+}
+
+/** Finds questions in the bank and links them to a source exam, each with where it appears there. */
+function SourceQuestionsModal({ source, onClose }: { source: BankSource; onClose: () => void }) {
+  const { t } = useI18n();
+  const [search, setSearch] = useState('');
+  const [results, setResults] = useState<QuestionListItem[] | null>(null);
+  const [locator, setLocator] = useState('');
+  const [sourceUrl, setSourceUrl] = useState(source.sourceUrl);
+  const [added, setAdded] = useState<Set<number>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const find = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!search.trim()) return;
+    setMessage(null);
+    try {
+      setResults((await api.bank.questions(new URLSearchParams({ search: search.trim(), size: '20' }))).items);
+    } catch {
+      setMessage(t('genericError'));
+    }
+  };
+
+  const add = async (questionId: number) => {
+    if (!locator.trim()) {
+      setMessage(t('sourceLocatorNeeded'));
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    try {
+      await api.bank.linkQuestionSource(questionId, source.id, { sourceUrl: sourceUrl.trim(), locator: locator.trim() });
+      setAdded(new Set(added).add(questionId));
+      setLocator('');
+    } catch {
+      setMessage(t('invalidForm'));
+    }
+    setBusy(false);
+  };
+
+  return (
+    <Modal title={t('sourceAddQuestionsTitle', { name: sourceName(source) })} onClose={onClose} wide>
+      <div className="modal-form">
+        <div className="row">
+          <label className="field">
+            <span>{t('locator')}</span>
+            <input type="text" maxLength={200} placeholder={t('locatorHint')} value={locator} onChange={(e) => setLocator(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>{t('sourceLink')}</span>
+            <input type="url" pattern="https?://.+" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} />
+          </label>
+        </div>
+        <form className="toolbar" onSubmit={find}>
+          <input type="search" placeholder={t('sourceQuestionSearch')} value={search} autoFocus onChange={(e) => setSearch(e.target.value)} />
+          <button type="submit" className="btn">{t('search')}</button>
+        </form>
+        {message && <div className="notice error">{message}</div>}
+        {results && results.length === 0 && <p className="muted">{t('sourceNoQuestions')}</p>}
+        {results && results.length > 0 && (
+          <ul className="source-question-results">
+            {results.map((q) => (
+              <li key={q.id}>
+                <span className="muted small mono">#{q.id}</span>
+                <span className="source-question-prompt">{q.prompt.length > 160 ? `${q.prompt.slice(0, 160)}…` : q.prompt}</span>
+                {added.has(q.id)
+                  ? <span className="badge">{t('sourceQuestionAdded')}</span>
+                  : <button type="button" className="btn ghost small" disabled={busy} onClick={() => add(q.id)}>{t('sourceQuestionAdd')}</button>}
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="modal-actions">
+          <a className="btn ghost" href={href('/bank/questions/new', { source: source.id })}>{t('sourceNewQuestion')}</a>
+          <button type="button" className="btn primary" onClick={onClose}>{t('done')}</button>
+        </div>
+      </div>
     </Modal>
   );
 }

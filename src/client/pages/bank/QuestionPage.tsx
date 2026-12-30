@@ -1,12 +1,13 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { api } from '../../api';
 import { LoadError, Loading, OPTION_LABELS, useLoad } from '../../common';
-import { MultiSelect } from '../../components';
+import { Modal, MultiSelect } from '../../components';
 import { useConfirm } from '../../confirm';
 import { useI18n } from '../../i18n';
 import { InlineText, QuestionText } from '../../questionText';
 import { href } from '../../router';
 import { QuestionConcepts } from '../ConceptsPage';
+import { SourceForm, sourceName } from './SourcesPage';
 import { slugify } from './TopicsPage';
 
 /** Adds and removes a question's topic tags; each change saves at once. */
@@ -67,11 +68,76 @@ function TagEditor({ questionId, topics, onSaved }: {
   );
 }
 
+/** Links the question to a source exam, or to a new one made here; saving a source it has already changes its locator. */
+function AddSourceModal({ questionId, onClose, onSaved }: { questionId: number; onClose: () => void; onSaved: () => void }) {
+  const { t } = useI18n();
+  const { data: sources, reload } = useLoad(api.bank.sources);
+  const [sourceId, setSourceId] = useState(0);
+  const [sourceUrl, setSourceUrl] = useState('');
+  const [locator, setLocator] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const choose = (id: number, url?: string) => {
+    setSourceId(id);
+    setSourceUrl(url ?? sources?.find((s) => s.id === id)?.sourceUrl ?? '');
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    setFailed(false);
+    try {
+      await api.bank.linkQuestionSource(questionId, sourceId, { sourceUrl: sourceUrl.trim(), locator: locator.trim() });
+      onSaved();
+    } catch {
+      setFailed(true);
+      setSaving(false);
+    }
+  };
+
+  if (creating) {
+    return <SourceForm source={null} onClose={() => setCreating(false)}
+      onSaved={(id, input) => { setCreating(false); reload(); choose(id, input.sourceUrl); }} />;
+  }
+  return (
+    <Modal title={t('linkSourceTitle')} onClose={onClose}>
+      {!sources ? <Loading /> : (
+        <form className="modal-form" onSubmit={submit}>
+          <label className="field">
+            <span>{t('chooseSource')}</span>
+            <select required value={sourceId || ''} autoFocus onChange={(e) => choose(Number(e.target.value))}>
+              <option value="">{t('chooseSource')}</option>
+              {sources.map((s) => <option key={s.id} value={s.id}>{sourceName(s)}</option>)}
+            </select>
+          </label>
+          <button type="button" className="link" onClick={() => setCreating(true)}>+ {t('newSource')}</button>
+          <label className="field">
+            <span>{t('locator')}</span>
+            <input type="text" required maxLength={200} placeholder={t('locatorHint')} value={locator} onChange={(e) => setLocator(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>{t('sourceLink')}</span>
+            <input type="url" required pattern="https?://.+" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} />
+          </label>
+          {failed && <div className="notice error">{t('invalidForm')}</div>}
+          <div className="modal-actions">
+            <button type="button" className="btn ghost" onClick={onClose}>{t('cancel')}</button>
+            <button type="submit" className="btn primary" disabled={saving}>{saving ? t('saving') : t('save')}</button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
 export function QuestionPage({ questionId, canEdit }: { questionId: number; canEdit: boolean }) {
   const { t, lang } = useI18n();
   const ask = useConfirm();
   const { data: q, error, reload } = useLoad(() => api.bank.question(questionId), [questionId]);
   const [busy, setBusy] = useState(false);
+  const [addingSource, setAddingSource] = useState(false);
 
   if (error) return <LoadError onRetry={reload} />;
   if (!q) return <Loading />;
@@ -89,6 +155,16 @@ export function QuestionPage({ questionId, canEdit }: { questionId: number; canE
       await ask({ message: t('genericError'), tone: 'notice' });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const unlinkSource = async (s: { examOriginId: number; organization: string; year: number; title: string }) => {
+    if (!await ask({ message: t('unlinkSourceConfirm', { name: sourceName(s) }), tone: 'danger', confirmLabel: t('remove') })) return;
+    try {
+      await api.bank.unlinkQuestionSource(q.id, s.examOriginId);
+      reload();
+    } catch {
+      await ask({ message: t('genericError'), tone: 'notice' });
     }
   };
 
@@ -178,10 +254,19 @@ export function QuestionPage({ questionId, canEdit }: { questionId: number; canE
                   <a href={href('/bank/questions', { source: s.examOriginId })}>{s.organization} {s.year} — {s.title}</a>
                   <span className="muted small">
                     {t('locator')}: {s.locator} · <a href={s.sourceUrl} target="_blank" rel="noreferrer">{t('seeSource')} ↗</a>
+                    {canEdit && (
+                      <> · <button type="button" className="link danger" aria-label={`${t('remove')} ${sourceName(s)}`}
+                        onClick={() => unlinkSource(s)}>{t('remove')}</button></>
+                    )}
                   </span>
                 </li>
               ))}
             </ul>
+          )}
+          {canEdit && <button type="button" className="btn ghost small" onClick={() => setAddingSource(true)}>{t('addSource')}</button>}
+          {addingSource && (
+            <AddSourceModal questionId={q.id} onClose={() => setAddingSource(false)}
+              onSaved={() => { setAddingSource(false); reload(); }} />
           )}
           {q.otherSources.length > 0 && (
             <>

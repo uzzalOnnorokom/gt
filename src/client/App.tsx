@@ -123,7 +123,7 @@ function renderPage({ path, query }: Route, user: User) {
       return b ? <ImportReviewPage key={b} importId={Number(b)} /> : <ImportsPage />;
     }
     if (b === 'print') return <PrintQuestionsPage query={query} />;
-    if (b === 'new') return <QuestionFormPage key="new" />;
+    if (b === 'new') return <QuestionFormPage key={`new-${query.get('source')}`} sourceId={Number(query.get('source')) || undefined} />;
     if (b && c === 'edit') return <QuestionFormPage key={b} questionId={Number(b)} />;
     if (b) return <QuestionPage key={b} questionId={Number(b)} canEdit />;
     return <QuestionsPage query={query} canEdit />;

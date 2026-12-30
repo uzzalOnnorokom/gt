@@ -213,6 +213,10 @@ export const api = {
       request<void>('PUT', `/api/bank/questions/${id}`, question),
     setQuestionTopics: (id: number, topicIds: number[]) =>
       request<void>('PUT', `/api/bank/questions/${id}/topics`, { topicIds }),
+    linkQuestionSource: (id: number, sourceId: number, link: { sourceUrl: string; locator: string }) =>
+      request<void>('PUT', `/api/bank/questions/${id}/sources/${sourceId}`, link),
+    unlinkQuestionSource: (id: number, sourceId: number) =>
+      request<void>('DELETE', `/api/bank/questions/${id}/sources/${sourceId}`),
     setQuestionConcepts: (id: number, conceptIds: number[]) =>
       request<void>('PUT', `/api/bank/questions/${id}/concepts`, { conceptIds }),
     archiveQuestion: (id: number) => request<void>('DELETE', `/api/bank/questions/${id}`),

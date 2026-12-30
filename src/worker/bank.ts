@@ -734,6 +734,50 @@ bank.put('/questions/:id/topics', async (c) => {
   return c.body(null, 204);
 });
 
+// Links a question to one source exam, or changes where it appears in it, from the question's or the source's page.
+bank.put('/questions/:id/sources/:sourceId', async (c) => {
+  const id = routeId(c.req.param('id'));
+  const sourceId = routeId(c.req.param('sourceId'));
+  const body = await c.req.json().catch(() => null);
+  const sourceUrl = typeof body?.sourceUrl === 'string' ? body.sourceUrl.trim() : '';
+  const locator = text(body?.locator, 200);
+  if (id === null || sourceId === null) return c.json({ error: 'not_found' }, 404);
+  if (!isUrl(sourceUrl) || !locator) return c.json({ error: 'invalid' }, 400);
+  const db = c.env.DB;
+  const found = await db.prepare(
+    `SELECT EXISTS (SELECT 1 FROM question WHERE id = ?1 AND ${inScope('class_id', '?3')}) AS question,
+            EXISTS (SELECT 1 FROM exam_origin WHERE id = ?2) AS source`,
+  ).bind(id, sourceId, await classScope(c)).first<{ question: number; source: number }>();
+  if (!found?.question || !found.source) return c.json({ error: 'not_found' }, 404);
+  await db.batch([
+    db.prepare(
+      `INSERT INTO question_exam_origin (question_id, exam_origin_id, source_url, source_locator) VALUES (?1, ?2, ?3, ?4)
+       ON CONFLICT (question_id, exam_origin_id)
+       DO UPDATE SET source_url = excluded.source_url, source_locator = excluded.source_locator`,
+    ).bind(id, sourceId, sourceUrl, locator),
+    db.prepare(
+      `INSERT INTO question_exam_source (question_id, exam_origin_id, source_url, source_locator) VALUES (?1, ?2, ?3, ?4)
+       ON CONFLICT DO NOTHING`,
+    ).bind(id, sourceId, sourceUrl, locator),
+  ]);
+  return c.body(null, 204);
+});
+
+bank.delete('/questions/:id/sources/:sourceId', async (c) => {
+  const id = routeId(c.req.param('id'));
+  const sourceId = routeId(c.req.param('sourceId'));
+  if (id === null || sourceId === null) return c.json({ error: 'not_found' }, 404);
+  const db = c.env.DB;
+  if (!await db.prepare(`SELECT 1 FROM question WHERE id = ?1 AND ${inScope('class_id', '?2')}`).bind(id, await classScope(c)).first()) {
+    return c.json({ error: 'not_found' }, 404);
+  }
+  await db.batch([
+    db.prepare('DELETE FROM question_exam_source WHERE question_id = ?1 AND exam_origin_id = ?2').bind(id, sourceId),
+    db.prepare('DELETE FROM question_exam_origin WHERE question_id = ?1 AND exam_origin_id = ?2').bind(id, sourceId),
+  ]);
+  return c.body(null, 204);
+});
+
 // Replaces the concepts a question is linked to, from the question's page. Concepts outside the user's classes
 // are neither added nor removed.
 bank.put('/questions/:id/concepts', async (c) => {
