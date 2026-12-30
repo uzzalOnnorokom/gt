@@ -92,7 +92,7 @@ type Building = {
   // Where plain lines go next.
   mode: 'prompt' | 'options' | 'answer' | 'explanation' | 'closed';
   // The field a ``` block is being written into.
-  fence: 'prompt' | 'explanation' | null;
+  fence: 'prompt' | 'answer' | 'explanation' | null;
 };
 
 const trimLines = (lines: string[]) => {
@@ -107,10 +107,16 @@ const splitTags = (value: string) => value.split(/[,;|]/).map((t) => t.trim()).f
 
 const isWritten = (type: string | undefined) => ['written', 'w', 'লিখিত'].includes((type ?? '').trim().toLowerCase());
 
-/** type: 'written' reads every question as written unless it says otherwise (the page's Written choice). */
-export function parseMarkup(text: string, options: { type?: 'written' } = {}): MarkupResult {
+/**
+ * type: 'written' reads every question as written unless it says otherwise (the page's Written choice).
+ * className: the class chosen on the page, for questions whose text names none.
+ */
+export function parseMarkup(text: string, options: { type?: 'written'; className?: string } = {}): MarkupResult {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  const shared: Record<string, string> = options.type ? { type: options.type } : {};
+  const shared: Record<string, string> = {
+    ...(options.className ? { class: options.className } : {}),
+    ...(options.type ? { type: options.type } : {}),
+  };
   let sharedTags: string[] = [];
   const questions: MarkupQuestion[] = [];
   const strayLines: number[] = [];
@@ -171,7 +177,7 @@ export function parseMarkup(text: string, options: { type?: 'written' } = {}): M
 
     // Code fences keep everything inside as it is, in the field they started in.
     if (q?.fence) {
-      (q.fence === 'prompt' ? q.prompt : q.explanation).push(raw);
+      q[q.fence].push(raw);
       if (FENCE.test(raw)) q.fence = null;
       return;
     }
@@ -180,9 +186,10 @@ export function parseMarkup(text: string, options: { type?: 'written' } = {}): M
         strayLines.push(lineNo);
         return;
       }
-      q.fence = q.mode === 'explanation' ? 'explanation' : 'prompt';
+      // Code in a written answer (no options yet) stays in the answer.
+      q.fence = q.mode === 'explanation' ? 'explanation' : q.mode === 'answer' && !q.options.length ? 'answer' : 'prompt';
       if (q.fence === 'prompt') q.mode = 'prompt';
-      (q.fence === 'prompt' ? q.prompt : q.explanation).push(raw);
+      q[q.fence].push(raw);
       return;
     }
 

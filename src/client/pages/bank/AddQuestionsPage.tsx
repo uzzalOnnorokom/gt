@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { BankTopic, ClassNode, DraftCheck, DraftRow } from '../../../shared/types';
+import type { BankSource, BankTopic, ClassNode, DraftCheck, DraftRow } from '../../../shared/types';
 import { api } from '../../api';
 import { LoadError, Loading, useLoad } from '../../common';
 import { MultiSelect, type Placement, PlacementSelect } from '../../components';
 import { useConfirm } from '../../confirm';
 import { useI18n } from '../../i18n';
 import { findMarkupIssues } from '../../markup';
-import { guideFor, type GuideKind, guideWithNames } from '../../markupGuide';
+import { guideFor, type GuideKind, guideWithNames, placeOf, profileOf } from '../../markupGuide';
 import { brokenMath, InlineText, QuestionText } from '../../questionText';
 import { type MarkupWarning, parseMarkup, toMarkup } from '../../questionMarkup';
 import { navigate } from '../../router';
@@ -57,7 +57,8 @@ export function AddTabs({ active }: { active: 'markup' | 'form' | 'excel' }) {
 export function AddQuestionsPage({ query }: { query: URLSearchParams }) {
   const { t } = useI18n();
   const tab = query.get('tab') === 'form' ? 'form' : 'markup';
-  const { data, error, reload } = useLoad(() => Promise.all([api.bank.classes(), api.bank.topics()]));
+  // Source exams go into the Govt IT guide; the page works without them.
+  const { data, error, reload } = useLoad(() => Promise.all([api.bank.classes(), api.bank.topics(), api.bank.sources().catch(() => [])]));
   const [markup, setMarkup] = useState(() => stored(MARKUP_KEY, ''));
   const [form, setForm] = useState<FormState>(() => stored(FORM_KEY, emptyForm()));
   useEffect(() => store(MARKUP_KEY, markup), [markup]);
@@ -65,7 +66,7 @@ export function AddQuestionsPage({ query }: { query: URLSearchParams }) {
 
   if (error) return <LoadError onRetry={reload} />;
   if (!data) return <Loading />;
-  const [classes, topics] = data;
+  const [classes, topics, sources] = data;
 
   return (
     <section className="add-questions">
@@ -77,7 +78,7 @@ export function AddQuestionsPage({ query }: { query: URLSearchParams }) {
       </div>
       <AddTabs active={tab} />
       {tab === 'markup'
-        ? <MarkupTab text={markup} onText={setMarkup} classes={classes} topics={topics}
+        ? <MarkupTab text={markup} onText={setMarkup} classes={classes} topics={topics} sources={sources}
             onToForm={(next) => { setForm(next); navigate('/bank/add', { tab: 'form' }); }} formEmpty={!form.cards.length} />
         : <FormTab form={form} onForm={setForm} classes={classes} topics={topics}
             onToMarkup={(text) => { setMarkup(text); navigate('/bank/add'); }} markupEmpty={!markup.trim()} />}
@@ -110,6 +111,7 @@ const SAMPLE = `@class: Class 11
 
 // The kind of question the markup tab is for: it picks the guide copied for the AI tool and how the text is read.
 const KIND_KEY = 'examghor.addq.kind';
+const CLASS_KEY = 'examghor.addq.class';
 function savedKind(): GuideKind {
   try {
     return localStorage.getItem(KIND_KEY) === 'written' ? 'written' : 'mcq';
@@ -131,11 +133,37 @@ const WRITTEN_SAMPLE = `@class: Class 11
 ব্যাখ্যা: ডেবিট আর ক্রেডিটের যোগফল সমান হলে হিসাব গাণিতিকভাবে শুদ্ধ ধরা হয়।
 `;
 
-function MarkupTab({ text, onText, classes, topics, onToForm, formEmpty }: {
+const GOVT_SAMPLE = `@class: Govt IT Exam
+@subject: Computer Networks
+
+1. Which layer of the OSI model is responsible for routing?
+A) Data Link
+B) Network
+C) Transport
+D) Session
+Answer: B
+Explanation: The Network layer (Layer 3) chooses paths between networks using logical (IP) addresses.
+`;
+
+const GOVT_WRITTEN_SAMPLE = `@class: Govt IT Exam
+@subject: Computer Networks
+@type: লিখিত
+
+1. Differentiate between TCP and UDP.
+Answer:
+| Point | TCP | UDP |
+|---|---|---|
+| Connection | Connection-oriented | Connectionless |
+| Reliability | Guaranteed delivery | No guarantee |
+Explanation: A table is the quickest way to score full marks in "differentiate" questions.
+`;
+
+function MarkupTab({ text, onText, classes, topics, sources, onToForm, formEmpty }: {
   text: string;
   onText: (text: string) => void;
   classes: ClassNode[];
   topics: BankTopic[];
+  sources: BankSource[];
   onToForm: (form: FormState) => void;
   formEmpty: boolean;
 }) {
@@ -154,8 +182,22 @@ function MarkupTab({ text, onText, classes, topics, onToForm, formEmpty }: {
       // The choice still holds on this page.
     }
   };
-  const parse = () => parseMarkup(text, kind === 'written' ? { type: 'written' } : {});
-  const sample = kind === 'written' ? WRITTEN_SAMPLE : SAMPLE;
+  // The class the questions are for: it picks the guide (Govt IT Exam has its own) and fills in @class.
+  const [classId, setClassId] = useState<number>(() => {
+    const saved = Number(stored(CLASS_KEY, 0));
+    return classes.some((k) => k.id === saved) ? saved : classes[0]?.id ?? 0;
+  });
+  const klass = classes.find((k) => k.id === classId);
+  const profile = profileOf(klass?.name);
+  const chooseClass = (id: number) => {
+    setClassId(id);
+    setPreview(null);
+    store(CLASS_KEY, id);
+  };
+  const parse = () => parseMarkup(text, { className: klass?.name, ...(kind === 'written' ? { type: 'written' as const } : {}) });
+  const sample = profile === 'govt-it'
+    ? (kind === 'written' ? GOVT_WRITTEN_SAMPLE : GOVT_SAMPLE)
+    : (kind === 'written' ? WRITTEN_SAMPLE : SAMPLE);
 
   const show = () => {
     const parsed = parse();
@@ -178,7 +220,7 @@ function MarkupTab({ text, onText, classes, topics, onToForm, formEmpty }: {
 
   const copyGuide = async () => {
     try {
-      await navigator.clipboard.writeText(guideWithNames(classes, topics, kind));
+      await navigator.clipboard.writeText(guideWithNames(classes, topics, kind, classId, sources));
       setCopied(true);
       setTimeout(() => setCopied(false), 4000);
     } catch {
@@ -194,6 +236,11 @@ function MarkupTab({ text, onText, classes, topics, onToForm, formEmpty }: {
   return (
     <div className="markup-tab">
       <div className="markup-kind">
+        {classes.length > 1 && (
+          <select aria-label={t('className')} value={classId} onChange={(e) => chooseClass(Number(e.target.value))}>
+            {classes.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+          </select>
+        )}
         <span className="muted small">{t('markupKind')}</span>
         <div className="segmented">
           {(['mcq', 'written'] as const).map((k) => (
@@ -202,7 +249,10 @@ function MarkupTab({ text, onText, classes, topics, onToForm, formEmpty }: {
             </button>
           ))}
         </div>
-        <small className="muted">{t(kind === 'mcq' ? 'markupKindMcqHint' : 'markupKindWrittenHint')}</small>
+        <small className="muted">
+          {t(kind === 'mcq' ? 'markupKindMcqHint' : 'markupKindWrittenHint')}{' '}
+          {t(profile === 'govt-it' ? 'markupGuideGovt' : 'markupGuideAcademic', { v: klass?.name ?? '' })}
+        </small>
       </div>
       <div className="toolbar markup-actions">
         <button type="button" className="btn small" onClick={copyGuide}>{t(kind === 'mcq' ? 'markupCopyGuideMcq' : 'markupCopyGuideWritten')}</button>
@@ -223,7 +273,7 @@ function MarkupTab({ text, onText, classes, topics, onToForm, formEmpty }: {
             {copied ? t('guideCopiedShort') : t(kind === 'mcq' ? 'markupCopyGuideMcq' : 'markupCopyGuideWritten')}
           </button>
         </div>
-        <pre>{guideFor(kind)}</pre>
+        <pre>{guideFor(kind, profile, placeOf(klass, profile))}</pre>
       </details>
       <textarea ref={area} className="markup-input" rows={18} spellCheck={false} value={text}
         placeholder={sample} onChange={(e) => { onText(e.target.value); setPreview(null); }} />
