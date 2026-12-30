@@ -85,6 +85,15 @@ Names are never created: an unknown name stops the question. The page suggests t
 
 Both tabs turn questions into rows of named cells, like Excel rows. `src/client/questionMarkup.ts` reads the markup. The server reads the cells with the Excel import's own code, through `POST /api/bank/drafts/check` and `/save` (`src/worker/drafts.ts`). The tabs convert into each other: **Open in the form** and **Show as markup**. Saved questions reach students' apps after the next Publish.
 
+## OCR of question papers
+
+Add questions has a fourth tab, **OCR** (`#/bank/add?tab=ocr`), for photos of question papers. Nothing reaches the bank from it.
+
+- **Reading** runs Tesseract in the browser (tesseract.js 5) with tessdata_best `ben` + `eng`, the same data as the desktop Bangla OCR app. `ocr-data/tessdata/` holds the language data (replace a file with a custom-trained one, and raise `DATA_VERSION` in `src/client/ocr/engine.ts` so browsers drop their cached copy); a Vite plugin (`ocrAssets` in `vite.config.ts`) copies it and tesseract's worker and core into `public/ocr/` (not committed), so the site and the app serve them without a CDN. The first OCR downloads about 23 MB; the browser keeps it. Photos are greyed, upscaled when small and given a white margin; **Enhance** stretches the greys for dim photos, and ↻ turns a photo. The desktop app's Bangla fixes are in `src/client/ocr/clean.ts`.
+- **Splitting** follows the class's rules (`src/client/ocr/extract.ts`); only Govt IT Exam papers have rules so far. Tesseract's lines are put back into rows, with the question-number column (left) and the marks column (right) joined to the text beside them. Questions start at numbers that follow the last one, or at a row with marks; a misread or cut-off number takes the next in order. Parts (A. B., a) b), i. ii.) stay in the question on their own lines; "N)" with no marks is taken as a misread part label. The paper's header gives the post, job ID, marks and time.
+- **Batches** (one per set of photos) are kept in this browser's localStorage; photos are not kept. Each question can be edited, joined with the one above, split at the cursor, or deleted.
+- **Send to Markup** puts the questions into the Markup tab as Govt IT written questions (`@class:`, `@type: লিখিত`), still without answers. **Copy for an AI tool** copies the Govt IT written guide with the class's names and source exam keys, a request to correct the OCR and write answers, and the questions.
+
 ## Concepts
 
 A concept is a short lesson: a title and an explanation, placed like a question (a class, optionally a subject and chapter, and tags) and linked to the questions that test it (migration `0014`: `concept`, `concept_topic`, `concept_question`). Titles are unique within a class.

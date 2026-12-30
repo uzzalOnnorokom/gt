@@ -4,6 +4,7 @@ import { api } from '../../api';
 import { LoadError, Loading, useLoad } from '../../common';
 import { MultiSelect, type Placement, PlacementSelect } from '../../components';
 import { useConfirm } from '../../confirm';
+import { OcrTab } from './OcrTab';
 import { useI18n } from '../../i18n';
 import { findMarkupIssues } from '../../markup';
 import { guideFor, type GuideKind, guideWithNames, placeOf, profileOf } from '../../markupGuide';
@@ -41,14 +42,14 @@ function store(key: string, value: unknown) {
   }
 }
 
-export function AddTabs({ active }: { active: 'markup' | 'form' | 'excel' }) {
+export function AddTabs({ active }: { active: 'markup' | 'form' | 'excel' | 'ocr' }) {
   const { t } = useI18n();
-  const tabs = [['markup', '#/bank/add'], ['form', '#/bank/add?tab=form'], ['excel', '#/bank/imports']] as const;
+  const tabs = [['markup', '#/bank/add'], ['form', '#/bank/add?tab=form'], ['excel', '#/bank/imports'], ['ocr', '#/bank/add?tab=ocr']] as const;
   return (
     <nav className="tabs add-tabs">
       {tabs.map(([key, href]) => (
         <a key={key} href={href} className={active === key ? 'tab on' : 'tab'}>
-          {t(key === 'markup' ? 'addTabMarkup' : key === 'form' ? 'addTabForm' : 'addTabExcel')}
+          {t(key === 'markup' ? 'addTabMarkup' : key === 'form' ? 'addTabForm' : key === 'ocr' ? 'addTabOcr' : 'addTabExcel')}
         </a>
       ))}
     </nav>
@@ -57,7 +58,8 @@ export function AddTabs({ active }: { active: 'markup' | 'form' | 'excel' }) {
 
 export function AddQuestionsPage({ query }: { query: URLSearchParams }) {
   const { t } = useI18n();
-  const tab = query.get('tab') === 'form' ? 'form' : 'markup';
+  const tab = query.get('tab') === 'form' ? 'form' : query.get('tab') === 'ocr' ? 'ocr' : 'markup';
+  const ask = useConfirm();
   // Source exams go into the Govt IT guide; the page works without them.
   const { data, error, reload } = useLoad(() => Promise.all([api.bank.classes(), api.bank.topics(), api.bank.sources().catch(() => [])]));
   const [markup, setMarkup] = useState(() => stored(MARKUP_KEY, ''));
@@ -74,11 +76,21 @@ export function AddQuestionsPage({ query }: { query: URLSearchParams }) {
       <div className="page-head">
         <div>
           <h1>{t('navAddQuestions')}</h1>
-          <p className="muted small">{t(tab === 'form' ? 'formHint' : 'markupHint')}</p>
+          <p className="muted small">{t(tab === 'form' ? 'formHint' : tab === 'ocr' ? 'ocrPageHint' : 'markupHint')}</p>
         </div>
       </div>
       <AddTabs active={tab} />
-      {tab === 'markup'
+      {tab === 'ocr'
+        ? <OcrTab classes={classes} topics={topics} sources={sources} onToMarkup={async (text) => {
+            if (markup.trim() && !await ask({ message: t('replaceConfirm', { v: t('addTabMarkup') }) })) return;
+            // The markup tab opens on written questions of the class the text names.
+            store(KIND_KEY, 'written');
+            const named = classes.find((k) => text.startsWith(`@class: ${k.name}\n`));
+            if (named) store(CLASS_KEY, named.id);
+            setMarkup(text);
+            navigate('/bank/add');
+          }} />
+        : tab === 'markup'
         ? <MarkupTab text={markup} onText={setMarkup} classes={classes} topics={topics} sources={sources}
             onToForm={(next) => { setForm(next); navigate('/bank/add', { tab: 'form' }); }} formEmpty={formBlank(form)} />
         : <FormTab form={form} onForm={setForm} classes={classes} topics={topics}
@@ -115,7 +127,8 @@ const KIND_KEY = 'examghor.addq.kind';
 const CLASS_KEY = 'examghor.addq.class';
 function savedKind(): GuideKind {
   try {
-    return localStorage.getItem(KIND_KEY) === 'written' ? 'written' : 'mcq';
+    const value = localStorage.getItem(KIND_KEY);
+    return value === 'written' || value === '"written"' ? 'written' : 'mcq';
   } catch {
     return 'mcq';
   }

@@ -1,0 +1,202 @@
+import type { OcrRow } from './engine';
+
+// Turns OCR rows of a question paper into questions, by the rules of one kind of paper. Only Govt IT Exam papers
+// (recruitment tests: numbered questions, marks in a right-hand column, parts A. B. / a) b) / i. ii.) have rules
+// so far; other classes get theirs here later.
+
+export type OcrQuestion = {
+  id: string;
+  /** The number on the paper ("5", "6a"), or empty when the scan cut it off. */
+  number: string;
+  text: string;
+  /** The marks from the right-hand column ("10", "(5x6) 30"), kept apart from the question. */
+  marks: string;
+  /** A heading the paper gave the questions under it ("Subject Related (Question 6 to 20)"). */
+  section: string;
+};
+
+/** What the top of the paper says about the exam. */
+export type OcrExamInfo = { title: string; post: string; jobId: string; marks: string; time: string };
+
+export type ExtractResult = { info: OcrExamInfo; questions: OcrQuestion[] };
+
+export type OcrProfile = 'govt-it';
+
+/** The class's extraction rules, or null when it has none yet. */
+export const ocrProfileOf = (className: string | undefined): OcrProfile | null => (/govt\s*it/i.test(className ?? '') ? 'govt-it' : null);
+
+const newId = () => Math.random().toString(36).slice(2, 10);
+
+// A question number at the start of a row: "5.", "6)", "6a.", "20" (OCR often drops the dot before a capital).
+const NUMBER = /^\s*([0-9০-৯]{1,2}[a-z]?|[1Il][0-9০-৯Il])\s*[.,;)।:]\s*(.*)$/u;
+const BARE_NUMBER = /^\s*([0-9০-৯]{1,2})\s+(?=[A-Z(])(.*)$/u;
+// A part inside a question: A. B. / a) b) / (a) / i. ii. / I. II.
+const PART = /^\s*(?:\(?[A-Za-j]\)|[A-Za-j][.)]|\(?(?:i{1,3}|iv|v|vi{0,3}|ix|x)[.)]|(?:I{1,3}|IV|V|VI{0,3}|IX|X)[.)])\s+/u;
+// Marks in the right-hand column: "10", "10.", "10•", "(5x6)", "30".
+// Marks are two or three digits ("10", "30"), or a split like "(5x6)".
+const MARK_WORD = /^(?:\(?[0-9০-৯]+\s*[x×]\s*[0-9০-৯sSoO]+\)?|[0-9০-৯]{2,3}[.,'`’•·°*-]?)$/u;
+const MARK_TAIL = /[.,'`’•·°*-]$/u;
+const HEADING = /question\s*\d+\s*(?:to|-|–)\s*\d+/iu;
+const NOISE = /scanned with camscanner|^\W{0,3}$/iu;
+
+// Bangla digits, and l or I read for 1, in a question number.
+const asciiDigits = (n: string) => n.replace(/[০-৯]/gu, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))).replace(/[Il]/g, '1');
+const numberValue = (n: string) => Number.parseInt(asciiDigits(n), 10);
+// Specks at the left edge OCR reads as text before a question ("_", "‘", "=", "Ra").
+const LEAD_JUNK = /^(?:[\s_‘’'"`=,.;:|—–~-]+|\S{1,2}\s+(?=[0-9০-৯Il]{1,2}\s*[.,;)।:]))/u;
+const tidy = (text: string) => text.replace(LEAD_JUNK, '').trim();
+
+/**
+ * Where the page's marks column starts: the median left edge of mark-like words ending rows at the right.
+ * A number that ends a line short of it is part of the sentence ("increases by 25 percent" broken at 25).
+ */
+function marksColumn(rows: OcrRow[], width: number) {
+  const xs = rows.map((r) => r.words[r.words.length - 1])
+    .filter((w) => w && w.x0 > width * 0.82 && MARK_WORD.test(w.text)).map((w) => w.x0).sort((a, b) => a - b);
+  return xs.length ? xs[Math.floor(xs.length / 2)] - width * 0.025 : width * 0.82;
+}
+
+/** Splits the marks off the end of a row: words in the marks column that look like marks. */
+function splitMarks(row: OcrRow, width: number, column: number) {
+  const words = [...row.words];
+  const marks: string[] = [];
+  while (words.length > 1 && words[words.length - 1].x0 >= column && MARK_WORD.test(words[words.length - 1].text)) {
+    marks.unshift(words.pop()!.text.replace(MARK_TAIL, ''));
+  }
+  // A row that is only marks (the column read as its own row) belongs to the question above.
+  if (words.length === 1 && words[0].x0 >= column && MARK_WORD.test(words[0].text)) {
+    return { text: '', marks: asciiDigits([words[0].text.replace(MARK_TAIL, ''), ...marks].join(' ')) };
+  }
+  return {
+    text: row.text === words.map((w) => w.text).join(' ') ? row.text : words.map((w) => w.text).join(' '),
+    // A speck after two digits often reads as a Bangla digit ("20০").
+    marks: asciiDigits(marks.join(' ').replace(/(\d{2})[০-৯](?=\s|$)/gu, '$1')).replace(/[sS]\)/g, '5)').replace(/[oO]\)/g, '0)'),
+  };
+}
+
+function examInfo(lines: string[]): OcrExamInfo {
+  const all = lines.join('\n');
+  const pick = (re: RegExp) => re.exec(all)?.[1]?.trim() ?? '';
+  return {
+    title: pick(/((?:recruitment|written|preliminary)[^\n]*?(?:test|exam(?:ination)?)\s*\d{4})/i),
+    post: pick(/post\s*[:：]\s*([^\n]*?)(?:\s*[-–•·]\s*job\b|$)/im),
+    jobId: pick(/job\s*id\s*[-:：]?\s*([0-9]{3,})/i),
+    marks: pick(/marks?\s*[:：]\s*(\d+)/i),
+    time: pick(/time\s*[:：]\s*([^\n|]*?hours?)/i),
+  };
+}
+
+/** Govt IT Exam papers: pages in order, each as rows with the page width (for the marks column). */
+export function extractGovtIt(pages: { rows: OcrRow[]; width: number }[]): ExtractResult {
+  const questions: OcrQuestion[] = [];
+  const header: string[] = [];
+  let current: OcrQuestion | null = null;
+  let section = '';
+  let lastNumber = 0;
+
+  // Rows since the current question started, so a number read beside its second line still names it.
+  let rowsIn = 0;
+  const start = (number: string, text: string, marks: string) => {
+    current = { id: newId(), number, text, marks, section };
+    questions.push(current);
+    if (number) lastNumber = numberValue(number);
+    rowsIn = 0;
+  };
+  // Numbers run in order, so a question whose number was misread ("3." for 8) or cut off takes the next one.
+  const next = () => (lastNumber ? String(lastNumber + 1) : '');
+
+  for (const page of pages) {
+    const column = marksColumn(page.rows, page.width);
+    for (const row of page.rows) {
+      if (NOISE.test(row.text.trim())) continue;
+      const { text: raw, marks } = splitMarks(row, page.width, column);
+      const text = tidy(raw);
+      const q = current as OcrQuestion | null;
+      rowsIn++;
+      if (!text) {
+        if (q && marks && !q.marks) q.marks = marks;
+        continue;
+      }
+      if (HEADING.test(text) && !NUMBER.test(text)) {
+        section = text;
+        current = null;
+        continue;
+      }
+      const numbered = NUMBER.exec(text);
+      const bare = !numbered && BARE_NUMBER.exec(text);
+      // A question number has a Latin digit; a Bangla digit alone is more often a misread part label ("b." → "৮").
+      let match = [numbered, bare].find((m) => m && /[0-9]/.test(m[1])) ?? null;
+      // Papers end question numbers with "." and part labels with ")": "4)" with no marks is a misread "g)".
+      if (match && match === numbered && /^\s*\S+?\s*\)/u.test(text) && !marks) match = null;
+      // A number starts a question when it follows the last one (or is the first seen), so "2 bits" in a
+      // sentence does not. A number with its own marks always does.
+      if (match) {
+        const value = numberValue(match[1]);
+        const rest = tidy(match[2]);
+        if (q && q.number && value === numberValue(q.number) && rowsIn <= 2 && !marks) {
+          // The question's own number again, read beside its second line.
+          q.text = `${q.text} ${rest}`;
+          continue;
+        }
+        const follows = lastNumber === 0 ? value <= 30 : value === lastNumber + 1 || (value === lastNumber && /[a-z]$/.test(match[1]));
+        if (follows && q && !q.number && q.marks && rowsIn <= 2 && !marks) {
+          // The number sat beside the question's second line; the first (with the marks) started it.
+          q.number = match[1];
+          lastNumber = value;
+          q.text = `${q.text} ${rest}`;
+          continue;
+        }
+        if (follows || (marks && value > lastNumber && value <= lastNumber + 3)) {
+          start(match[1], rest, marks);
+          continue;
+        }
+        if (marks) {
+          start(next(), rest, marks);
+          continue;
+        }
+      }
+      // Before the first numbered question, the paper's header; but a row with marks there is a question whose
+      // number the scan cut off ("rite an Essay in Bangla: …  10").
+      if (!q && !questions.length && !marks) {
+        header.push(text);
+        continue;
+      }
+      if (marks && (!q || q.marks) && !PART.test(text)) {
+        start(next(), text, marks);
+        continue;
+      }
+      if (!q) {
+        start('', text, marks);
+        continue;
+      }
+      // Parts start their own line; anything else continues the line above.
+      q.text = q.text ? `${q.text}${PART.test(text) ? '\n' : ' '}${text}` : text;
+      if (marks && !q.marks) q.marks = marks;
+    }
+  }
+  // Questions before the first numbered one whose numbers the scan cut off: when they fill the gap exactly, 1, 2…
+  const first = questions.findIndex((x) => x.number);
+  if (first > 0 && numberValue(questions[first].number) === first + 1) {
+    questions.slice(0, first).forEach((x, i) => { x.number = String(i + 1); });
+  }
+  for (const x of questions) x.text = x.text.replace(/\s+(?:\d{1,3}[°*·•'`’]|[°*·•])$/u, '').trim();
+  return { info: examInfo(header), questions };
+}
+
+export function extract(profile: OcrProfile, pages: { rows: OcrRow[]; width: number }[]): ExtractResult {
+  switch (profile) {
+    case 'govt-it':
+      return extractGovtIt(pages);
+  }
+}
+
+/** Questions as Govt IT written markup for the Add questions page; answers are still to be written. */
+export function toMarkup(className: string, questions: OcrQuestion[]) {
+  const lines = [`@class: ${className}`, '@type: লিখিত', ''];
+  questions.forEach((q, i) => {
+    const number = /^\d+$/.test(q.number) ? q.number : String(i + 1);
+    const [first, ...rest] = q.text.trim().split('\n');
+    lines.push(`${number}. ${first}`, ...rest, '');
+  });
+  return lines.join('\n');
+}

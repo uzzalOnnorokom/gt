@@ -1229,6 +1229,26 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .markup-actions { flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem; }
 .markup-rules { margin: 0 0 0.75rem; }
 .markup-rules summary { cursor: pointer; color: var(--primary); font-size: 0.9rem; }
+/* OCR tab */
+.ocr-input { padding: 1rem 1.1rem; display: grid; gap: 0.75rem; margin-bottom: 1rem; }
+.ocr-input-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.ocr-drop { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 1rem; border: 2px dashed var(--border); border-radius: var(--radius); }
+.ocr-photos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.75rem; }
+.ocr-photo { display: grid; gap: 0.35rem; }
+.ocr-photo img { width: 100%; height: 180px; object-fit: contain; background: var(--surface-2); border-radius: 8px; transition: transform 0.2s; }
+.ocr-photo-tools { display: flex; align-items: center; justify-content: space-between; gap: 0.25rem; }
+.ocr-progress { align-self: center; }
+.ocr-batches { margin: 0 0 0.75rem; }
+.ocr-batches select { flex: 1 1 16rem; min-width: 0; }
+.ocr-info { padding: 1rem 1.1rem; display: grid; gap: 0.5rem; margin-bottom: 0.75rem; }
+.ocr-info p { margin: 0; }
+.ocr-questions { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.6rem; }
+.ocr-question { padding: 0.75rem 0.9rem; display: grid; gap: 0.4rem; }
+.ocr-question-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.ocr-number { display: inline-flex; align-items: center; gap: 0.3rem; }
+.ocr-number input { width: 3.5rem; }
+.ocr-section { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ocr-text { width: 100%; box-sizing: border-box; font: inherit; line-height: 1.5; resize: vertical; }
 .markup-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0 0 0.75rem; }
 .markup-kind small { flex-basis: 100%; }
 .draft-type-filter { margin: 0 0 0.75rem; }
