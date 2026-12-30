@@ -6,11 +6,11 @@ import { useConfirm } from '../confirm';
 import { useI18n } from '../i18n';
 import { navigate } from '../router';
 
-// Concept series (migration 0018): concepts read in a set order. Everyone reads them under Practice
-// (#/concepts/series/<id>); the Series menu, given with the Concept menu, makes and orders them (#/bank/series/...).
+// Concept series (migration 0018): concepts read in a set order. Everyone reads them in Practice → Series
+// (#/series/<id>); the bank's Series menu, given with the Concept menu, makes and orders them (#/bank/series/...).
 
 const base = (canEdit: boolean) => (canEdit ? '/bank/concepts' : '/concepts');
-const seriesBase = (canEdit: boolean) => (canEdit ? '/bank/series' : '/concepts/series');
+const seriesBase = (canEdit: boolean) => (canEdit ? '/bank/series' : '/series');
 
 /** A concept's link when read inside a series, so its page shows previous and next. */
 export const inSeries = (canEdit: boolean, conceptId: number, seriesId: number) =>
@@ -44,21 +44,8 @@ function SeriesCards({ series, canEdit }: { series: ConceptSeriesSummary[]; canE
   );
 }
 
-/** The series at the top of the students' concept list. Nothing shows while there are none. */
-export function SeriesStrip({ classId }: { classId: number | null }) {
-  const { t } = useI18n();
-  const { data: series } = useLoad(() => api.concepts.series(classId), [classId]);
-  if (!series || series.length === 0) return null;
-  return (
-    <section className="series-strip">
-      <div className="series-strip-head"><h2>{t('seriesHeading')}</h2></div>
-      <SeriesCards series={series} canEdit={false} />
-    </section>
-  );
-}
-
-/** The Series menu: every series, by class, and a new one. */
-export function SeriesListPage() {
+/** Every series, by class: for reading under Practice, or in the bank's Series menu with a new one. */
+export function SeriesListPage({ canEdit }: { canEdit: boolean }) {
   const { t } = useI18n();
   const [classId, setClassId] = useState(0);
   const { data: classes } = useLoad(api.bank.classes);
@@ -68,11 +55,13 @@ export function SeriesListPage() {
       <div className="page-head">
         <div>
           <h1>{t('navSeries')}</h1>
-          <p className="muted small">{t('seriesMenuHint')}</p>
+          <p className="muted small">{t(canEdit ? 'seriesMenuHint' : 'seriesLearnHint')}</p>
         </div>
-        <div className="actions">
-          <a className="btn primary" href="#/bank/series/new">+ {t('newSeries')}</a>
-        </div>
+        {canEdit && (
+          <div className="actions">
+            <a className="btn primary" href="#/bank/series/new">+ {t('newSeries')}</a>
+          </div>
+        )}
       </div>
       {classes && classes.length > 1 && (
         <div className="card concept-filters">
@@ -84,7 +73,7 @@ export function SeriesListPage() {
       )}
       {error ? <LoadError onRetry={reload} /> : !series ? <Loading />
         : series.length === 0 ? <div className="empty"><p>{t('noSeries')}</p></div>
-        : <SeriesCards series={series} canEdit />}
+        : <SeriesCards series={series} canEdit={canEdit} />}
     </section>
   );
 }
@@ -132,7 +121,7 @@ export function SeriesPage({ seriesId, canEdit }: { seriesId: number; canEdit: b
 
   return (
     <section className="series-page">
-      <a className="back-link" href={`#${canEdit ? '/bank/series' : '/concepts'}`}>← {t('backToList')}</a>
+      <a className="back-link" href={`#${seriesBase(canEdit)}`}>← {t('backToList')}</a>
       <div className="page-head">
         <div className="title-line">
           <h1>{series.title}</h1>

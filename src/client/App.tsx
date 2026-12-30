@@ -45,6 +45,7 @@ const MENU: { label: TextKey; adminOnly?: boolean; bank?: boolean; items: MenuIt
       { key: 'progress', label: 'navProgress', href: '#/progress', icon: '📊' },
       { key: 'report', label: 'navReport', href: '#/report', icon: '📋' },
       { key: 'learn', label: 'navLearn', href: '#/concepts', icon: '💡' },
+      { key: 'learn-series', label: 'navSeries', href: '#/series', icon: '🗂️' },
     ],
   },
   {
@@ -85,7 +86,8 @@ function activeMenu([section, sub]: string[]) {
   if (section === 'bank') return sub === 'imports' ? 'add' : sub ?? 'questions';
   if (section === 'admin') return sub;
   if (section === 'history' || section === 'progress' || section === 'report') return section;
-  if (section === 'concepts') return 'learn';
+  if (section === 'concepts') return sub === 'series' ? 'learn-series' : 'learn';
+  if (section === 'series') return 'learn-series';
   return 'exams';
 }
 
@@ -107,7 +109,7 @@ function renderPage({ path, query }: Route, user: User) {
       if (b === 'new') return <SeriesFormPage key="new" />;
       if (b && c === 'edit') return <SeriesFormPage key={b} seriesId={Number(b)} />;
       if (b) return <SeriesPage key={b} seriesId={Number(b)} canEdit />;
-      return <SeriesListPage />;
+      return <SeriesListPage canEdit />;
     }
     if (a === 'concepts') {
       if (b === 'new') return <ConceptFormPage key="new" />;
@@ -139,7 +141,10 @@ function renderPage({ path, query }: Route, user: User) {
       return <AttemptPage key={a} attemptId={Number(a)} isAdmin={user.isAdmin} />;
     case 'history':
       return <HistoryPage query={query} isAdmin={user.isAdmin} />;
+    case 'series':
+      return a ? <SeriesPage key={a} seriesId={Number(a)} canEdit={false} /> : <SeriesListPage canEdit={false} />;
     case 'concepts':
+      // The old address of a series, from before Series had its own menu.
       if (a === 'series' && b) return <SeriesPage key={b} seriesId={Number(b)} canEdit={false} />;
       return a
         ? <ConceptPage key={`${a}-${query.get('series')}`} conceptId={Number(a)} canEdit={false} canSeeQuestions={false}

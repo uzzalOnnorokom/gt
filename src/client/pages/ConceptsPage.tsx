@@ -11,7 +11,7 @@ import { findMarkup } from '../markup';
 import { brokenMath, InlineText, QuestionText } from '../questionText';
 import { href, navigate } from '../router';
 import { MarkupWarning } from './bank/QuestionFormPage';
-import { ConceptSeriesNav, SeriesBar, SeriesStrip } from './ConceptSeries';
+import { ConceptSeriesNav, SeriesBar } from './ConceptSeries';
 
 // Concepts: everyone reads them under Practice (#/concepts); the Concept menu edits them (#/bank/concepts).
 // The same list and page serve both, with canEdit adding the editing tools.
@@ -76,7 +76,6 @@ export function ConceptsPage({ query, canEdit }: { query: URLSearchParams; canEd
           {page && <span className="muted small toolbar-count">{t('conceptsCount', { n: page.total })}</span>}
         </form>
       </div>
-      {!canEdit && !query.get('search') && <SeriesStrip classId={placement.classId} />}
       {error ? <LoadError onRetry={reload} /> : !page ? <Loading /> : page.items.length === 0 ? (
         <div className="empty"><p>{t('noConcepts')}</p></div>
       ) : (
