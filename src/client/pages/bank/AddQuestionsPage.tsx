@@ -6,7 +6,7 @@ import { MultiSelect, type Placement, PlacementSelect } from '../../components';
 import { useConfirm } from '../../confirm';
 import { useI18n } from '../../i18n';
 import { findMarkupIssues } from '../../markup';
-import { guideWithNames, MARKUP_GUIDE } from '../../markupGuide';
+import { guideFor, type GuideKind, guideWithNames } from '../../markupGuide';
 import { brokenMath, InlineText, QuestionText } from '../../questionText';
 import { type MarkupWarning, parseMarkup, toMarkup } from '../../questionMarkup';
 import { navigate } from '../../router';
@@ -108,6 +108,29 @@ const SAMPLE = `@class: Class 11
 ব্যাখ্যা: ডেবিট আর ক্রেডিটের যোগফল সমান হলে হিসাব গাণিতিকভাবে শুদ্ধ ধরা হয়।
 `;
 
+// The kind of question the markup tab is for: it picks the guide copied for the AI tool and how the text is read.
+const KIND_KEY = 'examghor.addq.kind';
+function savedKind(): GuideKind {
+  try {
+    return localStorage.getItem(KIND_KEY) === 'written' ? 'written' : 'mcq';
+  } catch {
+    return 'mcq';
+  }
+}
+
+const WRITTEN_SAMPLE = `@class: Class 11
+@subject: হিসাববিজ্ঞান ১ম পত্র
+@chapter: ৪র্থ অধ্যায়: রেওয়ামিল (Trial Balance)
+@type: লিখিত
+
+১. রেওয়ামিল কেন তৈরি করা হয়?
+উত্তর:
+রেওয়ামিল তৈরির প্রধান উদ্দেশ্যগুলো হলো:
+- খতিয়ানের গাণিতিক শুদ্ধতা যাচাই করা
+- চূড়ান্ত হিসাব তৈরির ভিত্তি পাওয়া
+ব্যাখ্যা: ডেবিট আর ক্রেডিটের যোগফল সমান হলে হিসাব গাণিতিকভাবে শুদ্ধ ধরা হয়।
+`;
+
 function MarkupTab({ text, onText, classes, topics, onToForm, formEmpty }: {
   text: string;
   onText: (text: string) => void;
@@ -121,9 +144,21 @@ function MarkupTab({ text, onText, classes, topics, onToForm, formEmpty }: {
   const area = useRef<HTMLTextAreaElement>(null);
   const [preview, setPreview] = useState<{ id: number; drafts: Draft[]; stray: number[] } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [kind, setKind] = useState<GuideKind>(savedKind);
+  const chooseKind = (next: GuideKind) => {
+    setKind(next);
+    setPreview(null);
+    try {
+      localStorage.setItem(KIND_KEY, next);
+    } catch {
+      // The choice still holds on this page.
+    }
+  };
+  const parse = () => parseMarkup(text, kind === 'written' ? { type: 'written' } : {});
+  const sample = kind === 'written' ? WRITTEN_SAMPLE : SAMPLE;
 
   const show = () => {
-    const parsed = parseMarkup(text);
+    const parsed = parse();
     setPreview({
       id: Date.now(),
       drafts: parsed.questions.map((q) => ({ rowNumber: q.rowNumber, line: q.line, cells: q.cells, warnings: q.warnings })),
@@ -143,7 +178,7 @@ function MarkupTab({ text, onText, classes, topics, onToForm, formEmpty }: {
 
   const copyGuide = async () => {
     try {
-      await navigator.clipboard.writeText(guideWithNames(classes, topics));
+      await navigator.clipboard.writeText(guideWithNames(classes, topics, kind));
       setCopied(true);
       setTimeout(() => setCopied(false), 4000);
     } catch {
@@ -153,14 +188,25 @@ function MarkupTab({ text, onText, classes, topics, onToForm, formEmpty }: {
 
   const toForm = async () => {
     if (!formEmpty && !await ask({ message: t('replaceConfirm', { v: t('addTabForm') }) })) return;
-    onToForm(formFromDrafts(parseMarkup(text).questions.map((q) => q.cells), classes, topics));
+    onToForm(formFromDrafts(parse().questions.map((q) => q.cells), classes, topics));
   };
 
   return (
     <div className="markup-tab">
+      <div className="markup-kind">
+        <span className="muted small">{t('markupKind')}</span>
+        <div className="segmented">
+          {(['mcq', 'written'] as const).map((k) => (
+            <button key={k} type="button" className={kind === k ? 'on' : ''} onClick={() => chooseKind(k)}>
+              {t(k === 'mcq' ? 'typeMcq' : 'typeWritten')}
+            </button>
+          ))}
+        </div>
+        <small className="muted">{t(kind === 'mcq' ? 'markupKindMcqHint' : 'markupKindWrittenHint')}</small>
+      </div>
       <div className="toolbar markup-actions">
-        <button type="button" className="btn small" onClick={copyGuide}>{t('markupCopyGuide')}</button>
-        {!text.trim() && <button type="button" className="btn ghost small" onClick={() => onText(SAMPLE)}>{t('markupSample')}</button>}
+        <button type="button" className="btn small" onClick={copyGuide}>{t(kind === 'mcq' ? 'markupCopyGuideMcq' : 'markupCopyGuideWritten')}</button>
+        {!text.trim() && <button type="button" className="btn ghost small" onClick={() => onText(sample)}>{t('markupSample')}</button>}
         {text.trim() && <button type="button" className="btn ghost small" onClick={toForm}>{t('markupToForm')}</button>}
         {text.trim() && (
           <button type="button" className="btn ghost small danger"
@@ -173,12 +219,14 @@ function MarkupTab({ text, onText, classes, topics, onToForm, formEmpty }: {
       <details className="markup-rules">
         <summary>{t('markupRules')}</summary>
         <div className="guide-copy">
-          <button type="button" className="btn small" onClick={copyGuide}>{copied ? t('guideCopiedShort') : t('markupCopyGuide')}</button>
+          <button type="button" className="btn small" onClick={copyGuide}>
+            {copied ? t('guideCopiedShort') : t(kind === 'mcq' ? 'markupCopyGuideMcq' : 'markupCopyGuideWritten')}
+          </button>
         </div>
-        <pre>{MARKUP_GUIDE}</pre>
+        <pre>{guideFor(kind)}</pre>
       </details>
       <textarea ref={area} className="markup-input" rows={18} spellCheck={false} value={text}
-        placeholder={SAMPLE} onChange={(e) => { onText(e.target.value); setPreview(null); }} />
+        placeholder={sample} onChange={(e) => { onText(e.target.value); setPreview(null); }} />
       <div className="actions">
         <button type="button" className="btn primary" disabled={!text.trim()} onClick={show}>{t('preview')}</button>
       </div>
@@ -448,6 +496,11 @@ function FormTab({ form, onForm, classes, topics, onToMarkup, markupEmpty }: {
 
 type Status = 'ok' | 'duplicate' | 'repeat' | 'bad' | 'saved';
 
+/** A draft is written when it says so, or has no options. */
+const draftIsWritten = (cells: Record<string, string>) =>
+  ['written', 'w', 'লিখিত'].includes((cells.type ?? '').trim().toLowerCase())
+  || (!cells.type && !LATIN.split('').some((l) => cells[`option_${l}`]));
+
 function DraftPreview({ drafts, onGoToLine, onReplace, onSaved }: {
   drafts: Draft[];
   onGoToLine?: (line: number) => void;
@@ -464,6 +517,8 @@ function DraftPreview({ drafts, onGoToLine, onReplace, onSaved }: {
   const [saved, setSaved] = useState<Map<number, number>>(new Map());
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; bad?: boolean; link?: boolean } | null>(null);
+  // Show all drafts, or only the MCQs or the written ones.
+  const [typeFilter, setTypeFilter] = useState<'all' | 'mcq' | 'written'>('all');
 
   // What the server says about each draft, in batches.
   useEffect(() => {
@@ -535,6 +590,9 @@ function DraftPreview({ drafts, onGoToLine, onReplace, onSaved }: {
   };
 
   const label = (cells: Record<string, string>, k: number) => (BANGLA_TEXT.test(cells.question ?? '') ? 'কখগঘঙচছজ' : 'ABCDEFGH')[k];
+  const typeOf = (v: (typeof view)[number]) => (draftIsWritten(v.draft.cells) ? 'written' : 'mcq');
+  const writtenCount = view.filter((v) => typeOf(v) === 'written').length;
+  const shown = typeFilter === 'all' ? view : view.filter((v) => typeOf(v) === typeFilter);
 
   return (
     <div className="draft-preview">
@@ -553,8 +611,18 @@ function DraftPreview({ drafts, onGoToLine, onReplace, onSaved }: {
           {message.link && <a href="#/bank/questions">{t('draftsSeeQuestions')}</a>}
         </div>
       )}
+      {writtenCount > 0 && writtenCount < view.length && (
+        <div className="segmented draft-type-filter">
+          {(['all', 'mcq', 'written'] as const).map((f) => (
+            <button key={f} type="button" className={typeFilter === f ? 'on' : ''} onClick={() => setTypeFilter(f)}>
+              {t(f === 'all' ? 'showAll' : f === 'mcq' ? 'typeMcq' : 'typeWritten')}
+              {' '}({num(f === 'all' ? view.length : f === 'written' ? writtenCount : view.length - writtenCount)})
+            </button>
+          ))}
+        </div>
+      )}
       <ol className="draft-list">
-        {view.map(({ draft, check, markup, math, blockingNotes, status, repeatOf }) => {
+        {shown.map(({ draft, check, markup, math, blockingNotes, status, repeatOf }) => {
           const { cells } = draft;
           const options = LATIN.split('').map((l) => cells[`option_${l}`]).filter(Boolean);
           const tags = (cells.tags ?? '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -573,6 +641,7 @@ function DraftPreview({ drafts, onGoToLine, onReplace, onSaved }: {
                     : status === 'repeat' ? t('draftStatusRepeat', { v: repeatOf! })
                     : t('draftStatusBad')}
                 </span>
+                {draftIsWritten(cells) && <span className="badge written-tag">{t('typeWritten')}</span>}
                 <span className="spacer" />
                 {status === 'ok' && (
                   <label className="check small">

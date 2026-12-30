@@ -107,9 +107,10 @@ const splitTags = (value: string) => value.split(/[,;|]/).map((t) => t.trim()).f
 
 const isWritten = (type: string | undefined) => ['written', 'w', 'লিখিত'].includes((type ?? '').trim().toLowerCase());
 
-export function parseMarkup(text: string): MarkupResult {
+/** type: 'written' reads every question as written unless it says otherwise (the page's Written choice). */
+export function parseMarkup(text: string, options: { type?: 'written' } = {}): MarkupResult {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  const shared: Record<string, string> = {};
+  const shared: Record<string, string> = options.type ? { type: options.type } : {};
   let sharedTags: string[] = [];
   const questions: MarkupQuestion[] = [];
   const strayLines: number[] = [];

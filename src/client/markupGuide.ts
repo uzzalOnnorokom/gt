@@ -136,8 +136,25 @@ Explanation: Multiplication comes first: 5 × 2 + 1 = 11.
 শুধু নিচের তালিকার slug ব্যবহার করবে।
 `;
 
+export type GuideKind = 'mcq' | 'written';
+
+const ONLY_MCQ = 'এই অনুরোধে শুধু MCQ লিখবে: প্রতিটি প্রশ্নে অপশন, "উত্তর:" আর "ব্যাখ্যা:" থাকবে।';
+const ONLY_WRITTEN = 'এই অনুরোধে শুধু লিখিত প্রশ্ন লিখবে, কোনো অপশন দেবে না। শুরুর @class: লাইনগুলোর সাথে @type: লিখিত লাইনটাও লেখো। নিচে ২ক অংশে লিখিত প্রশ্নের নিয়ম আছে; ২ নম্বরের MCQ উদাহরণ শুধু নম্বর, উৎস আর উত্তর-ব্যাখ্যার ধরন দেখানোর জন্য।';
+
+/** The guide for one kind of question: MCQs leave out the written section; written questions are told to use it. */
+export function guideFor(kind: GuideKind) {
+  const title = MARKUP_GUIDE.indexOf('\n\n') + 2;
+  const intro = MARKUP_GUIDE.indexOf('\n\n', title) + 2;
+  const head = MARKUP_GUIDE.slice(0, intro);
+  if (kind === 'written') return `${head}${ONLY_WRITTEN}\n\n${MARKUP_GUIDE.slice(intro)}`;
+  const written = MARKUP_GUIDE.indexOf('## ২ক.');
+  const next = MARKUP_GUIDE.indexOf('## ৩.');
+  return `${head}${ONLY_MCQ}\n\n${MARKUP_GUIDE.slice(intro, written)}${MARKUP_GUIDE.slice(next)}`;
+}
+
 /** The guide with the site's current names, which the copy button puts on the clipboard. */
-export const guideWithNames = (classes: ClassNode[], topics: BankTopic[]) => MARKUP_GUIDE + siteNames(classes, topics);
+export const guideWithNames = (classes: ClassNode[], topics: BankTopic[], kind: GuideKind = 'mcq') =>
+  guideFor(kind) + siteNames(classes, topics);
 
 /** The site's classes, subjects, chapters and tag slugs, for the end of a guide given to an AI tool. */
 export function siteNames(classes: ClassNode[], topics: BankTopic[]) {
