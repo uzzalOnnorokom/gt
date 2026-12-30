@@ -139,8 +139,7 @@ export function OcrTab({ classes, topics, sources, onToMarkup }: {
       };
       setBatches((all) => [next, ...all]);
       setCurrentId(next.id);
-      photos.forEach((p) => URL.revokeObjectURL(p.url));
-      setPhotos([]);
+      // The photos stay, so a part of one can be chosen and read again; ✕ or "Clear photos" removes them.
     } catch (e) {
       console.error('OCR failed', e);
       setError(t('ocrFailed'));
@@ -198,6 +197,9 @@ export function OcrTab({ classes, topics, sources, onToMarkup }: {
         </div>
         {pasteNote && <div className="notice info small">{pasteNote}</div>}
         {photos.length > 0 && (
+          <div className="notice info small ocr-part-tip">{t('ocrPartTip')}</div>
+        )}
+        {photos.length > 0 && (
           <ul className="ocr-photos">
             {photos.map((p, i) => (
               <li key={p.id} className="ocr-photo">
@@ -207,7 +209,9 @@ export function OcrTab({ classes, topics, sources, onToMarkup }: {
                   {p.crop && <span className="badge ocr-part-badge">{t('ocrPartChosen')}</span>}
                 </button>
                 <div className="ocr-photo-tools">
-                  <button type="button" className="btn ghost small" title={t('ocrSelectPart')} onClick={() => setEditing(p.id)}>✂</button>
+                  <button type="button" className="btn small ocr-part-button" onClick={() => setEditing(p.id)}>
+                    ✂ {p.crop ? t('ocrChangePart') : t('ocrChoosePart')}
+                  </button>
                   <button type="button" className="btn ghost small" aria-label={t('ocrRotate')} title={t('ocrRotate')}
                     onClick={() => setPhoto(p.id, { rotate: ((p.rotate + 90) % 360) as Photo['rotate'], crop: null, preview: null })}>↻</button>
                   <button type="button" className="btn ghost small" title={t('ocrAnotherPart')}
@@ -229,6 +233,11 @@ export function OcrTab({ classes, topics, sources, onToMarkup }: {
           <button type="button" className="btn primary" disabled={!photos.length || !!progress} onClick={run}>
             {t('ocrRun', { n: num(photos.length) })}
           </button>
+          {photos.length > 0 && !progress && (
+            <button type="button" className="btn ghost" onClick={() => { photos.forEach((p) => URL.revokeObjectURL(p.url)); setPhotos([]); }}>
+              {t('ocrClearPhotos')}
+            </button>
+          )}
           {progress && <span className="muted small ocr-progress">{progress}</span>}
         </div>
         {error && <div className="notice error">{error}</div>}
