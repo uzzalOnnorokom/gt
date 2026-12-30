@@ -18,7 +18,8 @@ import { navigate } from '../../router';
 type Draft = { rowNumber: number; line?: number; cells: Record<string, string>; warnings: MarkupWarning[] };
 
 const MARKUP_KEY = 'examghor.addq.markup';
-const FORM_KEY = 'examghor.addq.form';
+// v2: older drafts kept cards of questions already in the bank.
+const FORM_KEY = 'examghor.addq.form.v2';
 const CHECK_BATCH = 50;
 const SAVE_BATCH = 25;
 const LATIN = 'abcdefgh';
@@ -60,7 +61,7 @@ export function AddQuestionsPage({ query }: { query: URLSearchParams }) {
   // Source exams go into the Govt IT guide; the page works without them.
   const { data, error, reload } = useLoad(() => Promise.all([api.bank.classes(), api.bank.topics(), api.bank.sources().catch(() => [])]));
   const [markup, setMarkup] = useState(() => stored(MARKUP_KEY, ''));
-  const [form, setForm] = useState<FormState>(() => stored(FORM_KEY, emptyForm()));
+  const [form, setForm] = useState<FormState>(() => { const f = stored(FORM_KEY, emptyForm()); return { ...f, cards: withCard(f.cards) }; });
   useEffect(() => store(MARKUP_KEY, markup), [markup]);
   useEffect(() => store(FORM_KEY, form), [form]);
 
@@ -79,7 +80,7 @@ export function AddQuestionsPage({ query }: { query: URLSearchParams }) {
       <AddTabs active={tab} />
       {tab === 'markup'
         ? <MarkupTab text={markup} onText={setMarkup} classes={classes} topics={topics} sources={sources}
-            onToForm={(next) => { setForm(next); navigate('/bank/add', { tab: 'form' }); }} formEmpty={!form.cards.length} />
+            onToForm={(next) => { setForm(next); navigate('/bank/add', { tab: 'form' }); }} formEmpty={formBlank(form)} />
         : <FormTab form={form} onForm={setForm} classes={classes} topics={topics}
             onToMarkup={(text) => { setMarkup(text); navigate('/bank/add'); }} markupEmpty={!markup.trim()} />}
     </section>
@@ -318,7 +319,11 @@ const newCard = (): FormCard => ({
   id: newId(), type: 'mcq', prompt: '', options: ['', '', '', ''], correct: -1, answer: '', explanation: '',
   tagIds: [], chapterId: null, more: false,
 });
-const emptyForm = (): FormState => ({ placement: { classId: null, subjectId: null, chapterId: null }, tagIds: [], cards: [] });
+// The form always shows at least one question; "+" adds more.
+const withCard = (cards: FormCard[]) => (cards.length ? cards : [newCard()]);
+const emptyForm = (): FormState => ({ placement: { classId: null, subjectId: null, chapterId: null }, tagIds: [], cards: [newCard()] });
+const cardBlank = (c: FormCard) => !c.prompt.trim() && !c.answer.trim() && !c.explanation.trim() && c.options.every((o) => !o.trim());
+const formBlank = (form: FormState) => form.cards.every(cardBlank);
 
 /** The form's questions as rows of cells, the same as markup gives. */
 function formDrafts(form: FormState, classes: ClassNode[], topics: BankTopic[]): Draft[] {
@@ -360,7 +365,7 @@ function formFromDrafts(rows: Record<string, string>[], classes: ClassNode[], to
   return {
     placement: { classId: klass?.id ?? null, subjectId: subject?.id ?? null, chapterId: topChapter },
     tagIds: [],
-    cards: rows.map((r) => {
+    cards: withCard(rows.map((r) => {
       const options = LATIN.split('').map((l) => r[`option_${l}`]).filter((o): o is string => Boolean(o));
       const chapter = chapterOf(r.chapter);
       return {
@@ -374,7 +379,7 @@ function formFromDrafts(rows: Record<string, string>[], classes: ClassNode[], to
         tagIds: tagIds(r.tags),
         chapterId: chapter !== topChapter ? chapter : null,
       };
-    }),
+    })),
   };
 }
 
@@ -432,7 +437,6 @@ function FormTab({ form, onForm, classes, topics, onToMarkup, markupEmpty }: {
           selected={form.tagIds} onChange={(tagIds) => change({ ...form, tagIds })} />
       </div>
 
-      {form.cards.length === 0 && <div className="empty"><p>{t('formEmpty')}</p></div>}
       <ol className="form-cards">
         {form.cards.map((card, index) => (
           <li key={card.id} className="card form-question"
@@ -450,7 +454,7 @@ function FormTab({ form, onForm, classes, topics, onToMarkup, markupEmpty }: {
                 onClick={() => change({ ...form, cards: [...form.cards.slice(0, index + 1), { ...card, id: newId() }, ...form.cards.slice(index + 1)] })}>
                 {t('formDuplicate')}
               </button>
-              <button type="button" className="btn ghost small danger" onClick={() => change({ ...form, cards: form.cards.filter((c) => c.id !== card.id) })}>
+              <button type="button" className="btn ghost small danger" onClick={() => change({ ...form, cards: withCard(form.cards.filter((c) => c.id !== card.id)) })}>
                 {t('formRemove')}
               </button>
             </div>
@@ -521,21 +525,21 @@ function FormTab({ form, onForm, classes, topics, onToMarkup, markupEmpty }: {
         <button type="button" className="btn" onClick={() => addCard()}>{t('formAddQuestion')}</button>
         <span className="muted small">{t('formKeys')}</span>
         <span className="spacer" />
-        {form.cards.length > 0 && <button type="button" className="btn ghost small" onClick={toMarkupTab}>{t('formToMarkup')}</button>}
-        {form.cards.length > 0 && (
+        {!formBlank(form) && <button type="button" className="btn ghost small" onClick={toMarkupTab}>{t('formToMarkup')}</button>}
+        {!formBlank(form) && (
           <button type="button" className="btn ghost small danger"
-            onClick={async () => { if (await ask({ message: t('markupClearConfirm'), tone: 'danger' })) change({ ...form, cards: [] }); }}>
+            onClick={async () => { if (await ask({ message: t('markupClearConfirm'), tone: 'danger' })) change({ ...form, cards: [newCard()] }); }}>
             {t('markupClear')}
           </button>
         )}
-        <button type="button" className="btn primary" disabled={!form.cards.length}
+        <button type="button" className="btn primary" disabled={formBlank(form)}
           onClick={() => setPreview({ id: Date.now(), drafts: formDrafts(form, classes, topics) })}>
           {t('preview')}
         </button>
       </div>
       {preview && (
         <DraftPreview key={preview.id} drafts={preview.drafts}
-          onSaved={(rowNumbers) => onForm({ ...form, cards: form.cards.filter((_, i) => !rowNumbers.includes(i + 1)) })} />
+          onSaved={(rowNumbers) => onForm({ ...form, cards: withCard(form.cards.filter((_, i) => !rowNumbers.includes(i + 1))) })} />
       )}
     </div>
   );
@@ -632,7 +636,8 @@ function DraftPreview({ drafts, onGoToLine, onReplace, onSaved }: {
         setSaved(new Map(done));
       }
       setMessage({ text: t('draftsSaved', { n: done.size - saved.size }), link: true });
-      onSaved?.([...done.keys()]);
+      // Questions already in the bank are dropped along with the saved ones.
+      onSaved?.([...done.keys(), ...view.filter((v) => v.status === 'duplicate').map((v) => v.draft.rowNumber)]);
     } catch {
       setMessage({ text: t('draftsSaveFailed', { n: done.size - saved.size }), bad: true });
     }
