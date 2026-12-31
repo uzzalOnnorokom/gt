@@ -346,6 +346,8 @@ export type SyncPage = {
   deleted: Record<SyncTable, number[]>;
   /** The create-exam presets, sent only with the first page (after = 0). */
   presets: Record<string, unknown>[] | null;
+  /** The classes the rows were picked for, in order, or null for every class. Absent from an older server. */
+  scope?: number[] | null;
 };
 
 /** The admin's view of the app sync (GET /api/sync/status). pending counts changed rows not yet published. */

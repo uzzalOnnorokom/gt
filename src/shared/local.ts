@@ -19,7 +19,8 @@ export type LocalMessage =
 
 export type LocalResponse = { status: number; body: string };
 
-export type SyncState = { seq: number; syncedAt: string | null; questions: number };
+// restart: the phone's classes changed and the feed is to be read again from the start (src/local/sync.ts).
+export type SyncState = { seq: number; syncedAt: string | null; questions: number; restart?: boolean };
 
 // waitingResults: this user's finished attempts the site does not have yet, whatever the upload rule.
 export type LocalState = SyncState & { persistent: boolean; waitingResults: number };

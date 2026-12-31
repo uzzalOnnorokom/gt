@@ -132,9 +132,11 @@ export async function syncLocal(fetchPage: (after: number) => Promise<SyncPage>,
   let state = await localState();
   for (;;) {
     const page = await fetchPage(state.seq);
-    state = { ...state, ...(await call<SyncState>({ type: 'sync', page })) };
+    const applied = await call<SyncState>({ type: 'sync', page });
+    state = { ...state, ...applied, restart: undefined };
     onPage?.(state);
-    if (!page.more) return state;
+    // The user's classes changed: the feed is read again from the start (state.seq is back at 0).
+    if (!page.more && !applied.restart) return state;
   }
 }
 

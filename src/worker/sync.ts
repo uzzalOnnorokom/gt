@@ -1,12 +1,15 @@
 import { Hono } from 'hono';
 import type { OfflineLogin, SyncLinkTable, SyncPage, SyncStatus, SyncTable } from '../shared/types';
 import { SYNC_TABLES } from '../shared/types';
-import { type AppEnv, adminEmails, d1Time, isoTime, requireAdmin, requireUser } from './session';
+import { type AppEnv, adminEmails, classScope, d1Time, isoTime, requireAdmin, requireUser } from './session';
 
 // The change feed for the Android app's local database (migration 0009).
 // The app sends the highest seq it has applied and gets the rows changed after it, oldest first.
 // Reading is cheap on D1: the seq range uses its unique index, and only the changed rows are read.
-// Every signed-in user may read it, because the app keeps the whole bank, answers included, offline.
+// Each user gets only the classes they may see (classScope: every class for admins and users given none): rows of
+// other classes come as deletes, so a question moved to another class leaves the phone, and every page names the
+// classes it was made for (scope), so a phone whose user lost a class removes it, and one that gained a class
+// downloads it from the start (src/local/sync.ts).
 // Students read only up to the latest seq an admin has published (migration 0010); admins read it all.
 // A student whose updates an admin holds reads only up to the seq published when the hold began (migration 0015).
 export const sync = new Hono<AppEnv>();
@@ -29,6 +32,17 @@ const COLUMNS: Record<SyncTable, string> = {
              class_id, subject_id, chapter_id, archived_at, updated_at`,
   concept: 'id, title, body, class_id, subject_id, chapter_id, created_at, updated_at',
   concept_series: 'id, title, description, class_id, created_at, updated_at',
+};
+
+// Which rows of each table belong to the classes in ?2 (a JSON list): tables of no class (tags, source exams) all do.
+const IN_SCOPE: Partial<Record<SyncTable, string>> = {
+  class: 'id IN (SELECT value FROM json_each(?2))',
+  subject: 'class_id IN (SELECT value FROM json_each(?2))',
+  chapter: 'subject_id IN (SELECT id FROM subject WHERE class_id IN (SELECT value FROM json_each(?2)))',
+  subject_topic: 'subject_id IN (SELECT id FROM subject WHERE class_id IN (SELECT value FROM json_each(?2)))',
+  question: 'class_id IN (SELECT value FROM json_each(?2))',
+  concept: 'class_id IN (SELECT value FROM json_each(?2))',
+  concept_series: 'class_id IN (SELECT value FROM json_each(?2))',
 };
 
 // A question's, a concept's and a series' link rows travel with it: the app replaces all of them for each changed one.
@@ -63,13 +77,17 @@ sync.get('/changes', async (c) => {
   const deleted = Object.fromEntries(SYNC_TABLES.map((t) => [t, [] as number[]])) as Record<SyncTable, number[]>;
   for (const row of feed.results) (row.op === 'delete' ? deleted : upserts)[row.table_name].push(row.row_id);
 
-  // One batch: the changed rows of each table, then the links of the changed questions and concepts.
+  // One batch: the changed rows of each table (of the user's classes), then the links of the changed questions and
+  // concepts. A changed row the batch leaves out is of another class, and goes to the phone as a delete.
+  const scope = await classScope(c);
   const tables = SYNC_TABLES.filter((t) => upserts[t].length > 0);
   const linkNames = (Object.keys(LINKS) as SyncLinkTable[]).filter((l) => upserts[LINKS[l][1]].length > 0);
   const statements = [
-    ...tables.map((t) => db.prepare(
-      `SELECT ${COLUMNS[t]} FROM ${t} WHERE id IN (SELECT value FROM json_each(?1)) ORDER BY id`,
-    ).bind(JSON.stringify(upserts[t]))),
+    ...tables.map((t) => {
+      const limited = scope !== null && IN_SCOPE[t] !== undefined;
+      const sql = `SELECT ${COLUMNS[t]} FROM ${t} WHERE id IN (SELECT value FROM json_each(?1))${limited ? ` AND ${IN_SCOPE[t]}` : ''} ORDER BY id`;
+      return limited ? db.prepare(sql).bind(JSON.stringify(upserts[t]), scope) : db.prepare(sql).bind(JSON.stringify(upserts[t]));
+    }),
     ...linkNames.map((l) => db.prepare(
       `SELECT ${LINKS[l][0]} FROM ${l} WHERE ${LINKS[l][2]} IN (SELECT value FROM json_each(?1))`,
     ).bind(JSON.stringify(upserts[LINKS[l][1]]))),
@@ -82,10 +100,15 @@ sync.get('/changes', async (c) => {
   const rows = Object.fromEntries(SYNC_TABLES.map((t) => [t, []])) as unknown as SyncPage['rows'];
   tables.forEach((t, i) => {
     rows[t] = results[i].results;
+    const kept = new Set(rows[t].map((r) => r.id as number));
+    for (const id of upserts[t]) if (!kept.has(id)) deleted[t].push(id);
   });
+  // Only the links of rows that went out.
+  const sent = (owner: SyncTable) => new Set(rows[owner].map((r) => r.id as number));
   const links = Object.fromEntries(Object.keys(LINKS).map((l) => [l, []])) as unknown as SyncPage['links'];
   linkNames.forEach((l, i) => {
-    links[l] = results[tables.length + i].results;
+    const owners = sent(LINKS[l][1]);
+    links[l] = results[tables.length + i].results.filter((r) => owners.has(r[LINKS[l][2]] as number));
   });
 
   const last = feed.results[feed.results.length - 1];
@@ -97,6 +120,7 @@ sync.get('/changes', async (c) => {
     links,
     deleted,
     presets: after === 0 ? results[results.length - 1].results : null,
+    scope: scope === null ? null : (JSON.parse(scope) as number[]).sort((a, b) => a - b),
   };
   return c.json(body);
 });

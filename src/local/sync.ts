@@ -4,6 +4,10 @@ import { getMeta, setMeta } from './db';
 import type { SyncState } from '../shared/local';
 
 // Applies pages of the server's change feed (GET /api/sync/changes) to the phone's database.
+// The feed holds only the classes the user may see, and names them (scope). When they change, the phone first
+// removes every class it may no longer have, with its questions, concepts and series and the exams and results taken
+// here in it (results already sent stay on the site); a class gained has older rows the phone never got, so the feed
+// is read again from the start.
 
 // Insert order: question_exam_source refers to question_exam_origin. Deletes go in reverse.
 const LINK_TABLES: SyncLinkTable[] = [
@@ -62,9 +66,82 @@ function deleteRow(db: Database, table: SyncTable, id: number) {
   }
 }
 
+// The classes the phone's rows were downloaded for, as the feed names them: a JSON list, or 'all'. A phone synced
+// before the feed was limited to classes has every class.
+const ALL = 'all';
+
+/** Every row of these classes, and the exams and results taken here in them, gone from the phone. */
+function removeClasses(db: Database, classIds: number[]) {
+  if (!classIds.length) return;
+  const ids = JSON.stringify(classIds);
+  const inClasses = '(SELECT value FROM json_each(?1))';
+  const subjects = `(SELECT id FROM subject WHERE class_id IN ${inClasses})`;
+  const exams = `(SELECT id FROM exam WHERE class_id IN ${inClasses})`;
+  const attempts = `(SELECT id FROM exam_attempt WHERE exam_id IN ${exams})`;
+  const questions = `(SELECT id FROM question WHERE class_id IN ${inClasses})`;
+  const concepts = `(SELECT id FROM concept WHERE class_id IN ${inClasses})`;
+  const series = `(SELECT id FROM concept_series WHERE class_id IN ${inClasses})`;
+  // The order keeps every row's references whole; foreign keys are off only so a stray row elsewhere cannot stop it.
+  const statements = [
+    `DELETE FROM attempt_question WHERE attempt_id IN ${attempts}`,
+    `DELETE FROM local_upload WHERE kind = 'attempt' AND local_id IN ${attempts}`,
+    `DELETE FROM exam_attempt WHERE exam_id IN ${exams}`,
+    ...['exam_question', 'exam_subject_filter', 'exam_chapter_filter', 'exam_topic_filter', 'exam_source_filter']
+      .map((t) => `DELETE FROM ${t} WHERE exam_id IN ${exams}`),
+    `DELETE FROM local_upload WHERE kind = 'exam' AND local_id IN ${exams}`,
+    `DELETE FROM exam WHERE class_id IN ${inClasses}`,
+    `DELETE FROM concept_read WHERE concept_id IN ${concepts}`,
+    `DELETE FROM concept_series_item WHERE series_id IN ${series} OR concept_id IN ${concepts}`,
+    `DELETE FROM concept_question WHERE concept_id IN ${concepts} OR question_id IN ${questions}`,
+    `DELETE FROM concept_topic WHERE concept_id IN ${concepts}`,
+    `DELETE FROM concept_series WHERE class_id IN ${inClasses}`,
+    `DELETE FROM concept WHERE class_id IN ${inClasses}`,
+    ...['question_exam_source', 'question_exam_origin', 'question_unattributed_source', 'question_topic', 'question_subject_topic']
+      .map((t) => `DELETE FROM ${t} WHERE question_id IN ${questions}`),
+    `DELETE FROM question WHERE class_id IN ${inClasses}`,
+    `DELETE FROM subject_topic WHERE subject_id IN ${subjects}`,
+    `DELETE FROM chapter WHERE subject_id IN ${subjects}`,
+    `DELETE FROM subject WHERE class_id IN ${inClasses}`,
+    `DELETE FROM class WHERE id IN ${inClasses}`,
+  ];
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.transaction(() => {
+      for (const sql of statements) run(db, sql, [ids]);
+    });
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+
+/**
+ * Brings the phone to the classes a page was made for: removes the classes it may no longer have, and says whether
+ * the feed must be read again from the start for a class it gained.
+ */
+function followScope(db: Database, page: SyncPage): boolean {
+  if (page.scope === undefined) return false;
+  const now = page.scope === null ? ALL : JSON.stringify(page.scope);
+  const stored = getMeta(db, 'sync_scope') ?? ALL;
+  if (now === stored) return false;
+  const before = stored === ALL ? null : (JSON.parse(stored) as number[]);
+  const after = page.scope;
+  if (after !== null) {
+    const here = (db.selectValues('SELECT id FROM class') as number[]).map(Number);
+    removeClasses(db, here.filter((id) => !after.includes(id)));
+  }
+  setMeta(db, 'sync_scope', now);
+  // Gained: every class, from a list; or a class the list before did not have.
+  return before !== null && (after === null || after.some((id) => !before.includes(id)));
+}
+
 export function applyPage(db: Database, page: SyncPage): SyncState {
   const seq = Number(getMeta(db, 'sync_seq') ?? 0);
   if (page.after !== seq) throw new Error(`sync page starts at ${page.after}, expected ${seq}`);
+  if (followScope(db, page) && seq > 0) {
+    // Read the feed again from the start; this page is not applied, the next one fetched begins at 0.
+    setMeta(db, 'sync_seq', '0');
+    return { ...syncState(db), restart: true };
+  }
   // The feed is ordered by each row's latest change, so a question can arrive before its renamed chapter
   // or a new topic in a later page. Foreign keys are checked again once the feed is applied (and for deletes).
   db.exec('PRAGMA foreign_keys = OFF');

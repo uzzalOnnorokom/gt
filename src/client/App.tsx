@@ -211,7 +211,22 @@ export function App() {
   // Admins sync their own device from the Sync page, where they also publish.
   useEffect(() => {
     // Opened with an offline code there is no session with the site, so nothing is synced or sent.
-    if (localMode && user && !user.isAdmin && !offlineSession()) startSync();
+    if (!localMode || !user || user.isAdmin || offlineSession()) return;
+    startSync();
+    // Again when the connection comes back or the app comes to the front, at most once a minute: a class the user
+    // lost leaves the phone as soon as it is online (src/local/sync.ts).
+    let last = Date.now();
+    const again = () => {
+      if (!navigator.onLine || document.visibilityState !== 'visible' || Date.now() - last < 60_000) return;
+      last = Date.now();
+      startSync();
+    };
+    window.addEventListener('online', again);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      window.removeEventListener('online', again);
+      document.removeEventListener('visibilitychange', again);
+    };
   }, [user?.id]);
 
   // The app sends finished results the admin allows to the site: on opening and after each submitted attempt.
