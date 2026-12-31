@@ -122,7 +122,7 @@ export function UsersPage() {
                   <td className="small">{menuNames(entry)}</td>
                   <td className="small">{uploadText(entry)}</td>
                   <td className="muted small">
-                    {entry.isAdmin ? t('fromConfig') : `${entry.addedBy ?? '—'} · ${entry.addedAt ? date(entry.addedAt) : ''}`}
+                    {entry.mainAdmin ? t('fromConfig') : `${entry.addedBy ?? '—'} · ${entry.addedAt ? date(entry.addedAt) : ''}`}
                   </td>
                   <td className="row-actions">
                     <a className="btn ghost small" href={userHref(entry.email)}>{t('openUser')}</a>

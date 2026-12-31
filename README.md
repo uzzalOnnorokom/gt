@@ -23,7 +23,7 @@ The Google client must list `http://localhost:8787/auth/google/callback` as an a
 
 ## Who can sign in
 
-Only admins and the emails on the allowed list can sign in. Admins are the emails in `ADMIN_EMAILS`. They are always allowed and cannot be removed from the website.
+Only admins and the emails on the allowed list can sign in. The main admins are the emails in `ADMIN_EMAILS`; they are always allowed and cannot be changed from the website. On a user's page (Admin → Users) an admin can also make any allowed email an admin, or take that back (migration `0023`, `allowed_email.is_admin`, `PUT /api/admin/allowed-emails/<email>/admin`). Such an admin has every right a main admin has, including making other admins; nobody can take away their own admin, and an admin is removed from the list only after they stop being one. A new admin's offline code is removed, since admins open the app with Google.
 
 Admins manage the allowed list under **Admin → Users**: add emails in bulk, see who has signed in, or remove someone. A removed user is signed out on their next request. Their exams and results are kept. Only emails Google has verified count, both for the list and for admins.
 

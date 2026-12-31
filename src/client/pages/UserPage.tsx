@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { type AllowedEmail, BANK_MENUS, type BankMenu, type ClassNode } from '../../shared/types';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
 import { Pagination } from '../components';
 import { useConfirm } from '../confirm';
@@ -54,10 +54,47 @@ export function UserPage({ email, query }: { email: string; query: URLSearchPara
           <p className="muted small">{entry.userName ? t('signedInAs', { name: entry.userName }) : t('notSignedIn')}</p>
         </div>
       </div>
+      <AdminCard entry={entry} onSaved={reload} />
       <SettingsCard key={`${entry.email}-settings`} entry={entry} classes={classes} onSaved={reload} />
       {!entry.isAdmin && <OfflineCodeCard entry={entry} onSaved={reload} />}
       <UploadsCard email={email} query={query} />
     </section>
+  );
+}
+
+/** Making this email an admin, or taking that back. The main admins (ADMIN_EMAILS) stay admins. */
+function AdminCard({ entry, onSaved }: { entry: AllowedEmail; onSaved: () => void }) {
+  const { t } = useI18n();
+  const ask = useConfirm();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const change = async (admin: boolean) => {
+    if (!await ask({ message: t(admin ? 'makeAdminConfirm' : 'removeAdminConfirm', { v: entry.email }), tone: admin ? undefined : 'danger' })) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.admin.setEmailAdmin(entry.email, admin);
+      onSaved();
+    } catch (e) {
+      setError(e instanceof ApiError && e.code === 'self' ? t('removeAdminSelf') : t('genericError'));
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="card sync-card">
+      <h2>{t('adminRole')}</h2>
+      {entry.mainAdmin ? <p className="muted small">{t('mainAdminHint')}</p> : (
+        <>
+          <p className="muted small">{t(entry.isAdmin ? 'isAdminHint' : 'makeAdminHint')}</p>
+          <div className="actions">
+            {entry.isAdmin
+              ? <button type="button" className="btn ghost danger" disabled={busy} onClick={() => change(false)}>{t('removeAdmin')}</button>
+              : <button type="button" className="btn" disabled={busy} onClick={() => change(true)}>{t('makeAdmin')}</button>}
+          </div>
+        </>
+      )}
+      {error && <div className="notice error small">{error}</div>}
+    </div>
   );
 }
 

@@ -70,6 +70,7 @@ export async function sessionUserId(c: Context<AppEnv>): Promise<number | null> 
   return userId;
 }
 
+/** The main admins, from ADMIN_EMAILS; admins made on the Users page are allowed_email.is_admin (migration 0023). */
 export const adminEmails = (env: Env) =>
   env.ADMIN_EMAILS.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 
@@ -94,11 +95,12 @@ export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (userId === null) return c.json({ error: 'unauthorized' }, 401);
   const user = await c.env.DB.prepare(
     `SELECT u.email, EXISTS (SELECT 1 FROM allowed_email AS a WHERE a.email = lower(u.email)) AS allowed,
-            (SELECT json_group_array(m.menu) FROM allowed_email_menu AS m WHERE m.email = lower(u.email)) AS menus_json
+            (SELECT json_group_array(m.menu) FROM allowed_email_menu AS m WHERE m.email = lower(u.email)) AS menus_json,
+            EXISTS (SELECT 1 FROM allowed_email AS a WHERE a.email = lower(u.email) AND a.is_admin = 1) AS made_admin
      FROM app_user AS u WHERE u.id = ?1`,
-  ).bind(userId).first<{ email: string | null; allowed: number; menus_json: string }>();
+  ).bind(userId).first<{ email: string | null; allowed: number; menus_json: string; made_admin: number }>();
   if (!user) return c.json({ error: 'unauthorized' }, 401);
-  const isAdmin = isAdminEmail(c.env, user.email);
+  const isAdmin = isAdminEmail(c.env, user.email) || user.made_admin === 1;
   if (!isAdmin && !user.allowed) {
     endSession(c);
     return c.json({ error: 'not_allowed' }, 401);

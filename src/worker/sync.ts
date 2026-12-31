@@ -139,7 +139,7 @@ sync.get('/offline-logins', async (c) => {
             a.upload_enabled, a.upload_from, a.upload_to
      FROM allowed_email AS a
      JOIN app_user AS u ON u.id = (SELECT min(x.id) FROM app_user AS x WHERE lower(x.email) = a.email)
-     WHERE a.offline_code_hash IS NOT NULL AND a.email NOT IN (SELECT value FROM json_each(?1))`,
+     WHERE a.offline_code_hash IS NOT NULL AND a.is_admin = 0 AND a.email NOT IN (SELECT value FROM json_each(?1))`,
   ).bind(JSON.stringify(admins)).all<any>();
   const logins: OfflineLogin[] = results.map((r) => {
     const classIds: number[] = JSON.parse(r.classes_json);

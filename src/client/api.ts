@@ -289,6 +289,8 @@ export const api = {
       request<void>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/sync-hold`, { held }),
     setEmailMenus: (email: string, menus: BankMenu[]) =>
       request<void>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/menus`, { menus }),
+    setEmailAdmin: (email: string, admin: boolean) =>
+      request<void>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/admin`, { admin }),
     // action 'new' makes a new code and returns it; 'clear' removes the code.
     setOfflineCode: (email: string, action: 'new' | 'clear') =>
       request<{ code: string | null }>('PUT', `/api/admin/allowed-emails/${encodeURIComponent(email)}/offline-code`, { action }),

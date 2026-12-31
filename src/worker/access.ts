@@ -3,7 +3,8 @@ import { type AllowedEmail, BANK_MENUS, type UploadedPage } from '../shared/type
 import { newOfflineCode, newOfflineSalt, offlineCodeHash } from '../shared/offlineCode';
 import { type AppEnv, adminEmails, d1Time, isoTime, requireAdmin, requireUser } from './session';
 
-// Admins manage who may sign in. Admins themselves come from ADMIN_EMAILS and are always allowed.
+// Admins manage who may sign in. The main admins come from ADMIN_EMAILS and are always allowed; an admin may make
+// any allowed email an admin too (allowed_email.is_admin, migration 0023).
 export const access = new Hono<AppEnv>();
 access.use('*', requireUser, requireAdmin);
 
@@ -18,10 +19,10 @@ access.get('/allowed-emails', async (c) => {
             (SELECT u.display_name FROM app_user AS u WHERE lower(u.email) = e.email) AS user_name,
             (SELECT json_group_array(k.class_id) FROM allowed_email_class AS k WHERE k.email = e.email) AS classes_json,
             (SELECT json_group_array(m.menu) FROM allowed_email_menu AS m WHERE m.email = e.email) AS menus_json,
-            e.upload_enabled, e.upload_from, e.upload_to, e.sync_hold_at, e.offline_code
-     FROM (SELECT email, created_at, added_by_user_id, upload_enabled, upload_from, upload_to, sync_hold_at, offline_code
+            e.upload_enabled, e.upload_from, e.upload_to, e.sync_hold_at, e.offline_code, e.is_admin
+     FROM (SELECT email, created_at, added_by_user_id, upload_enabled, upload_from, upload_to, sync_hold_at, offline_code, is_admin
            FROM allowed_email
-           UNION ALL SELECT value, NULL, NULL, 1, NULL, NULL, NULL, NULL FROM json_each(?1)) AS e
+           UNION ALL SELECT value, NULL, NULL, 1, NULL, NULL, NULL, NULL, 1 FROM json_each(?1)) AS e
      LEFT JOIN app_user AS adder ON adder.id = e.added_by_user_id
      ORDER BY e.created_at IS NOT NULL, e.created_at DESC, e.email`,
   ).bind(JSON.stringify(admins)).all<any>();
@@ -31,21 +32,23 @@ access.get('/allowed-emails', async (c) => {
   for (const r of results) {
     if (seen.has(r.email)) continue;
     seen.add(r.email);
+    const isAdmin = admins.includes(r.email) || r.is_admin === 1;
     emails.push({
       email: r.email,
-      isAdmin: admins.includes(r.email),
+      isAdmin,
+      mainAdmin: admins.includes(r.email),
       addedAt: r.created_at && toIso(r.created_at),
       addedBy: r.added_by,
       userName: r.user_name,
       classIds: JSON.parse(r.classes_json),
-      menus: admins.includes(r.email) ? [...BANK_MENUS] : JSON.parse(r.menus_json),
+      menus: isAdmin ? [...BANK_MENUS] : JSON.parse(r.menus_json),
       syncHeldSince: r.sync_hold_at && isoTime(r.sync_hold_at),
       upload: {
         enabled: r.upload_enabled === 1,
         from: r.upload_from && isoTime(r.upload_from),
         to: r.upload_to && isoTime(r.upload_to),
       },
-      offlineCode: admins.includes(r.email) ? null : r.offline_code,
+      offlineCode: isAdmin ? null : r.offline_code,
     });
   }
   return c.json(emails);
@@ -68,9 +71,30 @@ access.post('/allowed-emails', async (c) => {
   return c.json({ added, invalid });
 });
 
+// An admin is taken off the list only after they stop being an admin.
 access.delete('/allowed-emails/:email', async (c) => {
   const email = decodeURIComponent(c.req.param('email')).trim().toLowerCase();
+  const row = await c.env.DB.prepare('SELECT is_admin FROM allowed_email WHERE email = ?1').bind(email).first<{ is_admin: number }>();
+  if (row?.is_admin === 1) return c.json({ error: 'admin' }, 409);
   const { meta } = await c.env.DB.prepare('DELETE FROM allowed_email WHERE email = ?1').bind(email).run();
+  return meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
+});
+
+// Makes an allowed email an admin ({ admin: true }) or takes that back ({ admin: false }). The main admins
+// (ADMIN_EMAILS) cannot be changed here, and nobody takes away their own admin, so the site always has one.
+// A new admin's offline code goes: admins open the app with Google.
+access.put('/allowed-emails/:email/admin', async (c) => {
+  const email = decodeURIComponent(c.req.param('email')).trim().toLowerCase();
+  const body = await c.req.json().catch(() => null);
+  if (typeof body?.admin !== 'boolean') return c.json({ error: 'invalid' }, 400);
+  if (adminEmails(c.env).includes(email)) return c.json({ error: 'main_admin' }, 400);
+  const me = await c.env.DB.prepare('SELECT lower(email) AS email FROM app_user WHERE id = ?1').bind(c.get('userId')).first<{ email: string | null }>();
+  if (!body.admin && me?.email === email) return c.json({ error: 'self' }, 400);
+  const { meta } = await c.env.DB.prepare(
+    body.admin
+      ? 'UPDATE allowed_email SET is_admin = 1, offline_code = NULL, offline_code_salt = NULL, offline_code_hash = NULL WHERE email = ?1'
+      : 'UPDATE allowed_email SET is_admin = 0 WHERE email = ?1',
+  ).bind(email).run();
   return meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
 });
 
@@ -139,7 +163,8 @@ access.put('/allowed-emails/:email/offline-code', async (c) => {
   const email = decodeURIComponent(c.req.param('email')).trim().toLowerCase();
   const body = await c.req.json().catch(() => null);
   if (body?.action !== 'new' && body?.action !== 'clear') return c.json({ error: 'invalid' }, 400);
-  if (adminEmails(c.env).includes(email)) return c.json({ error: 'admin' }, 400);
+  const madeAdmin = await c.env.DB.prepare('SELECT 1 FROM allowed_email WHERE email = ?1 AND is_admin = 1').bind(email).first();
+  if (adminEmails(c.env).includes(email) || madeAdmin) return c.json({ error: 'admin' }, 400);
   const code = body.action === 'new' ? newOfflineCode() : null;
   const salt = code && newOfflineSalt();
   const hash = code && salt && await offlineCodeHash(email, code, salt);

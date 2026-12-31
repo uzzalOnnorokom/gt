@@ -20,10 +20,12 @@ export type User = {
   resultUpload: UploadRule | null;
 };
 
-/** An email that may sign in. Admins come from ADMIN_EMAILS and have no addedAt. */
+/** An email that may sign in. The main admins come from ADMIN_EMAILS and have no addedAt; others may be made admins. */
 export type AllowedEmail = {
   email: string;
   isAdmin: boolean;
+  /** One of ADMIN_EMAILS: always an admin, not changed from the site. */
+  mainAdmin: boolean;
   addedAt: string | null;
   addedBy: string | null;
   // The name of the account that signed in with this email, once someone has.
