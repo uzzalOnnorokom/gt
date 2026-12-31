@@ -148,11 +148,12 @@ const summaryOf = (r: any): PassageSummary => ({
   instruction: r.instruction, marks: r.marks, blankCount: r.blank_count, number: r.number, archived: r.archived_at !== null,
 });
 
-/** A page of passages by the list's filters; archived ones only for the bank, when asked. */
+/** A page of passages by the list's filters (?size= of them, up to 100); archived ones only for the bank, when asked. */
 async function listPage(c: Context<AppEnv>, bank: boolean): Promise<PassageListPage> {
   const q = c.req.query();
   const num = (v: string | undefined) => (v && /^\d+$/.test(v) ? Number(v) : null);
   const page = Math.max(1, num(q.page) ?? 1);
+  const size = Math.min(100, Math.max(1, num(q.size) ?? PAGE_SIZE));
   const where = [
     inScope('p.class_id', '?1'),
     '(?2 IS NULL OR p.class_id = ?2)',
@@ -169,10 +170,10 @@ async function listPage(c: Context<AppEnv>, bank: boolean): Promise<PassageListP
     c.env.DB.prepare(
       `SELECT ${SUMMARY_COLUMNS} ${SUMMARY_FROM} WHERE ${where}
        ORDER BY k.position, s.position, p.chapter_id IS NULL, h.position, h.name, p.number, t.position, p.id LIMIT ?8 OFFSET ?9`,
-    ).bind(...binds, PAGE_SIZE, (page - 1) * PAGE_SIZE),
+    ).bind(...binds, size, (page - 1) * size),
     c.env.DB.prepare(`SELECT count(*) AS n ${SUMMARY_FROM} WHERE ${where}`).bind(...binds),
   ]);
-  return { passages: rows.results.map(summaryOf), total: count.results[0].n, page, pageSize: PAGE_SIZE };
+  return { passages: rows.results.map(summaryOf), total: count.results[0].n, page, pageSize: size };
 }
 
 // The bank

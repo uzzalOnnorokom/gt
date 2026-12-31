@@ -110,7 +110,8 @@ export function SubjectTopicsPage({ query, canEdit }: { query: URLSearchParams; 
         reload();
       }} />}
       {creating && (
-        <NewTopicDialog
+        <NewSubjectChildDialog
+          level="subject-topics"
           classes={classes}
           startClassId={classId}
           startSubjectId={subjectId}
@@ -125,8 +126,9 @@ export function SubjectTopicsPage({ query, canEdit }: { query: URLSearchParams; 
   );
 }
 
-/** Adds a topic: pick the class, then one of its subjects, then name the topic. */
-function NewTopicDialog({ classes, startClassId, startSubjectId, onClose, onSaved }: {
+/** Adds a topic or a chapter: pick the class, then one of its subjects, then name it. Used by the Chapter page too. */
+export function NewSubjectChildDialog({ level, classes, startClassId, startSubjectId, onClose, onSaved }: {
+  level: 'subject-topics' | 'chapters';
   classes: ClassNode[];
   startClassId: number | null;
   startSubjectId: number | null;
@@ -153,7 +155,8 @@ function NewTopicDialog({ classes, startClassId, startSubjectId, onClose, onSave
     setSaving(true);
     setMessage(null);
     try {
-      await api.bank.createSubjectTopic(subjectId, name);
+      if (level === 'chapters') await api.bank.createChapter(subjectId, name);
+      else await api.bank.createSubjectTopic(subjectId, name);
       onSaved();
     } catch (e) {
       setMessage(e instanceof ApiError && e.code === 'duplicate' ? t('duplicateName') : t('invalidForm'));
@@ -162,7 +165,7 @@ function NewTopicDialog({ classes, startClassId, startSubjectId, onClose, onSave
   };
 
   return (
-    <Modal title={t('newSubjectTopic')} onClose={onClose}>
+    <Modal title={t(level === 'chapters' ? 'newChapter' : 'newSubjectTopic')} onClose={onClose}>
       <form className="modal-form" onSubmit={submit}>
         <label className="field">
           <span>{t('className')}</span>
@@ -186,7 +189,7 @@ function NewTopicDialog({ classes, startClassId, startSubjectId, onClose, onSave
         <label className="field">
           <span>{t('name')}</span>
           <input type="text" required maxLength={120} autoFocus value={name} onChange={(e) => setName(e.target.value)} />
-          <small className="muted">{t('topicNameHint')}</small>
+          <small className="muted">{t(level === 'chapters' ? 'chapterNameHint' : 'topicNameHint')}</small>
         </label>
         {message && <div className="notice error">{message}</div>}
         <div className="modal-actions">

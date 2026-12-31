@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ClassNode, PassageCheck, PassageDetail } from '../../../shared/types';
 import { api, ApiError } from '../../api';
 import { LoadError, Loading, useLoad } from '../../common';
-import { Pagination } from '../../components';
+import { PageSizeSelect, Pagination } from '../../components';
 import { useConfirm } from '../../confirm';
 import { useI18n } from '../../i18n';
 import { PASSAGE_SAMPLE, type ParsedPassage, parsePassages, passageGuide, passageToMarkup } from '../../passageMarkup';
@@ -33,35 +33,40 @@ function store(key: string, value: unknown) {
   }
 }
 
+/**
+ * The passage lists' filters, kept in the address: class, subject, chapter, topic and kind. Subject is offered from
+ * the start (every class's, when no class is chosen); chapter and topic belong to one subject, so they wait for it.
+ */
 export function PassageFilters({ classes, query, path }: { classes: ClassNode[]; query: URLSearchParams; path: string }) {
   const { t } = useI18n();
   const set = (change: Record<string, string | number | null>) => navigate(path, { ...Object.fromEntries(query), ...change, page: null });
   const klass = classes.find((k) => k.id === Number(query.get('class')));
-  const subject = klass?.subjects.find((s) => s.id === Number(query.get('subject')));
+  const subjects = (klass ? [klass] : classes).flatMap((k) => k.subjects.map((s) => ({ ...s, classId: k.id, className: k.name })));
+  const subject = subjects.find((s) => s.id === Number(query.get('subject')));
   return (
     <div className="toolbar passage-filters">
       <select aria-label={t('className')} value={klass?.id ?? ''} onChange={(e) => set({ class: e.target.value || null, subject: null, topic: null, chapter: null })}>
         <option value="">{t('allClasses')}</option>
         {classes.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
       </select>
-      {klass && (
-        <select aria-label={t('subjectName')} value={subject?.id ?? ''} onChange={(e) => set({ subject: e.target.value || null, topic: null, chapter: null })}>
-          <option value="">{t('allSubjects')}</option>
-          {klass.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
-      )}
-      {subject && subject.chapters.length > 0 && (
-        <select aria-label={t('chapterName')} value={query.get('chapter') ?? ''} onChange={(e) => set({ chapter: e.target.value || null })}>
-          <option value="">{t('allChapters')}</option>
-          {subject.chapters.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-        </select>
-      )}
-      {subject && subject.topics.length > 0 && (
-        <select aria-label={t('subjectTopics')} value={query.get('topic') ?? ''} onChange={(e) => set({ topic: e.target.value || null })}>
-          <option value="">{t('allTopicsFilter')}</option>
-          {subject.topics.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-        </select>
-      )}
+      <select aria-label={t('subjectName')} value={subject?.id ?? ''}
+        onChange={(e) => {
+          const chosen = subjects.find((s) => s.id === Number(e.target.value));
+          set({ class: chosen ? chosen.classId : query.get('class'), subject: chosen?.id ?? null, topic: null, chapter: null });
+        }}>
+        <option value="">{t('allSubjects')}</option>
+        {subjects.map((s) => <option key={s.id} value={s.id}>{klass ? s.name : `${s.className} › ${s.name}`}</option>)}
+      </select>
+      <select aria-label={t('chapterName')} value={query.get('chapter') ?? ''} disabled={!subject?.chapters.length}
+        title={subject ? undefined : t('passageFilterSubjectFirst')} onChange={(e) => set({ chapter: e.target.value || null })}>
+        <option value="">{t('allChapters')}</option>
+        {subject?.chapters.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+      </select>
+      <select aria-label={t('subjectTopics')} value={query.get('topic') ?? ''} disabled={!subject?.topics.length}
+        title={subject ? undefined : t('passageFilterSubjectFirst')} onChange={(e) => set({ topic: e.target.value || null })}>
+        <option value="">{t('allTopicsFilter')}</option>
+        {subject?.topics.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+      </select>
       <select aria-label={t('passageKind')} value={query.get('kind') ?? ''} onChange={(e) => set({ kind: e.target.value || null })}>
         <option value="">{t('passageKindAll')}</option>
         <option value="gap">{t('passageKind_gap')}</option>
@@ -80,6 +85,8 @@ export function PassagesListPage({ query }: { query: URLSearchParams }) {
   if (classesError || error) return <LoadError onRetry={() => { reloadClasses(); reload(); }} />;
   if (!classes) return <Loading />;
   const archived = query.get('archived') === '1';
+  const go = (change: Record<string, string | number | null>) => navigate('/bank/passages', { ...Object.fromEntries(query), page: null, ...change });
+  const filtered = ['class', 'subject', 'chapter', 'topic', 'kind', 'q', 'archived'].some((k) => query.get(k));
   return (
     <section className="passages-bank">
       <div className="page-head">
@@ -90,14 +97,19 @@ export function PassagesListPage({ query }: { query: URLSearchParams }) {
         <a className="btn primary" href="#/bank/passages/add">+ {t('passageAdd')}</a>
       </div>
       <PassageFilters classes={classes} query={query} path="/bank/passages" />
-      <form className="toolbar" onSubmit={(e) => { e.preventDefault(); navigate('/bank/passages', { ...Object.fromEntries(query), q: search || null, page: null }); }}>
-        <input type="search" placeholder={t('search')} value={search} onChange={(e) => setSearch(e.target.value)} />
+      <form className="toolbar" onSubmit={(e) => { e.preventDefault(); go({ q: search || null }); }}>
+        <input type="search" placeholder={t('passageSearch')} value={search} onChange={(e) => setSearch(e.target.value)} />
         <button type="submit" className="btn small">{t('search')}</button>
         <label className="check small">
-          <input type="checkbox" checked={archived}
-            onChange={() => navigate('/bank/passages', { ...Object.fromEntries(query), archived: archived ? null : '1', page: null })} />
+          <input type="checkbox" checked={archived} onChange={() => go({ archived: archived ? null : '1' })} />
           {t('passageArchived')}
         </label>
+        <PageSizeSelect value={page?.pageSize ?? 20} onChange={(size) => go({ size })} />
+        {filtered && (
+          <button type="button" className="link small" onClick={() => { setSearch(''); navigate('/bank/passages', { size: query.get('size') }); }}>
+            {t('clearFilters')}
+          </button>
+        )}
       </form>
       {!page ? <Loading /> : page.passages.length === 0 ? <p className="muted">{t('passageNone')}</p> : (
         <>

@@ -23,6 +23,7 @@ import { EnglishAttemptPage, EnglishPage, EnglishStartPage } from './pages/passa
 import { PassageAddPage, PassageBankPage, PassagesListPage } from './pages/passages/PassagesBankPage';
 import { SubjectsPage } from './pages/bank/SubjectsPage';
 import { SubjectTopicsPage } from './pages/bank/SubjectTopicsPage';
+import { ChaptersPage } from './pages/bank/ChaptersPage';
 import { TopicsPage } from './pages/bank/TopicsPage';
 import { ExamsPage } from './pages/ExamsPage';
 import { HistoryPage } from './pages/HistoryPage';
@@ -63,6 +64,7 @@ const MENU: { label: TextKey; adminOnly?: boolean; bank?: boolean; items: MenuIt
       { key: 'questions', label: 'navQuestions', href: '#/bank/questions', icon: '❓' },
       { key: 'classes', label: 'navClassList', href: '#/bank/classes', icon: '🎓' },
       { key: 'subjects', label: 'navSubjectList', href: '#/bank/subjects', icon: '📚' },
+      { key: 'chapters', label: 'navChapterList', href: '#/bank/chapters', icon: '📖', menu: 'subjects' },
       { key: 'subject-topics', label: 'subjectTopics', href: '#/bank/subject-topics', icon: '🧩' },
       { key: 'topics', label: 'navBankTopics', href: '#/bank/topics', icon: '🏷️' },
       { key: 'sources', label: 'navSources', href: '#/bank/sources', icon: '🏛️' },
@@ -88,6 +90,8 @@ function bankMenuOf(sub: string | undefined): BankMenu {
   if (sub === 'imports') return 'add';
   // Series go with the Concept menu.
   if (sub === 'series') return 'concepts';
+  // Chapters go with the Subject menu.
+  if (sub === 'chapters') return 'subjects';
   return (BANK_MENUS as readonly string[]).includes(sub ?? '') ? (sub as BankMenu) : 'questions';
 }
 
@@ -115,6 +119,7 @@ function renderPage({ path, query }: Route, user: User) {
     }
     if (a === 'topics') return <TopicsPage canEdit />;
     if (a === 'subject-topics') return <SubjectTopicsPage query={query} canEdit />;
+    if (a === 'chapters') return <ChaptersPage query={query} canEdit />;
     if (a === 'sources') return <SourcesPage canEdit />;
     if (a === 'add') return <AddQuestionsPage query={query} />;
     if (a === 'passages') {
