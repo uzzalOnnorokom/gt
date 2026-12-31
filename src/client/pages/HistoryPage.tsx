@@ -6,8 +6,46 @@ import { PageSizeSelect, Pagination } from '../components';
 import { useI18n } from '../i18n';
 import { navigate } from '../router';
 import { DeleteAttemptDialog } from './DeleteAttemptDialog';
+import { EnglishAttemptRows } from './passages/EnglishPage';
 
+// History has two tabs: exams (questions) and English sittings (passages), which are kept apart on the server.
 export function HistoryPage({ query, isAdmin }: { query: URLSearchParams; isAdmin: boolean }) {
+  return query.get('tab') === 'english' ? <EnglishHistory query={query} /> : <ExamHistory query={query} isAdmin={isAdmin} />;
+}
+
+function HistoryTabs({ active }: { active: 'exams' | 'english' }) {
+  const { t } = useI18n();
+  return (
+    <nav className="tabs add-tabs">
+      <a href="#/history" className={active === 'exams' ? 'tab on' : 'tab'}>{t('historyTabExams')}</a>
+      <a href="#/history?tab=english" className={active === 'english' ? 'tab on' : 'tab'}>{t('navEnglish')}</a>
+    </nav>
+  );
+}
+
+function EnglishHistory({ query }: { query: URLSearchParams }) {
+  const { t, num } = useI18n();
+  const pageNumber = Math.max(1, Number(query.get('page')) || 1);
+  const { data: page, error, reload } = useLoad(() => api.passages.attempts(pageNumber), [pageNumber]);
+  return (
+    <section>
+      <div className="page-head">
+        <div>
+          <h1>{t('navHistory')}</h1>
+          {page && <span className="muted small">{t('historyN', { n: num(page.total) })}</span>}
+        </div>
+      </div>
+      <HistoryTabs active="english" />
+      {error ? <LoadError onRetry={reload} /> : !page ? <Loading /> : page.total === 0 ? (
+        <div className="empty"><p>{t('englishNoHistory')} <a href="#/english">{t('navEnglish')} →</a></p></div>
+      ) : (
+        <EnglishAttemptRows page={page} onPage={(p) => navigate('/history', { tab: 'english', page: p })} />
+      )}
+    </section>
+  );
+}
+
+function ExamHistory({ query, isAdmin }: { query: URLSearchParams; isAdmin: boolean }) {
   const { t, num, date } = useI18n();
   const queryKey = query.toString();
   const { data: page, error, reload } = useLoad(() => api.history(query), [queryKey]);
@@ -34,6 +72,7 @@ export function HistoryPage({ query, isAdmin }: { query: URLSearchParams; isAdmi
           <span className="muted small">{t('historyN', { n: page.total })}</span>
         </div>
       </div>
+      <HistoryTabs active="exams" />
 
       {(page.exams.length > 0 || page.users.length > 0 || filtered) && (
         <div className="toolbar filters">

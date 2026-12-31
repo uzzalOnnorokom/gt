@@ -1538,3 +1538,8 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .passage-row .check { display: flex; gap: 0.6rem; }
 .passage-row .check > span { display: grid; gap: 0.3rem; min-width: 0; }
 .passage-page .card .actions { margin-top: 0.75rem; }
+
+/* One's English sittings at the top of the English page (EnglishAttemptRows). */
+.english-history-block { display: grid; gap: 0.6rem; }
+.english-history-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.english-history-head h3 { margin: 0; font-size: 1rem; }

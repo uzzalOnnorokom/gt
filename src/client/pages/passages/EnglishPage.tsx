@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { blanksIn, MAX_PASSAGES_PER_ATTEMPT, readAnswer } from '../../../shared/passage';
-import type { ClassNode, NewPassageAttempt, PassageAttempt, PassageAttemptItem, PassageTopicCount, SelfMark } from '../../../shared/types';
+import type {
+  ClassNode, NewPassageAttempt, PassageAttempt, PassageAttemptItem, PassageAttemptPage, PassageTopicCount, SelfMark,
+} from '../../../shared/types';
 import { api, ApiError } from '../../api';
 import { formatDuration, LoadError, Loading, useLoad } from '../../common';
 import { Pagination } from '../../components';
@@ -114,7 +116,7 @@ function TopicExam({ classes, counts, subjectId, busy, onStart }: {
 }
 
 export function EnglishPage({ query }: { query: URLSearchParams }) {
-  const { t, num, date } = useI18n();
+  const { t, num } = useI18n();
   const queryKey = query.toString();
   const { data, error, reload } = useLoad(() => Promise.all([api.bank.classes(), api.passages.papers(), api.passages.topics()]));
   // The history has its own page number, apart from the passage list's ?page= in the address.
@@ -158,6 +160,16 @@ export function EnglishPage({ query }: { query: URLSearchParams }) {
         <h3>{t('englishTime')}</h3>
         <Minutes value={minutes} onChange={setMinutes} />
       </div>
+
+      {history && history.total > 0 && (
+        <section className="english-history-block">
+          <div className="english-history-head">
+            <h3>{t('englishHistory')}</h3>
+            <a className="small" href="#/history?tab=english">{t('englishHistoryAll')} →</a>
+          </div>
+          <EnglishAttemptRows page={history} onPage={setHistoryPage} />
+        </section>
+      )}
 
       {shownPapers.length > 0 && (
         <div className="card">
@@ -216,24 +228,36 @@ export function EnglishPage({ query }: { query: URLSearchParams }) {
           </>
         )}
       </div>
-
-      {history && history.total > 0 && (
-        <div className="card">
-          <h3>{t('englishHistory')}</h3>
-          <ul className="english-history">
-            {history.attempts.map((a) => (
-              <li key={a.id}>
-                <a href={`#/english/${a.id}`}>{a.title}</a>
-                <span className="muted small">
-                  {date(a.startedAt)} · {a.status === 'in_progress' ? t('statusInProgress') : `${num(a.score)} / ${num(a.total)}`}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <Pagination page={history.page} pageSize={history.pageSize} total={history.total} onPage={setHistoryPage} />
-        </div>
-      )}
     </section>
+  );
+}
+
+/** One's English sittings as rows, newest first, a page at a time: on the English page and in History's English tab. */
+export function EnglishAttemptRows({ page, onPage }: { page: PassageAttemptPage; onPage: (page: number) => void }) {
+  const { t, num, date } = useI18n();
+  return (
+    <>
+      <ul className="history">
+        {page.attempts.map((a) => (
+          <li key={a.id}>
+            <a className="card history-row" href={`#/english/${a.id}`}>
+              <div className="history-main">
+                <strong>{a.title}</strong>
+                <span className="muted small">{date(a.startedAt)} · {t('englishPassagesN', { n: num(a.passageCount) })}</span>
+              </div>
+              <span className={`badge ${a.status}`}>{t(`status_${a.status}`)}</span>
+              {a.status === 'in_progress' ? <span className="history-score">{t('resume')} →</span> : (
+                <div className="history-score">
+                  <strong>{num(a.score)} / {num(a.total)}</strong>
+                  <span className="muted small">{num(Math.round(a.total ? (a.score / a.total) * 100 : 0))}%</span>
+                </div>
+              )}
+            </a>
+          </li>
+        ))}
+      </ul>
+      <Pagination page={page.page} pageSize={page.pageSize} total={page.total} onPage={onPage} />
+    </>
   );
 }
 
