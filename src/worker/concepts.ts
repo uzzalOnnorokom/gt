@@ -10,9 +10,11 @@ import type {
   ConceptSeriesInput,
   ConceptSeriesSummary,
   ConceptSummary,
+  ConceptsPrint,
   DraftSeries,
   SeriesPrint,
   ImportNote,
+  PrintConcept,
 } from '../shared/types';
 import { errorText, isInt, routeId, text } from './bank';
 import { closest } from './drafts';
@@ -149,6 +151,22 @@ concepts.get('/series/:id', async (c) => {
   return c.json(detail);
 });
 
+/** Concepts for print, each with its questions (rows that carry concept_id) when the user may see them. */
+const printConcepts = (rows: any[], questions: any[], withQuestions: boolean): PrintConcept[] => rows.map((x) => ({
+  id: x.id,
+  title: x.title,
+  body: x.body,
+  position: x.position,
+  questions: withQuestions
+    ? questions.filter((q) => q.concept_id === x.id).map((q) => ({
+      id: q.id, type: q.question_type, prompt: q.prompt, options: q.options_json && JSON.parse(q.options_json),
+      answer: q.answer, explanation: q.explanation,
+    }))
+    : null,
+}));
+
+const PRINT_QUESTION_COLUMNS = 'cq.concept_id, q.id, q.question_type, q.prompt, q.options_json, q.answer, q.explanation';
+
 // A series for print (PDF): each concept's text in order, and its questions with their answers for users who
 // may see the bank's questions, as on a concept's page.
 concepts.get('/series/:id/print', async (c) => {
@@ -164,7 +182,7 @@ concepts.get('/series/:id/print', async (c) => {
        WHERE i.series_id = ?1 ORDER BY i.position, c.id`,
     ).bind(id),
     db.prepare(
-      `SELECT cq.concept_id, q.id, q.question_type, q.prompt, q.options_json, q.answer, q.explanation
+      `SELECT ${PRINT_QUESTION_COLUMNS}
        FROM concept_series_item AS i
        JOIN concept_question AS cq ON cq.concept_id = i.concept_id
        JOIN question AS q ON q.id = cq.question_id AND q.archived_at IS NULL
@@ -173,20 +191,32 @@ concepts.get('/series/:id/print', async (c) => {
   ]);
   const r = series.results[0];
   if (!r || !await mayUseClass(c, r.class_id)) return c.json({ error: 'not_found' }, 404);
-  const body: SeriesPrint = {
-    ...toSeries(r),
-    concepts: items.results.map((x) => ({
-      id: x.id,
-      title: x.title,
-      body: x.body,
-      position: x.position,
-      questions: withQuestions
-        ? questions.results.filter((q) => q.concept_id === x.id).map((q) => ({
-          id: q.id, type: q.question_type, prompt: q.prompt, options: q.options_json && JSON.parse(q.options_json),
-          answer: q.answer, explanation: q.explanation,
-        }))
-        : null,
-    })),
+  const body: SeriesPrint = { ...toSeries(r), concepts: printConcepts(items.results, questions.results, withQuestions) };
+  return c.json(body);
+});
+
+// One concept for print (PDF), with its questions as in a series' print.
+concepts.get('/:id/print', async (c) => {
+  const id = routeId(c.req.param('id'));
+  if (id === null) return c.json({ error: 'not_found' }, 404);
+  const db = c.env.DB;
+  const withQuestions = hasMenu(c, 'questions', 'concepts');
+  const [concept, questions] = await db.batch<any>([
+    db.prepare(
+      `SELECT c.id, c.title, c.body, 1 AS position, c.class_id, k.name AS class_name
+       FROM concept AS c JOIN class AS k ON k.id = c.class_id WHERE c.id = ?1`,
+    ).bind(id),
+    db.prepare(
+      `SELECT ${PRINT_QUESTION_COLUMNS} FROM concept_question AS cq
+       JOIN question AS q ON q.id = cq.question_id AND q.archived_at IS NULL
+       WHERE cq.concept_id = ?1 AND ?2 = 1 ORDER BY q.id`,
+    ).bind(id, withQuestions ? 1 : 0),
+  ]);
+  const r = concept.results[0];
+  if (!r || !await mayUseClass(c, r.class_id)) return c.json({ error: 'not_found' }, 404);
+  const body: ConceptsPrint = {
+    title: r.title, className: r.class_name, description: null,
+    concepts: printConcepts([r], questions.results, withQuestions),
   };
   return c.json(body);
 });

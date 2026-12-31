@@ -184,6 +184,7 @@ export function QuestionPage({ questionId, canEdit }: { questionId: number; canE
         </div>
         {canEdit && (
           <div className="actions">
+            <a className="btn ghost" href={href('/bank/questions/print', { search: `#${q.id}` })}>🖨 {t('makePdf')}</a>
             <a className="btn ghost" href={`#/bank/questions/${q.id}/edit`}>{t('edit')}</a>
             <button type="button" className={q.archivedAt ? 'btn ghost' : 'btn ghost danger'} disabled={busy} onClick={toggleArchive}>
               {q.archivedAt ? t('restore') : t('archiveQuestion')}

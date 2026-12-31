@@ -17,7 +17,7 @@ import { SourcesPage } from './pages/bank/SourcesPage';
 import { SubjectPage } from './pages/bank/SubjectPage';
 import { AddConceptsPage, ConceptFormPage, ConceptPage, ConceptsPage } from './pages/ConceptsPage';
 import { SeriesFormPage, SeriesListPage, SeriesPage } from './pages/ConceptSeries';
-import { SeriesPrintPage } from './pages/SeriesPrintPage';
+import { ConceptPrintPage, SeriesPrintPage } from './pages/SeriesPrintPage';
 import { EnglishAttemptPage, EnglishPage, EnglishStartPage } from './pages/passages/EnglishPage';
 import { PassageAddPage, PassageBankPage, PassagesListPage } from './pages/passages/PassagesBankPage';
 import { SubjectsPage } from './pages/bank/SubjectsPage';
@@ -127,6 +127,7 @@ function renderPage({ path, query }: Route, user: User) {
       if (b === 'new') return <ConceptFormPage key="new" />;
       if (b === 'add') return <AddConceptsPage />;
       if (b && c === 'edit') return <ConceptFormPage key={b} conceptId={Number(b)} />;
+      if (b && c === 'print') return <ConceptPrintPage key={b} conceptId={Number(b)} canEdit />;
       if (b) {
         return <ConceptPage key={`${b}-${query.get('series')}`} conceptId={Number(b)} canEdit canSeeQuestions={can(user, 'questions')}
           seriesId={Number(query.get('series')) || null} />;
@@ -159,6 +160,7 @@ function renderPage({ path, query }: Route, user: User) {
     case 'concepts':
       // The old address of a series, from before Series had its own menu.
       if (a === 'series' && b) return <SeriesPage key={b} seriesId={Number(b)} canEdit={false} />;
+      if (a && b === 'print') return <ConceptPrintPage key={a} conceptId={Number(a)} canEdit={false} />;
       return a
         ? <ConceptPage key={`${a}-${query.get('series')}`} conceptId={Number(a)} canEdit={false} canSeeQuestions={false}
           seriesId={Number(query.get('series')) || null} />

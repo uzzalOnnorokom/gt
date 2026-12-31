@@ -1,24 +1,54 @@
 import { useEffect, useState } from 'react';
+import type { ConceptsPrint } from '../../shared/types';
 import { api } from '../api';
 import { LoadError, Loading, useLoad } from '../common';
 import { useI18n } from '../i18n';
 import { QuestionText } from '../questionText';
-import { type AnswerMode, PrintAnswerKey, PrintQuestionItem } from './bank/PrintQuestionsPage';
+import { type AnswerMode, PrintAnswerKey, PrintQuestionItem, PrintSpacingControls, usePrintSpacing } from './bank/PrintQuestionsPage';
+
+/** A series for paper: its concepts in order. */
+export function SeriesPrintPage({ seriesId, canEdit }: { seriesId: number; canEdit: boolean }) {
+  const { t } = useI18n();
+  const { data, error, reload } = useLoad(() => api.concepts.seriesPrint(seriesId), [seriesId]);
+  return (
+    <ConceptsPrintPage data={data} error={error} reload={reload} heading={t('seriesPrintTitle')}
+      backHref={`#${canEdit ? '/bank/series' : '/series'}/${seriesId}`} backLabel={t('navSeries')} />
+  );
+}
+
+/** One concept for paper. */
+export function ConceptPrintPage({ conceptId, canEdit }: { conceptId: number; canEdit: boolean }) {
+  const { t } = useI18n();
+  const { data, error, reload } = useLoad(() => api.concepts.conceptPrint(conceptId), [conceptId]);
+  return (
+    <ConceptsPrintPage data={data} error={error} reload={reload} heading={t('conceptPrintTitle')} single
+      backHref={`#${canEdit ? '/bank/concepts' : '/concepts'}/${conceptId}`} backLabel={t(canEdit ? 'navConcepts' : 'navLearn')} />
+  );
+}
 
 /**
- * A series laid out for paper, like the question bank's print view: its concepts in order and, for users who may
- * see the bank's questions, each concept's questions after it. The browser's print dialog saves it as a PDF.
+ * Concepts laid out for paper, like the question bank's print view: each concept's text and, for users who may
+ * see the bank's questions, its questions after it. The browser's print dialog saves it as a PDF.
  * Questions are numbered through the whole sheet, so the answer key at the end matches them.
  */
-export function SeriesPrintPage({ seriesId, canEdit }: { seriesId: number; canEdit: boolean }) {
+function ConceptsPrintPage({ data, error, reload, heading, backHref, backLabel, single = false }: {
+  data: ConceptsPrint | null;
+  error: unknown;
+  reload: () => void;
+  heading: string;
+  backHref: string;
+  backLabel: string;
+  /** One concept: no numbers before its title, and no page breaks between concepts to choose. */
+  single?: boolean;
+}) {
   const { t, num } = useI18n();
-  const { data: series, error, reload } = useLoad(() => api.concepts.seriesPrint(seriesId), [seriesId]);
   const [title, setTitle] = useState('');
   const [withQuestions, setWithQuestions] = useState(true);
   const [answers, setAnswers] = useState<AnswerMode>('inline');
   const [explanations, setExplanations] = useState(true);
   const [newPages, setNewPages] = useState(false);
-  const shownTitle = title.trim() || series?.title || '';
+  const { spacing, setSpacing, style } = usePrintSpacing();
+  const shownTitle = title.trim() || data?.title || '';
 
   // The PDF's file name comes from the page title.
   useEffect(() => {
@@ -31,31 +61,31 @@ export function SeriesPrintPage({ seriesId, canEdit }: { seriesId: number; canEd
   }, [shownTitle]);
 
   if (error) return <LoadError onRetry={reload} />;
-  if (!series) return <Loading />;
+  if (!data) return <Loading />;
 
-  const mayShowQuestions = series.concepts.some((c) => c.questions !== null);
+  const mayShowQuestions = data.concepts.some((c) => c.questions !== null);
   const showQuestions = mayShowQuestions && withQuestions;
-  const allQuestions = showQuestions ? series.concepts.flatMap((c) => c.questions ?? []) : [];
+  const allQuestions = showQuestions ? data.concepts.flatMap((c) => c.questions ?? []) : [];
   // Where each concept's questions start in the sheet's numbering.
-  const firstNumber = series.concepts.reduce<number[]>((acc, c, i) =>
-    [...acc, i === 0 ? 1 : acc[i - 1] + (showQuestions ? series.concepts[i - 1].questions?.length ?? 0 : 0)], []);
+  const firstNumber = data.concepts.reduce<number[]>((acc, c, i) =>
+    [...acc, i === 0 ? 1 : acc[i - 1] + (showQuestions ? data.concepts[i - 1].questions?.length ?? 0 : 0)], []);
 
   return (
     <section className="print-page">
       <div className="no-print">
         <div className="page-head">
           <div>
-            <h1>{t('seriesPrintTitle')}</h1>
-            <span className="muted small">{series.title}</span>
+            <h1>{heading}</h1>
+            <span className="muted small">{data.title}</span>
           </div>
-          <a className="btn ghost" href={`#${canEdit ? '/bank/series' : '/series'}/${series.id}`}>← {t('navSeries')}</a>
+          <a className="btn ghost" href={backHref}>← {backLabel}</a>
         </div>
 
         <div className="card print-controls">
           <div className="print-controls-grid">
             <label className="field print-title-field">
               <span>{t('printHeading')}</span>
-              <input type="text" value={title} placeholder={series.title} onChange={(e) => setTitle(e.target.value)} />
+              <input type="text" value={title} placeholder={data.title} onChange={(e) => setTitle(e.target.value)} />
             </label>
             {showQuestions && (
               <label className="field">
@@ -68,6 +98,7 @@ export function SeriesPrintPage({ seriesId, canEdit }: { seriesId: number; canEd
               </label>
             )}
           </div>
+          <PrintSpacingControls spacing={spacing} onChange={setSpacing} />
           <div className="print-controls-foot">
             {mayShowQuestions && (
               <label className="check">
@@ -82,11 +113,13 @@ export function SeriesPrintPage({ seriesId, canEdit }: { seriesId: number; canEd
                 {t('printExplanations')}
               </label>
             )}
-            <label className="check">
-              <input type="checkbox" checked={newPages} onChange={(e) => setNewPages(e.target.checked)} />
-              {t('seriesPrintNewPage')}
-            </label>
-            <button type="button" className="btn primary push-right" disabled={!series.concepts.length} onClick={() => window.print()}>
+            {!single && (
+              <label className="check">
+                <input type="checkbox" checked={newPages} onChange={(e) => setNewPages(e.target.checked)} />
+                {t('seriesPrintNewPage')}
+              </label>
+            )}
+            <button type="button" className="btn primary push-right" disabled={!data.concepts.length} onClick={() => window.print()}>
               🖨 {t('printSave')}
             </button>
           </div>
@@ -94,23 +127,24 @@ export function SeriesPrintPage({ seriesId, canEdit }: { seriesId: number; canEd
         </div>
       </div>
 
-      {series.concepts.length === 0 ? <div className="empty"><p>{t('seriesEmpty')}</p></div> : (
-        <article className={newPages ? 'print-sheet concept-pages' : 'print-sheet'}>
+      {data.concepts.length === 0 ? <div className="empty"><p>{t('seriesEmpty')}</p></div> : (
+        <article className={newPages && !single ? 'print-sheet concept-pages' : 'print-sheet'} style={style}>
           <header className="print-sheet-head">
             <h1>{shownTitle}</h1>
             <p>
               {[
-                series.className,
-                t('seriesConceptsN', { n: num(series.concepts.length) }),
+                data.className,
+                single ? '' : t('seriesConceptsN', { n: num(data.concepts.length) }),
                 showQuestions ? t('questionsN', { n: allQuestions.length }) : '',
               ].filter(Boolean).join(' · ')}
             </p>
-            {series.description && <p>{series.description}</p>}
+            {data.description && <p>{data.description}</p>}
           </header>
 
-          {series.concepts.map((c, i) => (
+          {data.concepts.map((c, i) => (
             <section key={c.id} className="print-concept">
-              <h2 className="print-concept-title">{num(i + 1)}. {c.title}</h2>
+              {/* A single concept's title is already the sheet's heading. */}
+              {!single && <h2 className="print-concept-title">{num(i + 1)}. {c.title}</h2>}
               <QuestionText text={c.body} />
               {showQuestions && (c.questions?.length ?? 0) > 0 && (
                 <>

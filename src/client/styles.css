@@ -1150,6 +1150,9 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .print-controls .check { display: flex; align-items: center; gap: 0.45rem; }
 .print-controls-foot .btn { min-width: 12rem; }
 .print-hint { margin: 0; }
+.print-spacing { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 0.75rem 1.25rem; align-items: end; }
+.print-spacing-field input[type='range'] { width: 100%; accent-color: var(--primary); }
+@media (max-width: 700px) { .print-spacing { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) {
   .print-controls-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .print-title-field { grid-column: 1 / -1; }
@@ -1164,38 +1167,41 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
   padding: 2rem 2.25rem;
   border: 1px solid var(--border);
   border-radius: 8px;
-  font-size: 0.95rem;
-  line-height: 1.5;
+  font-size: calc(0.95rem * var(--print-scale, 1));
+  line-height: var(--print-line, 1.35);
 }
 .print-sheet-head { text-align: center; border-bottom: 2px solid #111; padding-bottom: 0.6rem; margin-bottom: 1rem; }
 .print-sheet-head h1 { margin: 0; font-size: 1.35rem; }
 .print-sheet-head p { margin: 0.25rem 0 0; color: #444; font-size: 0.85rem; }
-.print-group { font-size: 1rem; margin: 1.25rem 0 0.5rem; padding: 0.25rem 0.5rem; background: #eee; border-left: 3px solid #111; break-after: avoid; }
-.print-q { padding: 0.45rem 0 0.6rem; border-bottom: 1px dashed #ccc; break-inside: avoid; }
+.print-group { font-size: 1rem; margin: calc(1.25rem * var(--print-gap, 1)) 0 calc(0.5rem * var(--print-gap, 1)); padding: 0.25rem 0.5rem; background: #eee; border-left: 3px solid #111; break-after: avoid; }
+.print-q { padding: calc(0.45rem * var(--print-gap, 1)) 0 calc(0.6rem * var(--print-gap, 1)); border-bottom: 1px dashed #ccc; break-inside: avoid; }
 .print-q-head { display: flex; gap: 0.4rem; }
 .print-q-number { font-weight: 700; flex: none; }
-.print-sheet .question-text p { margin: 0 0 0.2rem; }
-.print-sheet .code-block { background: #f4f4f4; color: #111; border: 1px solid #ddd; font-size: 0.82rem; margin: 0.25rem 0; }
+.print-sheet .question-text { gap: calc(0.4rem * var(--print-gap, 1)); }
+.print-sheet .question-text p { margin: 0 0 calc(0.2rem * var(--print-gap, 1)); }
+.print-sheet .code-block { background: #f4f4f4; color: #111; border: 1px solid #ddd; font-size: 0.82em; margin: 0.25rem 0; line-height: inherit; }
+/* Paper cannot scroll, so long code lines wrap instead of running off the page. */
+.print-sheet .code-block { white-space: pre-wrap; overflow-wrap: anywhere; }
 .print-sheet .inline-code { background: #eee; color: #111; }
-.print-options { list-style: none; margin: 0.25rem 0 0 1.6rem; padding: 0; display: grid; gap: 0.1rem 1.5rem; }
+.print-options { list-style: none; margin: calc(0.25rem * var(--print-gap, 1)) 0 0 1.6rem; padding: 0; display: grid; gap: calc(0.1rem * var(--print-gap, 1)) 1.5rem; }
 .print-options.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .print-options li { display: flex; gap: 0.35rem; }
 .print-options li.right { font-weight: 700; }
 .print-option-label { flex: none; }
-.print-answer, .print-explanation { margin: 0.3rem 0 0 1.6rem; font-size: 0.88rem; }
+.print-answer, .print-explanation { margin: calc(0.3rem * var(--print-gap, 1)) 0 0 1.6rem; font-size: 0.92em; }
 .print-explanation { color: #333; }
 .print-explanation .question-text { display: inline; }
 .print-explanation .question-text p { display: inline; }
 .print-key { margin-top: 1.5rem; break-before: page; }
 /* A series' PDF: each concept, then its questions. */
-.print-concept { margin-bottom: 1.25rem; }
+.print-concept { margin-bottom: calc(1.25rem * var(--print-gap, 1)); }
 .concept-pages .print-concept + .print-concept { break-before: page; }
-.print-concept-title { font-size: 1.15rem; margin: 1rem 0 0.5rem; padding-bottom: 0.25rem; border-bottom: 1px solid #111; break-after: avoid; }
-.print-concept-questions { font-size: 0.95rem; margin: 0.9rem 0 0.2rem; break-after: avoid; }
+.print-concept-title { font-size: 1.15em; margin: calc(1rem * var(--print-gap, 1)) 0 calc(0.5rem * var(--print-gap, 1)); padding-bottom: 0.25rem; border-bottom: 1px solid #111; break-after: avoid; }
+.print-concept-questions { font-size: 1em; margin: calc(0.9rem * var(--print-gap, 1)) 0 calc(0.2rem * var(--print-gap, 1)); break-after: avoid; }
 .print-key h2 { font-size: 1.1rem; text-align: center; border-bottom: 2px solid #111; padding-bottom: 0.3rem; }
 .print-key-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 0.2rem 1rem; font-size: 0.88rem; }
 .print-key-list { list-style: none; padding: 0; margin: 0; font-size: 0.88rem; }
-.print-key-list li { padding: 0.3rem 0; border-bottom: 1px dashed #ccc; break-inside: avoid; }
+.print-key-list li { padding: calc(0.3rem * var(--print-gap, 1)) 0; border-bottom: 1px dashed #ccc; break-inside: avoid; }
 
 @media (max-width: 600px) {
   .print-sheet { padding: 1rem; }
@@ -1215,7 +1221,7 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
     border: 0;
     border-radius: 0;
     padding: 7mm 15mm;
-    font-size: 10.5pt;
+    font-size: calc(10.5pt * var(--print-scale, 1));
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
   }

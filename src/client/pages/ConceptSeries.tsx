@@ -129,7 +129,7 @@ export function SeriesPage({ seriesId, canEdit }: { seriesId: number; canEdit: b
         </div>
         <div className="actions">
           {series.concepts.length > 0 && (
-            <a className="btn ghost" href={`#${seriesBase(canEdit)}/${series.id}/print`}>🖨 {t('seriesPdf')}</a>
+            <a className="btn ghost" href={`#${seriesBase(canEdit)}/${series.id}/print`}>🖨 {t('makePdf')}</a>
           )}
           {canEdit && (
             <>

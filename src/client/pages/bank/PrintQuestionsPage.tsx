@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
 import type { PrintQuestion, PrintQuestionPage } from '../../../shared/types';
 import { api } from '../../api';
 import { LoadError, Loading, OPTION_LABELS } from '../../common';
@@ -14,6 +14,68 @@ const DEFAULT_PART_SIZE = 100;
 const SHORT_OPTION = 38;
 
 export type AnswerMode = 'inline' | 'key' | 'none';
+
+// Text size (%), line spacing and the space between blocks (a multiple of the usual), for every print view.
+type PrintSpacing = { size: number; line: number; gap: number };
+const SPACING_KEY = 'examghor.print.spacing';
+const DEFAULT_SPACING: PrintSpacing = { size: 100, line: 1.35, gap: 1 };
+const SPACING_RANGES = {
+  size: { min: 70, max: 140, step: 5 },
+  line: { min: 1, max: 2.2, step: 0.05 },
+  gap: { min: 0, max: 2.5, step: 0.1 },
+} as const;
+
+function savedSpacing(): PrintSpacing {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SPACING_KEY) ?? '{}');
+    const pick = (key: keyof PrintSpacing) => {
+      const n = Number(saved?.[key]);
+      const { min, max } = SPACING_RANGES[key];
+      return Number.isFinite(n) && n >= min && n <= max ? n : DEFAULT_SPACING[key];
+    };
+    return { size: pick('size'), line: pick('line'), gap: pick('gap') };
+  } catch {
+    return DEFAULT_SPACING;
+  }
+}
+
+/** The sheet's spacing, remembered on this browser, and the style that applies it to a .print-sheet. */
+export function usePrintSpacing() {
+  const [spacing, setSpacing] = useState(savedSpacing);
+  const change = (next: PrintSpacing) => {
+    setSpacing(next);
+    try {
+      localStorage.setItem(SPACING_KEY, JSON.stringify(next));
+    } catch {
+      // The choice then lasts while the page is open.
+    }
+  };
+  const style = { '--print-scale': spacing.size / 100, '--print-line': spacing.line, '--print-gap': spacing.gap } as CSSProperties;
+  return { spacing, setSpacing: change, style };
+}
+
+/** Sliders for text size, line spacing and the space between questions, for when lines or pages break badly. */
+export function PrintSpacingControls({ spacing, onChange }: { spacing: PrintSpacing; onChange: (next: PrintSpacing) => void }) {
+  const { t, num } = useI18n();
+  const slider = (key: keyof PrintSpacing, label: string, shown: string) => (
+    <label className="field print-spacing-field">
+      <span>{label} <span className="muted">{shown}</span></span>
+      <input type="range" {...SPACING_RANGES[key]} value={spacing[key]}
+        onChange={(e) => onChange({ ...spacing, [key]: Number(e.target.value) })} />
+    </label>
+  );
+  const same = spacing.size === DEFAULT_SPACING.size && spacing.line === DEFAULT_SPACING.line && spacing.gap === DEFAULT_SPACING.gap;
+  return (
+    <div className="print-spacing">
+      {slider('size', t('printTextSize'), `${num(spacing.size)}%`)}
+      {slider('line', t('printLineSpacing'), num(Number(spacing.line.toFixed(2))))}
+      {slider('gap', t('printBlockGap'), `×${num(Number(spacing.gap.toFixed(1)))}`)}
+      <button type="button" className="btn ghost small" disabled={same} onClick={() => onChange(DEFAULT_SPACING)}>
+        {t('printSpacingReset')}
+      </button>
+    </div>
+  );
+}
 
 /**
  * One part of the filtered questions laid out for paper. The browser's print dialog saves it as a PDF,
@@ -31,6 +93,7 @@ export function PrintQuestionsPage({ query }: { query: URLSearchParams }) {
   const [answers, setAnswers] = useState<AnswerMode>('inline');
   const [explanations, setExplanations] = useState(true);
   const [headings, setHeadings] = useState(true);
+  const { spacing, setSpacing, style } = usePrintSpacing();
 
   // The filters alone, without this page's own settings.
   const filters = new URLSearchParams(query);
@@ -120,6 +183,7 @@ export function PrintQuestionsPage({ query }: { query: URLSearchParams }) {
               </select>
             </label>
           </div>
+          <PrintSpacingControls spacing={spacing} onChange={setSpacing} />
           <div className="print-controls-foot">
             <label className="check">
               <input type="checkbox" checked={explanations && answers !== 'none'} disabled={answers === 'none'}
@@ -141,7 +205,7 @@ export function PrintQuestionsPage({ query }: { query: URLSearchParams }) {
       {!questions ? <Loading /> : questions.length === 0 ? (
         <div className="empty"><p>{t('noQuestions')}</p></div>
       ) : (
-        <article className="print-sheet">
+        <article className="print-sheet" style={style}>
           <header className="print-sheet-head">
             <h1>{shownTitle}</h1>
             <p>

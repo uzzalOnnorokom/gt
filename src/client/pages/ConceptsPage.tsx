@@ -159,12 +159,15 @@ export function ConceptPage({ conceptId, canEdit, canSeeQuestions, seriesId = nu
           <h1>{concept.title}</h1>
           <nav className="breadcrumb small">{placementText(concept.className, concept.subjectName, concept.chapterName)}</nav>
         </div>
-        {canEdit && (
-          <div className="actions">
-            <a className="btn ghost" href={`#/bank/concepts/${concept.id}/edit`}>{t('edit')}</a>
-            <button type="button" className="btn ghost danger" onClick={remove}>{t('delete')}</button>
-          </div>
-        )}
+        <div className="actions">
+          <a className="btn ghost" href={`#${base(canEdit)}/${concept.id}/print`}>🖨 {t('makePdf')}</a>
+          {canEdit && (
+            <>
+              <a className="btn ghost" href={`#/bank/concepts/${concept.id}/edit`}>{t('edit')}</a>
+              <button type="button" className="btn ghost danger" onClick={remove}>{t('delete')}</button>
+            </>
+          )}
+        </div>
       </div>
       {message && <div className="notice error">{message}</div>}
       <article className="card detail-card concept-body">

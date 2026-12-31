@@ -609,16 +609,19 @@ export type ConceptSeriesDetail = ConceptSeriesSummary & {
   concepts: { id: number; title: string; position: number; read: boolean; questionCount: number }[];
 };
 
-/** A series laid out for print. questions is null for users who may not see the bank's questions (and answers). */
-export type SeriesPrint = ConceptSeriesSummary & {
-  concepts: {
-    id: number;
-    title: string;
-    body: string;
-    position: number;
-    questions: Omit<PrintQuestion, 'className' | 'subjectName' | 'chapterName'>[] | null;
-  }[];
+/** A concept laid out for print. questions is null for users who may not see the bank's questions (and answers). */
+export type PrintConcept = {
+  id: number;
+  title: string;
+  body: string;
+  position: number;
+  questions: Omit<PrintQuestion, 'className' | 'subjectName' | 'chapterName'>[] | null;
 };
+
+/** What a concept PDF shows: one concept, or a series' concepts in order. */
+export type ConceptsPrint = { title: string; className: string; description: string | null; concepts: PrintConcept[] };
+
+export type SeriesPrint = ConceptSeriesSummary & { concepts: PrintConcept[] };
 
 export type ConceptSeriesInput = { title: string; description: string | null; classId: number; conceptIds: number[] };
 
