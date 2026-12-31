@@ -301,11 +301,12 @@ export function passageToMarkup(p: Pick<PassageDetail, 'kind' | 'instruction' | 
 
 /** Passages split out of OCR as markup, each with its topic and kind guessed from the instruction; answers to fill. */
 export function ocrToPassageMarkup(className: string, subject: SubjectNode | undefined,
-  questions: { number: string; text: string; marks: string; section: string }[]) {
+  questions: { number: string; text: string; marks: string; section: string; topic?: string }[]) {
   const lines = [`@class: ${className}`, `@subject: ${subject?.name ?? ''}`, ''];
   questions.forEach((q, i) => {
     const [instruction = '', ...rest] = q.text.trim().split('\n');
-    const guess = guessTopic(instruction, subject);
+    // The topic chosen or found on the OCR tab, else the one the instruction names.
+    const guess = q.topic ? { name: q.topic, kind: topicKindOf(q.topic) ?? 'written' } : guessTopic(instruction, subject);
     const body = joinLines(convertBlanks(rest.join('\n').trim()));
     const labels = blanksIn(body);
     const kind = labels.length ? 'gap' : guess?.kind ?? 'written';

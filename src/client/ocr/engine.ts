@@ -4,10 +4,10 @@ import { cleanBangla } from './clean';
 // Tesseract in the browser (tesseract.js), with the same tessdata_best ben + eng the desktop Bangla OCR app uses.
 // The worker, core and language data are served by the site from /ocr (see ocrAssets in vite.config.ts).
 
-/** One word with its box on the prepared image. */
-export type OcrWord = { text: string; x0: number; x1: number; y0: number; y1: number; conf: number };
-/** One row of text across the page: words whose middles share a height, left to right. */
-export type OcrRow = { text: string; words: OcrWord[] };
+/** One word with its box on the prepared image; bold when its ink is much heavier than the page's usual. */
+export type OcrWord = { text: string; x0: number; x1: number; y0: number; y1: number; conf: number; bold?: boolean };
+/** One row of text across the page: words whose middles share a height, left to right. bold: most of it is bold. */
+export type OcrRow = { text: string; words: OcrWord[]; bold?: boolean };
 export type OcrPage = { rows: OcrRow[]; width: number; text: string };
 
 // Raise when ocr-data/tessdata changes, so browsers do not keep the old data they cached.
@@ -59,9 +59,100 @@ export async function turned(file: Blob, rotate: PrepareOptions['rotate']): Prom
   return canvas;
 }
 
+// Straightening: a photo held at a slant reads far worse. The angle is the one at which the ink's rows line up best:
+// the dark pixels, turned by each angle, fall into the fewest, fullest rows (the projection profile's peak).
+const MAX_SKEW = 8;
+
+/** The page's slant in degrees (+ when its lines go down to the right), 0 when it is straight or cannot be told. */
+function skewOf(grey: Uint8ClampedArray, width: number, height: number) {
+  const step = Math.max(1, Math.ceil(Math.max(width, height) / 900));
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) {
+      if (grey[y * width + x] < 110) {
+        xs.push(x / step);
+        ys.push(y / step);
+      }
+    }
+  }
+  if (xs.length < 200) return 0;
+  const score = (degrees: number) => {
+    const a = (degrees * Math.PI) / 180;
+    const sin = Math.sin(a);
+    const cos = Math.cos(a);
+    const rows = new Map<number, number>();
+    for (let i = 0; i < xs.length; i++) {
+      const r = Math.round(ys[i] * cos - xs[i] * sin);
+      rows.set(r, (rows.get(r) ?? 0) + 1);
+    }
+    let sum = 0;
+    for (const n of rows.values()) sum += n * n;
+    return sum;
+  };
+  let best = 0;
+  let bestScore = score(0);
+  for (const [from, to, by] of [[-MAX_SKEW, MAX_SKEW, 0.5], [-0.5, 0.5, 0.1]] as const) {
+    const centre = by === 0.5 ? 0 : best;
+    for (let d = from; d <= to + 1e-9; d += by) {
+      const value = score(centre + d);
+      if (value > bestScore) {
+        bestScore = value;
+        best = centre + d;
+      }
+    }
+  }
+  return Math.abs(best) < 0.2 ? 0 : best;
+}
+
+/** The canvas turned by -degrees about its middle on white, so slanted lines come out level. */
+function straightened(canvas: HTMLCanvasElement, degrees: number) {
+  const out = document.createElement('canvas');
+  out.width = canvas.width;
+  out.height = canvas.height;
+  const ctx = out.getContext('2d', { willReadFrequently: true })!;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.translate(out.width / 2, out.height / 2);
+  ctx.rotate((-degrees * Math.PI) / 180);
+  ctx.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+  return out;
+}
+
+/**
+ * Black text on white, for photos: each pixel is compared with the average of the area around it (Bradley's
+ * adaptive threshold), so a shadow or a lit corner does not turn whole parts of the page black or white.
+ */
+function binarize(grey: Uint8ClampedArray, width: number, height: number) {
+  const window = Math.max(15, Math.round(width / 40)) | 1;
+  const half = window >> 1;
+  const sums = new Float64Array((width + 1) * (height + 1));
+  for (let y = 1; y <= height; y++) {
+    let row = 0;
+    for (let x = 1; x <= width; x++) {
+      row += grey[(y - 1) * width + (x - 1)];
+      sums[y * (width + 1) + x] = sums[(y - 1) * (width + 1) + x] + row;
+    }
+  }
+  const out = new Uint8ClampedArray(grey.length);
+  for (let y = 0; y < height; y++) {
+    const y0 = Math.max(0, y - half);
+    const y1 = Math.min(height, y + half + 1);
+    for (let x = 0; x < width; x++) {
+      const x0 = Math.max(0, x - half);
+      const x1 = Math.min(width, x + half + 1);
+      const area = (x1 - x0) * (y1 - y0);
+      const sum = sums[y1 * (width + 1) + x1] - sums[y0 * (width + 1) + x1] - sums[y1 * (width + 1) + x0] + sums[y0 * (width + 1) + x0];
+      out[y * width + x] = grey[y * width + x] * area < sum * 0.85 ? 0 : 255;
+    }
+  }
+  return out;
+}
+
 /**
  * Grey, turned, upscaled when small, and with a white margin (tight crops make Tesseract misread words), as in
- * ocr.py. Enhance stretches the greys so paper goes white and ink black, for photos taken in poor light.
+ * ocr.py. Then straightened when the photo is slanted. Enhance makes it black text on white, evening out shadows
+ * and poor light (see binarize).
  */
 export async function prepare(file: Blob, { rotate, enhance, crop }: PrepareOptions): Promise<HTMLCanvasElement> {
   const source = await turned(file, rotate);
@@ -80,33 +171,59 @@ export async function prepare(file: Blob, { rotate, enhance, crop }: PrepareOpti
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(source, sx, sy, w0, h0, margin, margin, canvas.width - margin * 2, canvas.height - margin * 2);
 
-  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const px = image.data;
-  const grey = new Uint8ClampedArray(px.length / 4);
-  for (let i = 0; i < grey.length; i++) grey[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
-  let low = 0;
-  let high = 255;
-  if (enhance) {
-    // The 2nd and 60th percentiles: most of a page is paper, so its grey sits well above the median ink.
-    const histogram = new Array(256).fill(0);
-    for (const g of grey) histogram[g]++;
-    const at = (share: number) => {
-      let seen = 0;
-      for (let v = 0; v < 256; v++) {
-        seen += histogram[v];
-        if (seen >= grey.length * share) return v;
+  const greyOf = (c: HTMLCanvasElement) => {
+    const px = c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, c.width, c.height).data;
+    const grey = new Uint8ClampedArray(px.length / 4);
+    for (let i = 0; i < grey.length; i++) grey[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+    return grey;
+  };
+  let page = canvas;
+  let grey = greyOf(page);
+  const skew = skewOf(enhance ? binarize(grey, page.width, page.height) : grey, page.width, page.height);
+  if (skew) {
+    page = straightened(page, skew);
+    grey = greyOf(page);
+  }
+  const values = enhance ? binarize(grey, page.width, page.height) : grey;
+  const pageCtx = page.getContext('2d', { willReadFrequently: true })!;
+  const image = pageCtx.getImageData(0, 0, page.width, page.height);
+  for (let i = 0; i < values.length; i++) image.data[i * 4] = image.data[i * 4 + 1] = image.data[i * 4 + 2] = values[i];
+  pageCtx.putImageData(image, 0, 0);
+  return page;
+}
+
+/**
+ * Marks bold words: a word's strokes against the page's usual width. Tesseract's LSTM engine does not report bold,
+ * and a paper's instructions ("Fill in the blanks …") are printed bold. A stroke's width is the average length of the
+ * dark runs across the word's rows; the share of dark pixels in a box tells bold apart far less, as boxes hold space.
+ */
+function markBold(lines: OcrLine[], canvas: HTMLCanvasElement) {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  const strokeOf = (w: OcrWord) => {
+    const width = Math.max(1, w.x1 - w.x0);
+    const height = Math.max(1, w.y1 - w.y0);
+    const px = ctx.getImageData(w.x0, w.y0, width, height).data;
+    let dark = 0;
+    let runs = 0;
+    for (let y = 0; y < height; y++) {
+      let inside = false;
+      for (let x = 0; x < width; x++) {
+        const isDark = px[(y * width + x) * 4] < 128;
+        if (isDark) {
+          dark++;
+          if (!inside) runs++;
+        }
+        inside = isDark;
       }
-      return 255;
-    };
-    low = at(0.02);
-    high = Math.max(low + 1, at(0.6));
-  }
-  for (let i = 0; i < grey.length; i++) {
-    const g = enhance ? Math.max(0, Math.min(255, ((grey[i] - low) * 255) / (high - low))) : grey[i];
-    px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = g;
-  }
-  ctx.putImageData(image, 0, 0);
-  return canvas;
+    }
+    return runs ? dark / runs : 0;
+  };
+  // Words of three letters or more; short ones and numbers vary too much to tell.
+  const measured = lines.flatMap((l) => l.words).filter((w) => /[A-Za-z]{3}/.test(w.text)).map((w) => ({ w, stroke: strokeOf(w) }));
+  if (measured.length < 8) return;
+  const sorted = measured.map((m) => m.stroke).sort((a, b) => a - b);
+  const usual = sorted[Math.floor(sorted.length / 2)];
+  for (const m of measured) m.w.bold = m.stroke > usual * 1.25;
 }
 
 /** One line as Tesseract found it (it follows a slanted line), with its words. */
@@ -147,7 +264,9 @@ export function rowsOf(lines: OcrLine[], width: number): OcrRow[] {
   return [...body, ...alone].sort((a, b) => middle(a) - middle(b)).map((l) => {
     const words = [...(before.get(l) ?? []), ...l.words, ...(after.get(l) ?? [])];
     // Cleaned again as a whole, for fixes across words (a space Tesseract put before a sign: "ন ং").
-    return { words, text: cleanBangla(words.map((w) => w.text).join(' ')) };
+    const lettered = words.filter((w) => /[A-Za-z]{3}/.test(w.text));
+    const bold = lettered.length >= 2 && lettered.filter((w) => w.bold).length >= lettered.length * 0.6;
+    return { words, text: cleanBangla(words.map((w) => w.text).join(' ')), bold };
   });
 }
 
@@ -162,6 +281,7 @@ export async function recognize(canvas: HTMLCanvasElement, onProgress: (progress
     words: l.words.filter((x) => x.text.trim())
       .map((x) => ({ text: cleanBangla(x.text.trim()), x0: x.bbox.x0, x1: x.bbox.x1, y0: x.bbox.y0, y1: x.bbox.y1, conf: x.confidence })),
   })).filter((l) => l.words.length);
+  markBold(lines, canvas);
   const rows = rowsOf(lines, canvas.width);
   return { rows, width: canvas.width, text: rows.map((r) => r.text).join('\n') };
 }

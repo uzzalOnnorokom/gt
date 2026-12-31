@@ -13,6 +13,8 @@ export type OcrQuestion = {
   marks: string;
   /** A heading the paper gave the questions under it ("Subject Related (Question 6 to 20)"). */
   section: string;
+  /** English passages: the topic it goes under, chosen on the page or found from its instruction. */
+  topic?: string;
 };
 
 /** What the top of the paper says about the exam. */
@@ -269,6 +271,87 @@ export function extractEnglish(pages: { rows: OcrRow[]; width: number }[]): Extr
     q.text = [head.join(' ').replace(/\s+/g, ' ').trim(), ...body].join('\n');
   }
   return { info: { title: section, post: '', jobId: '', marks: '', time: '' }, questions: questions.map(({ lines, marksAt, ...q }) => q) };
+}
+
+/**
+ * An English paper split at its bold rows: papers print each question's instruction in bold, so a bold row (or a
+ * run of them) starts a passage and the plain rows under it are its text, with a blank line where the page leaves a
+ * gap between paragraphs. topicOf names each passage's topic from its instruction. A page without any bold row
+ * (a light or blurred photo) is split by its question numbers instead (extractEnglish).
+ */
+export function extractEnglishByBold(read: { rows: OcrRow[]; width: number }[], topicOf: (instruction: string) => string): ExtractResult {
+  // A speck or a shadow's edge read as a letter or two, which Tesseract itself doubts, is left out.
+  const pages = read.map((p) => ({
+    ...p,
+    rows: p.rows.filter((r) => r.text.trim().length > 4 || r.words.reduce((sum, w) => sum + w.conf, 0) / r.words.length >= 70),
+  }));
+  if (!pages.some((p) => p.rows.some((r) => r.bold))) {
+    const result = extractEnglish(pages);
+    return { ...result, questions: result.questions.map((q) => ({ ...q, topic: topicOf(q.text.split('\n')[0]) })) };
+  }
+  const parts: { head: string[]; body: string[]; section: string }[] = [];
+  let section = '';
+  let current: (typeof parts)[number] | null = null;
+  let lastBold = false;
+  for (const page of pages) {
+    const boxes = page.rows.map((r) => ({ y0: Math.min(...r.words.map((w) => w.y0)), y1: Math.max(...r.words.map((w) => w.y1)) }));
+    const heights = boxes.map((b) => b.y1 - b.y0).sort((a, b) => a - b);
+    const lineHeight = heights[Math.floor(heights.length / 2)] ?? 0;
+    let lastBottom: number | null = null;
+    page.rows.forEach((row, i) => {
+      const text = row.text.trim();
+      if (!text || ENGLISH_NOISE.test(text)) return;
+      const model = MODEL.exec(text);
+      if (model && text.length < 40) {
+        section = `Model Question ${Number(model[1].replace(/[oO]/g, '0').replace(/[lI]/g, '1'))}`;
+        lastBold = false;
+        return;
+      }
+      if (ENGLISH_HEADER.test(text)) return;
+      const gap = lastBottom === null ? 0 : boxes[i].y0 - lastBottom;
+      lastBottom = boxes[i].y1;
+      if (row.bold) {
+        if (!current || !lastBold) {
+          current = { head: [], body: [], section };
+          parts.push(current);
+        }
+        current.head.push(text);
+      } else {
+        if (!current) {
+          current = { head: [], body: [], section };
+          parts.push(current);
+        }
+        if (current.body.length && gap > lineHeight * 0.9) current.body.push('');
+        current.body.push(text);
+      }
+      lastBold = !!row.bold;
+    });
+  }
+  const questions = parts
+    // Text above the first bold row is kept only when it is more than a stray line or two of the page's header.
+    .filter((p) => p.head.length || p.body.filter(Boolean).length >= 3)
+    .map((p): OcrQuestion => {
+      let head = p.head.join(' ').replace(/\s+/g, ' ').trim();
+      let number = '';
+      const numbered = ENGLISH_NUMBER.exec(head);
+      if (numbered) {
+        number = numbered[1];
+        head = numbered[2].trim();
+      }
+      let marks = '';
+      const found = head ? englishMarks(head) : null;
+      if (found) {
+        marks = found.marks;
+        head = found.rest;
+      }
+      const body = p.body.join('\n').replace(/^\n+|\n+$/g, '');
+      return {
+        id: newId(), number, marks, section: p.section,
+        text: [head, body].filter(Boolean).join('\n'),
+        topic: topicOf(head || body.split('\n')[0]),
+      };
+    });
+  return { info: { title: parts.find((p) => p.section)?.section ?? '', post: '', jobId: '', marks: '', time: '' }, questions };
 }
 
 export function extract(profile: OcrProfile, pages: { rows: OcrRow[]; width: number }[]): ExtractResult {
