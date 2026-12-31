@@ -23,6 +23,8 @@ protocol.registerSchemesAsPrivileged([{
   privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, codeCache: true },
 }]);
 
+// A test (EXAMGHOR_CONFIG) runs beside an installed app: its own app folder, so its own one-instance lock.
+if (process.env.EXAMGHOR_CONFIG) app.setPath('userData', path.join(path.dirname(process.env.EXAMGHOR_CONFIG), 'electron'));
 if (!app.requestSingleInstanceLock()) {
   app.quit();
   process.exit(0);

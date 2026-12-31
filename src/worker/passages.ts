@@ -11,6 +11,7 @@ import {
   readAnswer,
 } from '../shared/passage';
 import type {
+  ClassNode,
   NewPassageAttempt,
   PassageAttempt,
   PassageAttemptItem,
@@ -28,7 +29,7 @@ import type {
 } from '../shared/types';
 import { constraintError, isInt, routeId } from './bank';
 import { dropUnusedMedia, mediaKeysIn, removedMedia } from './media';
-import { type AppEnv, classScope, inScope, isoTime, mayUseClass, requireUser } from './session';
+import { type AppEnv, classScope, hasMenu, inScope, isoTime, mayUseClass, requireUser } from './session';
 
 // English passages (migration 0020). The Passages bank menu adds and edits them (passageAdmin, under
 // /api/bank/passages, so the bank's menu check runs first); everyone signed in may sit them (passages, under
@@ -310,6 +311,43 @@ passages.get('/papers', async (c) => {
      GROUP BY p.chapter_id ORDER BY h.position, h.name`,
   ).bind(await classScope(c)).all<any>();
   return c.json(results.map((r): PassagePaper => ({ subjectId: r.subject_id, chapterId: r.chapter_id, chapterName: r.name, count: r.n, marks: r.marks })));
+});
+
+/**
+ * The class tree for the English pages, from the site: the phone and desktop apps keep the bank's tree on the device,
+ * and it may not have a subject made since their last sync, while passages are only on the site. Only subjects with
+ * passages, unless ?all=1 for the Passages menu, which adds passages to any subject. Counts are passages.
+ */
+passages.get('/classes', async (c) => {
+  const all = c.req.query('all') === '1' && hasMenu(c, 'passages');
+  const db = c.env.DB;
+  const scope = await classScope(c);
+  const used = all ? '1' : 'EXISTS (SELECT 1 FROM passage AS p WHERE p.subject_id = s.id AND p.archived_at IS NULL)';
+  const [subjects, chapters, topics, classes] = await db.batch<any>([
+    db.prepare(
+      `SELECT s.id, s.class_id, s.name, (SELECT count(*) FROM passage AS p WHERE p.subject_id = s.id AND p.archived_at IS NULL) AS n
+       FROM subject AS s WHERE ${used} AND ${inScope('s.class_id', '?1')} ORDER BY s.position, s.name`,
+    ).bind(scope),
+    db.prepare(
+      `SELECT h.id, h.subject_id, h.name, (SELECT count(*) FROM passage AS p WHERE p.chapter_id = h.id AND p.archived_at IS NULL) AS n
+       FROM chapter AS h ORDER BY h.position, h.name`,
+    ),
+    db.prepare(
+      `SELECT t.id, t.subject_id, t.name, (SELECT count(*) FROM passage AS p WHERE p.subject_topic_id = t.id AND p.archived_at IS NULL) AS n
+       FROM subject_topic AS t ORDER BY t.position, t.name`,
+    ),
+    db.prepare(`SELECT k.id, k.name FROM class AS k WHERE ${inScope('k.id', '?1')} ORDER BY k.position, k.name`).bind(scope),
+  ]);
+  const node = (r: any) => ({ id: r.id, name: r.name, questionCount: r.n, mcqCount: 0 });
+  const tree: ClassNode[] = classes.results.map((k) => {
+    const own = subjects.results.filter((s) => s.class_id === k.id).map((s) => ({
+      ...node(s),
+      chapters: chapters.results.filter((h) => h.subject_id === s.id).map(node),
+      topics: topics.results.filter((t) => t.subject_id === s.id).map(node),
+    }));
+    return { id: k.id, name: k.name, questionCount: own.reduce((n, s) => n + s.questionCount, 0), mcqCount: 0, subjects: own };
+  }).filter((k) => all || k.subjects.length > 0);
+  return c.json(tree);
 });
 
 // How many passages each subject topic has, so an exam by topic can offer up to that many from each.

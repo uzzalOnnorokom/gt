@@ -93,9 +93,13 @@ const bankEditor = () => {
   const user = cachedUser();
   return !!user && (user.isAdmin || (user.menus?.length ?? 0) > 0);
 };
+// The bank's pages, for someone who edits it, also read the class tree, tags and source exams from the server: the
+// device's copy lacks what was made since the last sync (a new subject, chapter or topic).
+const onBankPage = () => location.hash.startsWith('#/bank');
 const serverFirst = (method: string, path: string) =>
   localMode && method === 'GET'
-  && (/^\/api\/bank\/questions(\/|\?|$)/.test(path) || (/^\/api\/concepts(\/|\?|$)/.test(path) && bankEditor()));
+  && (/^\/api\/bank\/questions(\/|\?|$)/.test(path) || (/^\/api\/concepts(\/|\?|$)/.test(path) && bankEditor())
+    || (/^\/api\/bank\/(classes|topics|sources)(\?|$)/.test(path) && bankEditor() && onBankPage()));
 
 async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   const fromServer = () => serverFetch(path, {
@@ -182,6 +186,8 @@ export const api = {
   passages: {
     list: (query: URLSearchParams) => request<PassageListPage>('GET', `/api/passages?${query}`),
     papers: () => request<PassagePaper[]>('GET', '/api/passages/papers'),
+    // The class tree with only the subjects that have passages, from the site (all subjects with all=true).
+    classes: (all = false) => request<ClassNode[]>('GET', `/api/passages/classes${all ? '?all=1' : ''}`),
     topics: () => request<PassageTopicCount[]>('GET', '/api/passages/topics'),
     attempts: (page = 1) => request<PassageAttemptPage>('GET', `/api/passages/attempts?page=${page}`),
     start: (input: NewPassageAttempt) => request<{ id: number }>('POST', '/api/passages/attempts', input),

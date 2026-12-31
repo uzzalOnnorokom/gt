@@ -118,7 +118,7 @@ function TopicExam({ classes, counts, subjectId, busy, onStart }: {
 export function EnglishPage({ query }: { query: URLSearchParams }) {
   const { t, num } = useI18n();
   const queryKey = query.toString();
-  const { data, error, reload } = useLoad(() => Promise.all([api.bank.classes(), api.passages.papers(), api.passages.topics()]));
+  const { data, error, reload } = useLoad(() => Promise.all([api.passages.classes(), api.passages.papers(), api.passages.topics()]));
   // The history has its own page number, apart from the passage list's ?page= in the address.
   const [historyPage, setHistoryPage] = useState(1);
   const { data: history } = useLoad(() => api.passages.attempts(historyPage), [historyPage]);
