@@ -263,7 +263,8 @@ export function PrintQuestionItem({ q, n, answers, explanations }: { q: Printabl
         </ol>
       )}
       {answers === 'inline' && !q.options && (
-        <p className="print-answer"><strong>{t('answer')}:</strong> {q.answer}</p>
+        // A written answer may hold code, equations, lists and tables, drawn as in the question.
+        <div className="print-answer"><strong>{t('answer')}:</strong> <QuestionText text={q.answer} /></div>
       )}
       {answers === 'inline' && explanations && q.explanation && (
         <div className="print-explanation"><strong>{t('explanation')}:</strong> <QuestionText text={q.explanation} /></div>
@@ -283,7 +284,8 @@ export function PrintAnswerKey({ questions, explanations }: { questions: Printab
         <ol className="print-key-list">
           {questions.map((q, i) => (
             <li key={`${q.id}-${i}`}>
-              <strong>{num(i + 1)}. {answerText(q, labels)}</strong>
+              <strong>{num(i + 1)}.</strong>{' '}
+              {q.options ? <strong><InlineText text={answerText(q, labels)} /></strong> : <QuestionText text={q.answer} />}
               {q.explanation && <QuestionText text={q.explanation} />}
             </li>
           ))}
@@ -291,7 +293,7 @@ export function PrintAnswerKey({ questions, explanations }: { questions: Printab
       ) : (
         <div className="print-key-grid">
           {questions.map((q, i) => (
-            <span key={`${q.id}-${i}`}><strong>{num(i + 1)}.</strong> {answerText(q, labels)}</span>
+            <span key={`${q.id}-${i}`}><strong>{num(i + 1)}.</strong> {q.options ? <InlineText text={answerText(q, labels)} /> : <QuestionText text={q.answer} />}</span>
           ))}
         </div>
       )}

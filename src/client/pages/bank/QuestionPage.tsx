@@ -221,7 +221,7 @@ export function QuestionPage({ questionId, canEdit }: { questionId: number; canE
         ) : (
           <div className="answer-block">
             <strong>{t('answer')}</strong>
-            <p>{q.answer}</p>
+            <QuestionText text={q.answer} />
           </div>
         )}
         {q.explanation && (
