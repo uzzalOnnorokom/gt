@@ -771,3 +771,12 @@ export type PassageAttemptSummary = {
   score: number;
   passageCount: number;
 };
+
+/**
+ * A written question's explanation is optional, but the question table (migration 0001) requires one and its CHECK
+ * cannot change without rebuilding the table under the bank's links. A written question saved without one stores
+ * this marker; the Worker sends it on as no explanation (shownExplanation), so pages and the app never see it.
+ */
+export const NO_EXPLANATION = '—';
+export const shownExplanation = (explanation: string | null | undefined) =>
+  explanation && explanation !== NO_EXPLANATION ? explanation : '';

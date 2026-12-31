@@ -16,6 +16,7 @@ import type {
   ImportNote,
   PrintConcept,
 } from '../shared/types';
+import { shownExplanation } from '../shared/types';
 import { errorText, isInt, routeId, text } from './bank';
 import { closest } from './drafts';
 import { lookupStatements } from './imports';
@@ -161,7 +162,7 @@ const printConcepts = (rows: any[], questions: any[], withQuestions: boolean): P
   questions: withQuestions
     ? questions.filter((q) => q.concept_id === x.id).map((q) => ({
       id: q.id, type: q.question_type, prompt: q.prompt, options: q.options_json && JSON.parse(q.options_json),
-      answer: q.answer, explanation: q.explanation,
+      answer: q.answer, explanation: shownExplanation(q.explanation),
     }))
     : null,
 }));

@@ -9,7 +9,7 @@ import type {
   QuestionProblem,
   SourceInput,
 } from '../shared/types';
-import { BANK_MENUS, type BankMenu, TOPIC_CATEGORIES, type TopicCategory } from '../shared/types';
+import { BANK_MENUS, type BankMenu, NO_EXPLANATION, shownExplanation, TOPIC_CATEGORIES, type TopicCategory } from '../shared/types';
 import { dropUnusedMedia, mediaKeysIn, removedMedia } from './media';
 import { type AppEnv, classScope, hasMenu, inScope, mayUseClass, requireUser } from './session';
 
@@ -64,6 +64,8 @@ export const text = (value: unknown, max: number) =>
   typeof value === 'string' && value.trim().length > 0 && value.trim().length <= max ? value.trim() : null;
 export const isUrl = (value: unknown): value is string =>
   typeof value === 'string' && /^https?:\/\/\S+$/.test(value.trim()) && value.length <= 2000;
+/** A source exam's link, or a question's link to it: optional (empty), or a web address. */
+export const optionalUrl = (value: unknown): value is string => value === '' || isUrl(value);
 export const isInt = (value: unknown, min: number, max: number): value is number =>
   Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
 
@@ -217,11 +219,13 @@ function parseSource(body: any): SourceInput | null {
   const organization = text(body?.organization, 200);
   const title = text(body?.title, 200);
   const date = body?.date === null || body?.date === '' ? null : body?.date;
+  // The link is optional: an empty one is kept as ''.
+  const sourceUrl = typeof body?.sourceUrl === 'string' ? body.sourceUrl.trim() : body?.sourceUrl == null ? '' : null;
   if (
-    !organization || !title || !isInt(body.year, 1900, 9999) || !isUrl(body.sourceUrl)
+    !organization || !title || !isInt(body.year, 1900, 9999) || !optionalUrl(sourceUrl)
     || !(date === null || (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && date.startsWith(String(body.year))))
   ) return null;
-  return { year: body.year, organization, title, date, sourceUrl: body.sourceUrl.trim() };
+  return { year: body.year, organization, title, date, sourceUrl };
 }
 
 bank.post('/sources', async (c) => {
@@ -411,7 +415,7 @@ bank.get('/questions/print', async (c) => {
       prompt: q.prompt,
       options: q.options_json ? JSON.parse(q.options_json) : null,
       answer: q.answer,
-      explanation: q.explanation,
+      explanation: shownExplanation(q.explanation),
       className: q.class_name,
       subjectName: q.subject_name,
       chapterName: q.chapter_name,
@@ -481,7 +485,7 @@ bank.get('/questions/:id', async (c) => {
     prompt: q.prompt,
     options: q.options_json ? JSON.parse(q.options_json) : null,
     answer: q.answer,
-    explanation: q.explanation,
+    explanation: shownExplanation(q.explanation),
     answerOrigin: q.answer_origin,
     answerSourceUrl: q.answer_source_url,
     archivedAt: q.archived_at,
@@ -515,7 +519,9 @@ export function checkQuestion(body: any): { input: QuestionInput; problems: [] }
   const prompt = text(body?.prompt, 5000);
   // A written answer is the whole answer, so it may be longer than an MCQ option.
   const answer = text(body?.answer, type === 'written' ? 5000 : 2000);
-  const explanation = text(body?.explanation, 5000);
+  // A written question may have no explanation (stored as NO_EXPLANATION); an MCQ needs one.
+  const blankExplanation = typeof body?.explanation !== 'string' || !body.explanation.trim();
+  const explanation = type === 'written' && blankExplanation ? NO_EXPLANATION : text(body?.explanation, 5000);
   const optionalId = (value: unknown) =>
     value === null || value === undefined ? null : isInt(value, 1, Number.MAX_SAFE_INTEGER) ? value : NaN;
   const classId = body?.classId;
@@ -564,7 +570,7 @@ export function checkQuestion(body: any): { input: QuestionInput; problems: [] }
     locator: text(s?.locator, 200) ?? '',
   }));
   if (!Array.isArray(body?.sources) || rawSources.length !== body.sources.length
-    || sources.some((s) => !isInt(s.examOriginId, 1, Number.MAX_SAFE_INTEGER) || !isUrl(s.sourceUrl) || !s.locator)
+    || sources.some((s) => !isInt(s.examOriginId, 1, Number.MAX_SAFE_INTEGER) || !optionalUrl(s.sourceUrl) || !s.locator)
     || new Set(sources.map((s) => s.examOriginId)).size !== sources.length) problems.push('sources');
 
   if (problems.length) return { input: null, problems };
@@ -751,7 +757,7 @@ bank.put('/questions/:id/sources/:sourceId', async (c) => {
   const sourceUrl = typeof body?.sourceUrl === 'string' ? body.sourceUrl.trim() : '';
   const locator = text(body?.locator, 200);
   if (id === null || sourceId === null) return c.json({ error: 'not_found' }, 404);
-  if (!isUrl(sourceUrl) || !locator) return c.json({ error: 'invalid' }, 400);
+  if (!optionalUrl(sourceUrl) || !locator) return c.json({ error: 'invalid' }, 400);
   const db = c.env.DB;
   const found = await db.prepare(
     `SELECT EXISTS (SELECT 1 FROM question WHERE id = ?1 AND ${inScope('class_id', '?3')}) AS question,

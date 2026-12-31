@@ -237,8 +237,8 @@ export function QuestionForm({ classes, topics, sources: givenSources, initial, 
         )}
 
         <div className="field">
-          <span>{t('explanation')}</span>
-          <ImageTextArea aria-label={t('explanation')} required rows={4} maxLength={5000} value={explanation} onChange={setExplanation} />
+          <span>{t('explanation')}{type === 'written' && <small className="muted"> ({t('optional')})</small>}</span>
+          <ImageTextArea aria-label={t('explanation')} required={type === 'mcq'} rows={4} maxLength={5000} value={explanation} onChange={setExplanation} />
         </div>
         {markup.length > 0 && <MarkupWarning snippets={markup} />}
         </FormatArea>
@@ -298,7 +298,7 @@ export function QuestionForm({ classes, topics, sources: givenSources, initial, 
                 </option>
               ))}
             </select>
-            <input type="url" required pattern="https?://.+" placeholder={t('sourceLink')} value={o.sourceUrl}
+            <input type="url" pattern="https?://.+" placeholder={`${t('sourceLink')} (${t('optional')})`} value={o.sourceUrl}
               onChange={(e) => updateOccurrence(o.key, { sourceUrl: e.target.value })} />
             <input type="text" required maxLength={200} placeholder={t('locator')} value={o.locator}
               onChange={(e) => updateOccurrence(o.key, { locator: e.target.value })} />

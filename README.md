@@ -54,6 +54,7 @@ The sidebar's Question bank section lists questions, classes, subjects, topics a
 Admins can also add, edit and delete. List admin Google emails, separated by commas, in `ADMIN_EMAILS` in `wrangler.jsonc`, then restart `npm run dev` or redeploy. Only emails that Google has verified count.
 
 - **Questions:** deleting a question archives it. Archived questions are not drawn into new exams, but past results keep them, and they can be restored. After a question has appeared in an exam, its type and options are locked. Its wording, answer, explanation, topics and sources can still change, and a changed answer re-scores past attempts.
+- **Source exams:** the link is optional; an exam without one is stored with an empty `source_url` (the column has no CHECK) and shows no "see source" link. A question's own link to a source is optional too.
 - **Topics:** the slug is fixed after creation; the name can change. A topic used by an exam cannot be deleted. Deleting a topic removes its tag from questions.
 - **Source exams:** a source exam that still has questions, or is used by an exam, cannot be deleted. Its `exam_key` is fixed after creation.
 
@@ -122,6 +123,8 @@ A series puts concepts of one class in reading order, like a short course (migra
 ## Written exams
 
 An exam is either MCQ or written, never both (migration `0017`: `exam.question_type`, `exam.timed`, `attempt_question.self_mark` and `answer_viewed_at`). The triggers check that every question of an exam has the exam's type.
+
+A written question's explanation is optional (an MCQ still needs one). The question table's CHECK (migration 0001) requires a non-empty explanation and cannot change without rebuilding the table under its cascading links, so a written question saved without one stores `NO_EXPLANATION` (`—`, `src/shared/types.ts`); the Worker sends it on as an empty explanation (`shownExplanation`), so pages, the form and the app see none.
 
 - **New exam** starts with the type. A written exam has no presets and no negative marking: a question count, and either no time limit or a time in minutes. Without a time limit the attempt stays open until the student finishes it, or closes by itself after 7 days.
 - **Taking it**: each question shows its prompt only. **See answer** opens the answer and explanation (`POST /api/attempts/<id>/questions/<n>/reveal`, which records when; MCQ attempts get 404 there, so their answers stay hidden until the end). **Back to question** returns. Once the answer is seen, the student marks it knew, partly or missed; the triggers refuse a mark before the answer is opened, and on an MCQ.

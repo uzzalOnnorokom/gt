@@ -18,6 +18,7 @@ import type {
   TopicPerformance,
   User,
 } from '../shared/types';
+import { shownExplanation } from '../shared/types';
 import { type AppEnv, classScope, inScope, requireUser, uploadRule } from './session';
 
 export const api = new Hono<AppEnv>();
@@ -555,7 +556,7 @@ api.get('/attempts/:id', async (c) => {
       selfMark: q.self_mark,
       answerViewed: q.answer_viewed_at !== null,
       // A written question's answer, once opened, stays open.
-      ...(finished || q.answer_viewed_at !== null ? { answer: q.answer, explanation: q.explanation } : {}),
+      ...(finished || q.answer_viewed_at !== null ? { answer: q.answer, explanation: shownExplanation(q.explanation) } : {}),
     })),
     result: finished ? toResult(result.results[0]) : null,
   };
@@ -616,7 +617,7 @@ api.post('/attempts/:id/questions/:position/reveal', async (c) => {
       return c.json({ error: 'time_up' }, 409);
     }
   }
-  return c.json({ answer: question.answer, explanation: question.explanation } satisfies RevealedAnswer);
+  return c.json({ answer: question.answer, explanation: shownExplanation(question.explanation) } satisfies RevealedAnswer);
 });
 
 api.post('/attempts/:id/submit', async (c) => {
@@ -791,7 +792,7 @@ api.get('/report/questions', async (c) => {
       options: JSON.parse(r.option_order_json),
       selectedOption: r.selected_option,
       answer: r.answer,
-      explanation: r.explanation,
+      explanation: shownExplanation(r.explanation),
     })),
     total: count.results[0].n,
     page,

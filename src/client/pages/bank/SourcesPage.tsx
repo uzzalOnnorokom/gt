@@ -83,7 +83,7 @@ export function SourcesPage({ canEdit }: { canEdit: boolean }) {
                 <td className="muted small nowrap">{source.date ?? '—'}</td>
                 <td className="num">{num(source.questionCount)}</td>
                 <td className="row-actions">
-                  <a className="btn ghost small" href={source.sourceUrl} target="_blank" rel="noreferrer">{t('seeSource')} ↗</a>
+                  {source.sourceUrl && <a className="btn ghost small" href={source.sourceUrl} target="_blank" rel="noreferrer">{t('seeSource')} ↗</a>}
                   {canEdit && (
                     <>
                       <button type="button" className="btn ghost small" onClick={() => setAdding(source)}>{t('sourceAddQuestions')}</button>
@@ -169,7 +169,7 @@ export function SourceForm({ source, onClose, onSaved }: {
         <small className="muted">{t('dateHint')}</small>
         <label className="field">
           <span>{t('sourceLink')}</span>
-          <input type="url" required pattern="https?://.+" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} />
+          <input type="url" pattern="https?://.+" value={sourceUrl} placeholder={t('optional')} onChange={(e) => setSourceUrl(e.target.value)} />
         </label>
         {message && <div className="notice error">{message}</div>}
         <div className="modal-actions">

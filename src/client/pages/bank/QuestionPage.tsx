@@ -119,7 +119,7 @@ function AddSourceModal({ questionId, onClose, onSaved }: { questionId: number; 
           </label>
           <label className="field">
             <span>{t('sourceLink')}</span>
-            <input type="url" required pattern="https?://.+" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} />
+            <input type="url" pattern="https?://.+" value={sourceUrl} placeholder={t('optional')} onChange={(e) => setSourceUrl(e.target.value)} />
           </label>
           {failed && <div className="notice error">{t('invalidForm')}</div>}
           <div className="modal-actions">
@@ -210,10 +210,12 @@ export function QuestionPage({ questionId, canEdit }: { questionId: number; canE
             <p>{q.answer}</p>
           </div>
         )}
-        <div className="explanation">
-          <strong>{t('explanation')}</strong>
-          <QuestionText text={q.explanation} />
-        </div>
+        {q.explanation && (
+          <div className="explanation">
+            <strong>{t('explanation')}</strong>
+            <QuestionText text={q.explanation} />
+          </div>
+        )}
       </article>
 
       <div className="detail-grid">
@@ -254,7 +256,7 @@ export function QuestionPage({ questionId, canEdit }: { questionId: number; canE
                 <li key={s.examOriginId}>
                   <a href={href('/bank/questions', { source: s.examOriginId })}>{s.organization} {s.year} — {s.title}</a>
                   <span className="muted small">
-                    {t('locator')}: {s.locator} · <a href={s.sourceUrl} target="_blank" rel="noreferrer">{t('seeSource')} ↗</a>
+                    {t('locator')}: {s.locator}{s.sourceUrl && <> · <a href={s.sourceUrl} target="_blank" rel="noreferrer">{t('seeSource')} ↗</a></>}
                     {canEdit && (
                       <> · <button type="button" className="link danger" aria-label={`${t('remove')} ${sourceName(s)}`}
                         onClick={() => unlinkSource(s)}>{t('remove')}</button></>
@@ -275,7 +277,7 @@ export function QuestionPage({ questionId, canEdit }: { questionId: number; canE
               <ul className="source-list">
                 {q.otherSources.map((s) => (
                   <li key={`${s.sourceUrl}|${s.locator}`}>
-                    <a href={s.sourceUrl} target="_blank" rel="noreferrer">{s.examTitle ?? t('unknownSource')} ↗</a>
+                    {s.sourceUrl ? <a href={s.sourceUrl} target="_blank" rel="noreferrer">{s.examTitle ?? t('unknownSource')} ↗</a> : <span>{s.examTitle ?? t('unknownSource')}</span>}
                     <span className="muted small">{t('locator')}: {s.locator}</span>
                   </li>
                 ))}
