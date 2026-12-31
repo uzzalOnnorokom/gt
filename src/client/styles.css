@@ -1556,3 +1556,5 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .english-history-head h3 { margin: 0; font-size: 1rem; }
 .install-app { margin-top: 0.5rem; width: 100%; }
 .desktop-data-path code { word-break: break-all; }
+.english-paper-pick { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.english-paper-pick select { flex: 1 1 16rem; min-width: 0; }

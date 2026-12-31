@@ -124,6 +124,8 @@ export function EnglishPage({ query }: { query: URLSearchParams }) {
   const { data: history } = useLoad(() => api.passages.attempts(historyPage), [historyPage]);
   const { data: page } = useLoad(() => api.passages.list(query), [queryKey]);
   const [minutes, setMinutes] = useState<number | null>(null);
+  // The whole paper chosen in the dropdown; the first one until another is picked.
+  const [paperId, setPaperId] = useState<number | null>(null);
   const [picked, setPicked] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -134,6 +136,9 @@ export function EnglishPage({ query }: { query: URLSearchParams }) {
   const subject = klass?.subjects.find((s) => s.id === Number(query.get('subject')));
   const subjectIds = new Set(papers.map((s) => s.subjectId));
   const shownPapers = papers.filter((s) => (subject ? s.subjectId === subject.id : !klass || klass.subjects.some((x) => x.id === s.subjectId)));
+  const paper = shownPapers.find((s) => s.chapterId === paperId) ?? shownPapers[0];
+  const manySubjects = new Set(shownPapers.map((s) => s.subjectId)).size > 1;
+  const subjectName = (id: number) => classes.flatMap((k) => k.subjects).find((s) => s.id === id)?.name ?? '';
 
   const start = async (input: NewPassageAttempt) => {
     setBusy(true);
@@ -174,16 +179,19 @@ export function EnglishPage({ query }: { query: URLSearchParams }) {
       {shownPapers.length > 0 && (
         <div className="card">
           <h3>{t('englishPapers')}</h3>
-          <ul className="english-papers">
-            {shownPapers.map((s) => (
-              <li key={s.chapterId}>
-                <button type="button" className="btn" disabled={busy} onClick={() => start({ chapterId: s.chapterId, minutes })}>
-                  {s.chapterName}
-                </button>
-                <span className="muted small">{t('englishPaperInfo', { n: num(s.count), m: num(s.marks) })}</span>
-              </li>
-            ))}
-          </ul>
+          <div className="english-paper-pick">
+            <select aria-label={t('englishPapers')} value={paper?.chapterId ?? ''} onChange={(e) => setPaperId(Number(e.target.value))}>
+              {shownPapers.map((s) => (
+                <option key={s.chapterId} value={s.chapterId}>
+                  {[manySubjects && subjectName(s.subjectId), s.chapterName].filter(Boolean).join(' › ')}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="btn primary" disabled={busy || !paper} onClick={() => paper && start({ chapterId: paper.chapterId, minutes })}>
+              {t('englishStartPaper')}
+            </button>
+          </div>
+          {paper && <p className="muted small">{t('englishPaperInfo', { n: num(paper.count), m: num(paper.marks) })}</p>}
         </div>
       )}
 
