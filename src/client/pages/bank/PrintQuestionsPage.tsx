@@ -15,10 +15,11 @@ const SHORT_OPTION = 38;
 
 export type AnswerMode = 'inline' | 'key' | 'none';
 
-// Text size (%), line spacing and the space between blocks (a multiple of the usual), for every print view.
-type PrintSpacing = { size: number; line: number; gap: number };
+// Text size (%), line spacing, the space between blocks (a multiple of the usual), and how plain text lines up
+// (left, or justified to both edges as in a word processor), for every print view.
+type PrintSpacing = { size: number; line: number; gap: number; align: 'left' | 'justify' };
 const SPACING_KEY = 'examghor.print.spacing';
-const DEFAULT_SPACING: PrintSpacing = { size: 100, line: 1.35, gap: 1 };
+const DEFAULT_SPACING: PrintSpacing = { size: 100, line: 1.35, gap: 1, align: 'left' };
 const SPACING_RANGES = {
   size: { min: 70, max: 140, step: 5 },
   line: { min: 1, max: 2.2, step: 0.05 },
@@ -28,12 +29,12 @@ const SPACING_RANGES = {
 function savedSpacing(): PrintSpacing {
   try {
     const saved = JSON.parse(localStorage.getItem(SPACING_KEY) ?? '{}');
-    const pick = (key: keyof PrintSpacing) => {
+    const pick = (key: keyof typeof SPACING_RANGES) => {
       const n = Number(saved?.[key]);
       const { min, max } = SPACING_RANGES[key];
       return Number.isFinite(n) && n >= min && n <= max ? n : DEFAULT_SPACING[key];
     };
-    return { size: pick('size'), line: pick('line'), gap: pick('gap') };
+    return { size: pick('size'), line: pick('line'), gap: pick('gap'), align: saved?.align === 'justify' ? 'justify' : 'left' };
   } catch {
     return DEFAULT_SPACING;
   }
@@ -50,26 +51,41 @@ export function usePrintSpacing() {
       // The choice then lasts while the page is open.
     }
   };
-  const style = { '--print-scale': spacing.size / 100, '--print-line': spacing.line, '--print-gap': spacing.gap } as CSSProperties;
+  // Justified lines may break long words, as a word processor does; left-aligned ones never do.
+  const style = {
+    '--print-scale': spacing.size / 100, '--print-line': spacing.line, '--print-gap': spacing.gap,
+    '--print-align': spacing.align, '--print-hyphens': spacing.align === 'justify' ? 'auto' : 'manual',
+  } as CSSProperties;
   return { spacing, setSpacing: change, style };
 }
 
-/** Sliders for text size, line spacing and the space between questions, for when lines or pages break badly. */
+/** Sliders for text size, line spacing and the space between questions, for when lines or pages break badly, and the alignment. */
 export function PrintSpacingControls({ spacing, onChange }: { spacing: PrintSpacing; onChange: (next: PrintSpacing) => void }) {
   const { t, num } = useI18n();
-  const slider = (key: keyof PrintSpacing, label: string, shown: string) => (
+  const slider = (key: keyof typeof SPACING_RANGES, label: string, shown: string) => (
     <label className="field print-spacing-field">
       <span>{label} <span className="muted">{shown}</span></span>
       <input type="range" {...SPACING_RANGES[key]} value={spacing[key]}
         onChange={(e) => onChange({ ...spacing, [key]: Number(e.target.value) })} />
     </label>
   );
-  const same = spacing.size === DEFAULT_SPACING.size && spacing.line === DEFAULT_SPACING.line && spacing.gap === DEFAULT_SPACING.gap;
+  const same = spacing.size === DEFAULT_SPACING.size && spacing.line === DEFAULT_SPACING.line && spacing.gap === DEFAULT_SPACING.gap
+    && spacing.align === DEFAULT_SPACING.align;
   return (
     <div className="print-spacing">
       {slider('size', t('printTextSize'), `${num(spacing.size)}%`)}
       {slider('line', t('printLineSpacing'), num(Number(spacing.line.toFixed(2))))}
       {slider('gap', t('printBlockGap'), `×${num(Number(spacing.gap.toFixed(1)))}`)}
+      <div className="field print-spacing-field">
+        <span>{t('printAlign')}</span>
+        <div className="segmented">
+          {(['left', 'justify'] as const).map((a) => (
+            <button key={a} type="button" className={spacing.align === a ? 'on' : ''} onClick={() => onChange({ ...spacing, align: a })}>
+              {t(a === 'left' ? 'printAlignLeft' : 'printAlignJustify')}
+            </button>
+          ))}
+        </div>
+      </div>
       <button type="button" className="btn ghost small" disabled={same} onClick={() => onChange(DEFAULT_SPACING)}>
         {t('printSpacingReset')}
       </button>

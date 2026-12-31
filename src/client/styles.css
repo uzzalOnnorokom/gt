@@ -1194,6 +1194,8 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .print-q-number { font-weight: 700; flex: none; }
 .print-sheet .question-text { gap: calc(0.4rem * var(--print-gap, 1)); }
 .print-sheet .question-text p { margin: 0 0 calc(0.2rem * var(--print-gap, 1)); }
+/* Plain text only: paragraphs and list points line up as chosen; code, maths, pictures and tables keep their own. */
+.print-sheet .question-text > p, .print-sheet .question-text .text-list li { text-align: var(--print-align, left); hyphens: var(--print-hyphens, manual); }
 .print-sheet .code-block { background: #f4f4f4; color: #111; border: 1px solid #ddd; font-size: 0.82em; margin: 0.25rem 0; line-height: inherit; }
 /* Paper cannot scroll, so long code lines wrap instead of running off the page. */
 .print-sheet .code-block { white-space: pre-wrap; overflow-wrap: anywhere; }
