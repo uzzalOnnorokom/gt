@@ -34,17 +34,25 @@ const HEADING = /^\s*#{3,6}\s+(.+)$/;
 const NUMBERED = /^\s*(\(?(?:\d{1,3}|[০-৯]{1,3}|[ivx]{1,5}|[a-h]|[ক-ঢ])[.)])\s+(.*)$/;
 
 /** Whether one line of a multi-line text reads as code rather than a sentence. */
-function isCodeLine(line: string) {
-  if (BANGLA.test(line)) return false;
+function isCodeLine(raw: string) {
+  if (BANGLA.test(raw)) return false;
   // A picture's line ends in "{small}", like a code block's "}", but it is a picture.
-  if (IMAGE_LINE.test(line)) return false;
+  if (IMAGE_LINE.test(raw)) return false;
+  // Format tags are not code either: "…the tree T.{/b}" ends in "}" but is a sentence.
+  const line = plainText(raw);
+  if (!line.trim()) return false;
+  // A set written in maths ("A = {1, 2, 3}", "B = {x | x > 0}") looks like an assignment, but code would quote its
+  // items or end it with ";" (a Python dict "d = {'a': 1}" stays code).
+  if (/^\s*[A-Za-z]\w*\s*=\s*\{[^'":;{}]*\}\s*$/.test(line)) return false;
   // Lines of a table, a list or an equation are not code, though some end in ; or { }.
   if (TABLE_ROW.test(line) || TABLE_RULE.test(line) || BULLET.test(line) || HEADING.test(line) || /^\s*\$\$/.test(line)) return false;
   if (CODE_START.test(line)) return true;
   if (/^(\s{2,}|\t)\S/.test(line)) return true;
   if (/^\s*[{}]\s*;?\s*$/.test(line)) return true;
-  // Ends like a statement or block, and not like a question or sentence.
-  return /[;{}]\s*$/.test(line) && !/[?।.!]\s*$/.test(line);
+  // Ends like a statement (";") or a block: a brace standing apart from what comes before it, as code writes it
+  // ("int main() {", "x++; }"). A brace right after a word, a number or a full stop is part of the text: a set
+  // ("A = {1, 2, 3}"), a tag ("…tree T.{/b}"). And not a line ending like a question or sentence.
+  return (/;\s*$/.test(line) || /(^|[\s;){])[{}]\s*;?\s*$/.test(line)) && !/[?।.!]\s*$/.test(line);
 }
 
 type CodeSplit = { code: boolean; text: string };
