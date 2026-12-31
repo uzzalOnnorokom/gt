@@ -194,15 +194,16 @@ function ImageAddDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (l
         )}
         {file && (
           <div className="image-dialog-options">
-            <label className="field compact">
+            {/* A div, not a label: a label around buttons would press the first one when its text is clicked. */}
+            <div className="field image-size">
               <span>{t('imageSize')}</span>
-              <div className="segmented">
+              <div className="segmented wrap">
                 {IMAGE_SIZES.map((s) => (
                   <button key={s} type="button" className={size === s ? 'on' : ''} onClick={() => setSize(s)}>{t(`imageSize_${s}`)}</button>
                 ))}
               </div>
-            </label>
-            <label className="field compact image-alt">
+            </div>
+            <label className="field image-alt">
               <span>{t('imageAlt')}</span>
               <input type="text" maxLength={120} value={alt} placeholder={t('imageAltHint')} onChange={(e) => setAlt(e.target.value)} />
             </label>

@@ -1345,6 +1345,9 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .image-textarea-list li { display: flex; align-items: center; gap: 0.35rem; padding: 0.3rem; border: 1px solid var(--border); border-radius: 8px; }
 .image-textarea-list img { width: 64px; height: 48px; object-fit: contain; background: #fff; border-radius: 4px; }
 .image-dialog-options { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: end; }
+.image-dialog-options .image-size { flex: 0 0 auto; }
+.image-dialog-options .image-alt { flex: 1 1 14rem; min-width: 0; }
+.image-dialog-options .image-alt input { width: 100%; }
 .image-alt { flex: 1 1 14rem; }
 /* OCR tab */
 .ocr-input { padding: 1rem 1.1rem; display: grid; gap: 0.75rem; margin-bottom: 1rem; }

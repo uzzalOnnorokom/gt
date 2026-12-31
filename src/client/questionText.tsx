@@ -36,6 +36,8 @@ const NUMBERED = /^\s*(\(?(?:\d{1,3}|[০-৯]{1,3}|[ivx]{1,5}|[a-h]|[ক-ঢ])[
 /** Whether one line of a multi-line text reads as code rather than a sentence. */
 function isCodeLine(line: string) {
   if (BANGLA.test(line)) return false;
+  // A picture's line ends in "{small}", like a code block's "}", but it is a picture.
+  if (IMAGE_LINE.test(line)) return false;
   // Lines of a table, a list or an equation are not code, though some end in ; or { }.
   if (TABLE_ROW.test(line) || TABLE_RULE.test(line) || BULLET.test(line) || HEADING.test(line) || /^\s*\$\$/.test(line)) return false;
   if (CODE_START.test(line)) return true;
