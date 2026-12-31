@@ -278,6 +278,8 @@ export type BankSource = {
   sourceUrl: string;
   questionCount: number;
   mcqCount: number;
+  /** When it was last added or changed (D1 time), for listing the latest first. */
+  updatedAt: string;
 };
 
 export type SourceInput = {

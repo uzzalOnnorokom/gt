@@ -193,6 +193,7 @@ const toSource = (e: any): BankSource => ({
   sourceUrl: e.source_url,
   questionCount: e.question_count,
   mcqCount: e.mcq_count,
+  updatedAt: e.updated_at,
 });
 
 const SOURCE_SELECT = `

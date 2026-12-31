@@ -340,7 +340,7 @@ export function QuestionForm({ classes, topics, sources: givenSources, initial, 
       <SourceForm source={null} onClose={() => setCreatingSource(false)}
         onSaved={(id, input) => {
           setCreatingSource(false);
-          setSources([...sources, { ...input, id, examKey: '', questionCount: 0, mcqCount: 0 }]);
+          setSources([...sources, { ...input, id, examKey: '', questionCount: 0, mcqCount: 0, updatedAt: new Date().toISOString().replace('T', ' ') }]);
           setOccurrences([...occurrences, { key: Date.now(), examOriginId: id, sourceUrl: input.sourceUrl, locator: '' }]);
         }} />
     )}

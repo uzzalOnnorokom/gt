@@ -331,7 +331,7 @@ p { margin: 0.25rem 0; }
 .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; border: 0; padding: 0; margin: 0; min-width: 0; }
 .field > span, .field > legend { font-weight: 600; font-size: 0.9rem; padding: 0; margin-bottom: 0.4rem; }
 .field.compact { max-width: 12rem; }
-input[type='text'], input[type='number'], input[type='search'] {
+input[type='text'], input[type='number'], input[type='search'], input[type='url'], input[type='email'] {
   width: 100%;
   min-height: 42px;
   padding: 0.5rem 0.75rem;

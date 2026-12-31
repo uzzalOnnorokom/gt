@@ -54,7 +54,7 @@ The sidebar's Question bank section lists questions, classes, subjects, topics a
 Admins can also add, edit and delete. List admin Google emails, separated by commas, in `ADMIN_EMAILS` in `wrangler.jsonc`, then restart `npm run dev` or redeploy. Only emails that Google has verified count.
 
 - **Questions:** deleting a question archives it. Archived questions are not drawn into new exams, but past results keep them, and they can be restored. After a question has appeared in an exam, its type and options are locked. Its wording, answer, explanation, topics and sources can still change, and a changed answer re-scores past attempts.
-- **Source exams:** the link is optional; an exam without one is stored with an empty `source_url` (the column has no CHECK) and shows no "see source" link. A question's own link to a source is optional too.
+- **Source exams:** the list shows the latest added or changed first, 10 a page (the page size can change). The link is optional; an exam without one is stored with an empty `source_url` (the column has no CHECK) and shows no "see source" link. A question's own link to a source is optional too.
 - **Topics:** the slug is fixed after creation; the name can change. A topic used by an exam cannot be deleted. Deleting a topic removes its tag from questions.
 - **Source exams:** a source exam that still has questions, or is used by an exam, cannot be deleted. Its `exam_key` is fixed after creation.
 

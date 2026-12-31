@@ -73,6 +73,8 @@ function AddSourceModal({ questionId, onClose, onSaved }: { questionId: number; 
   const { t } = useI18n();
   const { data: sources, reload } = useLoad(api.bank.sources);
   const [sourceId, setSourceId] = useState(0);
+  // The list can be narrowed to one year's exams (0: every year).
+  const [year, setYear] = useState(0);
   const [sourceUrl, setSourceUrl] = useState('');
   const [locator, setLocator] = useState('');
   const [creating, setCreating] = useState(false);
@@ -106,10 +108,22 @@ function AddSourceModal({ questionId, onClose, onSaved }: { questionId: number; 
       {!sources ? <Loading /> : (
         <form className="modal-form" onSubmit={submit}>
           <label className="field">
+            <span>{t('year')}</span>
+            <select value={year || ''} onChange={(e) => {
+              const next = Number(e.target.value);
+              setYear(next);
+              // A chosen exam of another year is let go.
+              if (next && sources.find((s) => s.id === sourceId)?.year !== next) choose(0);
+            }}>
+              <option value="">{t('allYears')}</option>
+              {[...new Set(sources.map((s) => s.year))].sort((a, b) => b - a).map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
+          </label>
+          <label className="field">
             <span>{t('chooseSource')}</span>
             <select required value={sourceId || ''} autoFocus onChange={(e) => choose(Number(e.target.value))}>
               <option value="">{t('chooseSource')}</option>
-              {sources.map((s) => <option key={s.id} value={s.id}>{sourceName(s)}</option>)}
+              {sources.filter((s) => !year || s.year === year).map((s) => <option key={s.id} value={s.id}>{sourceName(s)}</option>)}
             </select>
           </label>
           <button type="button" className="link" onClick={() => setCreating(true)}>+ {t('newSource')}</button>

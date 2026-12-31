@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import type { BankSource, QuestionListItem, SourceInput } from '../../../shared/types';
 import { api, ApiError } from '../../api';
 import { LoadError, Loading, useLoad } from '../../common';
-import { Modal } from '../../components';
+import { Modal, PageSizeBox, Pagination, usePagedList } from '../../components';
 import { useConfirm } from '../../confirm';
 import { useI18n } from '../../i18n';
 import { plainText } from '../../questionText';
@@ -22,8 +22,12 @@ export function SourcesPage({ canEdit }: { canEdit: boolean }) {
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (sources ?? []).filter((s) => !q || sourceName(s).toLowerCase().includes(q));
+    // The latest added or changed first.
+    return (sources ?? []).filter((s) => !q || sourceName(s).toLowerCase().includes(q))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id);
   }, [sources, search]);
+  // A page of the list at a time; a new search starts from the first page.
+  const paged = usePagedList(visible, search);
 
   if (error) return <LoadError onRetry={reload} />;
   if (!sources) return <Loading />;
@@ -58,6 +62,7 @@ export function SourcesPage({ canEdit }: { canEdit: boolean }) {
 
       <div className="toolbar">
         <input type="search" placeholder={t('search')} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <PageSizeBox value={paged.pageSize} onChange={paged.setPageSize} />
       </div>
 
       <div className="card table-wrap">
@@ -72,7 +77,7 @@ export function SourcesPage({ canEdit }: { canEdit: boolean }) {
             </tr>
           </thead>
           <tbody>
-            {visible.map((source) => (
+            {paged.pageItems.map((source) => (
               <tr key={source.id}>
                 <td className="num">{num(source.year)}</td>
                 <td>
@@ -97,6 +102,7 @@ export function SourcesPage({ canEdit }: { canEdit: boolean }) {
           </tbody>
         </table>
       </div>
+      <Pagination page={paged.page} pageSize={paged.pageSize} total={visible.length} onPage={paged.setPage} />
 
       {editing && (
         <SourceForm
