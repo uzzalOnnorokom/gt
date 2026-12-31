@@ -1,4 +1,6 @@
-// The site draws $equations$, lists, tables and **bold** (see questionText.tsx), but LaTeX left outside $ signs,
+import { FORMAT_TAGS } from './questionText';
+
+// The site draws $equations$, lists, tables, **bold** and {b}format tags{/b} (see questionText.tsx), but LaTeX left outside $ signs,
 // or a Markdown heading, would appear as raw symbols. Code and equations are taken out before checking.
 // scripts/add-questions.mjs checks the same patterns; keep the two lists in step.
 // "block" patterns are never right in a question; a bare caret only warns, since C and similar code use ^ for XOR.
@@ -38,6 +40,11 @@ export function findMarkupIssues(texts: (string | null | undefined)[]): { snippe
         found.add(hit[0].trim());
         block ||= m.block;
       }
+    }
+    // A format tag opened and not closed (or the other way) shows as typed; that only warns.
+    for (const tag of FORMAT_TAGS) {
+      const count = (s: string) => text.split(s).length - 1;
+      if (count(`{${tag}}`) !== count(`{/${tag}}`)) found.add(count(`{${tag}}`) > count(`{/${tag}}`) ? `{${tag}}` : `{/${tag}}`);
     }
   }
   return { snippets: [...found], block };

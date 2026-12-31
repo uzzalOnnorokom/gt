@@ -4,6 +4,7 @@ import { api, ApiError } from '../../api';
 import { LoadError, Loading, useLoad } from '../../common';
 import { Modal, MultiSelect, Pagination, PlacementSelect, placementText, type Placement } from '../../components';
 import { useI18n } from '../../i18n';
+import { plainText } from '../../questionText';
 import { href, navigate } from '../../router';
 import { sourceName } from './SourcesPage';
 
@@ -231,7 +232,7 @@ export function QuestionsPage({ query, canEdit }: { query: URLSearchParams; canE
                     <span className="muted small placement-line">{placementText(q.className, q.subjectName, q.chapterName)}</span>
                     <span className="muted small push-right">{t('sourcesN', { n: q.sourceCount })}</span>
                   </div>
-                  <p className="question-row-prompt">{q.prompt}</p>
+                  <p className="question-row-prompt">{plainText(q.prompt)}</p>
                   {q.subjectTopics.length + q.topics.length > 0 && (
                     <div className="chips">
                       {q.subjectTopics.slice(0, 3).map((name) => <span key={`s-${name}`} className="chip subject-topic-chip">{name}</span>)}

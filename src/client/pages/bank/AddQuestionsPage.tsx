@@ -6,6 +6,7 @@ import { LoadError, Loading, useLoad } from '../../common';
 import { MultiSelect, type Placement, PlacementSelect } from '../../components';
 import { useConfirm } from '../../confirm';
 import { OcrTab } from './OcrTab';
+import { FormatArea } from '../../formatBar';
 import { useI18n } from '../../i18n';
 import { findMarkupIssues } from '../../markup';
 import { guideFor, type GuideKind, guideWithNames, placeOf, profileOf } from '../../markupGuide';
@@ -290,8 +291,10 @@ function MarkupTab({ text, onText, classes, topics, sources, onToForm, formEmpty
         </div>
         <pre>{guideFor(kind, profile, placeOf(klass, profile))}</pre>
       </details>
-      <textarea ref={area} className="markup-input" rows={18} spellCheck={false} value={text}
-        placeholder={sample} onChange={(e) => { onText(e.target.value); setPreview(null); }} />
+      <FormatArea>
+        <textarea ref={area} className="markup-input" rows={18} spellCheck={false} value={text}
+          placeholder={sample} onChange={(e) => { onText(e.target.value); setPreview(null); }} />
+      </FormatArea>
       <div className="actions">
         <button type="button" className="btn primary" disabled={!text.trim()} onClick={show}>{t('preview')}</button>
       </div>
@@ -451,6 +454,7 @@ function FormTab({ form, onForm, classes, topics, onToMarkup, markupEmpty }: {
           selected={form.tagIds} onChange={(tagIds) => change({ ...form, tagIds })} />
       </div>
 
+      <FormatArea>
       <ol className="form-cards">
         {form.cards.map((card, index) => (
           <li key={card.id} className="card form-question"
@@ -537,6 +541,7 @@ function FormTab({ form, onForm, classes, topics, onToMarkup, markupEmpty }: {
           </li>
         ))}
       </ol>
+      </FormatArea>
       <div className="actions form-actions">
         <button type="button" className="btn" onClick={() => addCard()}>{t('formAddQuestion')}</button>
         <span className="muted small">{t('formKeys')}</span>

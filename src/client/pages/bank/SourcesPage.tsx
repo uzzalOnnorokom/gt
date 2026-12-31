@@ -5,6 +5,7 @@ import { LoadError, Loading, useLoad } from '../../common';
 import { Modal } from '../../components';
 import { useConfirm } from '../../confirm';
 import { useI18n } from '../../i18n';
+import { plainText } from '../../questionText';
 import { href } from '../../router';
 
 export const sourceName = (s: { organization: string; year: number; title: string }) =>
@@ -243,7 +244,7 @@ function SourceQuestionsModal({ source, onClose }: { source: BankSource; onClose
             {results.map((q) => (
               <li key={q.id}>
                 <span className="muted small mono">#{q.id}</span>
-                <span className="source-question-prompt">{q.prompt.length > 160 ? `${q.prompt.slice(0, 160)}…` : q.prompt}</span>
+                <span className="source-question-prompt">{plainText(q.prompt).length > 160 ? `${plainText(q.prompt).slice(0, 160)}…` : plainText(q.prompt)}</span>
                 {added.has(q.id)
                   ? <span className="badge">{t('sourceQuestionAdded')}</span>
                   : <button type="button" className="btn ghost small" disabled={busy} onClick={() => add(q.id)}>{t('sourceQuestionAdd')}</button>}

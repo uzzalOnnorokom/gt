@@ -17,6 +17,7 @@ import { SourcesPage } from './pages/bank/SourcesPage';
 import { SubjectPage } from './pages/bank/SubjectPage';
 import { AddConceptsPage, ConceptFormPage, ConceptPage, ConceptsPage } from './pages/ConceptsPage';
 import { SeriesFormPage, SeriesListPage, SeriesPage } from './pages/ConceptSeries';
+import { TypographyPage } from './pages/bank/TypographyPage';
 import { ConceptPrintPage, SeriesPrintPage } from './pages/SeriesPrintPage';
 import { EnglishAttemptPage, EnglishPage, EnglishStartPage } from './pages/passages/EnglishPage';
 import { PassageAddPage, PassageBankPage, PassagesListPage } from './pages/passages/PassagesBankPage';
@@ -34,8 +35,11 @@ import { UserPage } from './pages/UserPage';
 import { UsersPage } from './pages/UsersPage';
 import { type Route, useRoute } from './router';
 
-// menu: the bank menu that shows the item, when it is not the item's own key.
-type MenuItem = { key: string; label: TextKey; href: string; icon: string; menu?: BankMenu };
+// menu: the bank menu that shows the item, when it is not the item's own key; anyOf: any of these menus shows it.
+type MenuItem = { key: string; label: TextKey; href: string; icon: string; menu?: BankMenu; anyOf?: BankMenu[] };
+
+// The menus whose users write question or concept text, who see the Typography rules.
+const WRITING_MENUS: BankMenu[] = ['questions', 'add', 'concepts'];
 
 // The Admin group is for admins only. Of the question bank, a user sees the menus an admin gave them
 // (an item's key is its BankMenu). The server refuses other requests anyway.
@@ -65,6 +69,7 @@ const MENU: { label: TextKey; adminOnly?: boolean; bank?: boolean; items: MenuIt
       { key: 'add', label: 'navAddQuestions', href: '#/bank/add', icon: '➕' },
       { key: 'concepts', label: 'navConcepts', href: '#/bank/concepts', icon: '💡' },
       { key: 'series', label: 'navSeries', href: '#/bank/series', icon: '🗂️', menu: 'concepts' },
+      { key: 'typography', label: 'navTypography', href: '#/bank/typography', icon: '✍️', anyOf: WRITING_MENUS },
       { key: 'passages', label: 'navPassages', href: '#/bank/passages', icon: '🔤' },
     ],
   },
@@ -101,6 +106,7 @@ const can = (user: User, menu: BankMenu) => user.menus.includes(menu);
 
 function renderPage({ path, query }: Route, user: User) {
   const [section, a, b, c] = path;
+  if (section === 'bank' && a === 'typography' && WRITING_MENUS.some((m) => can(user, m))) return <TypographyPage />;
   // A bank page needs its menu; every bank page edits what it shows (see BANK_MENUS).
   if (section === 'bank' && can(user, bankMenuOf(a))) {
     if (a === 'classes') return <ClassesPage canEdit />;
@@ -240,7 +246,9 @@ export function App() {
         <nav className="menu">
           {MENU.map((group) => ({
             ...group,
-            items: group.bank ? group.items.filter((item) => can(user, item.menu ?? item.key as BankMenu)) : group.items,
+            items: group.bank
+              ? group.items.filter((item) => (item.anyOf ? item.anyOf.some((m) => can(user, m)) : can(user, item.menu ?? item.key as BankMenu)))
+              : group.items,
           })).filter((group) => (!group.adminOnly || user.isAdmin) && group.items.length > 0).map((group) => (
             <div key={group.label} className="menu-group">
               <span className="menu-label">{t(group.label)}</span>

@@ -8,7 +8,9 @@ import { IMAGE_LINE, type ImageSize, mediaUrl } from './media';
 //   marker as a list item.
 // - Lines starting and ending with "|" are a table; a "|---|---|" line under the first row makes it the heading.
 // - $…$ inside a sentence, and $$…$$ (on its own line, or lines), are equations in LaTeX, drawn by KaTeX.
-// - **bold**.
+// - **bold**, and the format tags below: {b}bold{/b}, {i}italic{/i}, {u}underline{/u}, {mark}highlight{/mark} and
+//   {red}…{/red} and the other colours. Question markup removes the ** that AI tools add (questionMarkup.ts), so
+//   the tags are the way to format text written there. The Typography menu lists every rule (TypographyPage.tsx).
 // - A "### " line is a small heading inside a concept ("## " starts a new concept, see conceptMarkup.ts).
 // Nothing else is interpreted, so a line is only treated as code when it clearly is.
 
@@ -227,11 +229,33 @@ export function MathText({ tex, display = false }: { tex: string; display?: bool
   return <span className={display ? 'math math-display' : 'math'} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-// `code`, $math$ (no space just inside the $ signs, and no digit after the closing one, so "$5 and $10" stays text),
-// \( math \) and **bold**.
-const INLINE = /`([^`\n]+)`|\$(?!\s)([^$\n]*?[^\s\\$])\$(?!\d)|\\\((.+?)\\\)|\*\*(?!\s)([^*\n]+?)\*\*/g;
+/** The format tags, as {tag}text{/tag}: the text styles, then the colours. */
+export const FORMAT_TAGS = ['b', 'i', 'u', 'mark', 'red', 'blue', 'green', 'orange', 'purple'] as const;
+export type FormatTag = (typeof FORMAT_TAGS)[number];
+const TAG_NAMES = FORMAT_TAGS.join('|');
 
-/** Text with `code`, $equations$ and **bold** inside it. For options and other one-line text, and paragraphs. */
+// `code`, $math$ (no space just inside the $ signs, and no digit after the closing one, so "$5 and $10" stays text),
+// \( math \), **bold** and {tag}…{/tag}. A tag left open shows as typed, so the mistake can be seen.
+const INLINE = new RegExp(
+  String.raw`\`([^\`\n]+)\`|\$(?!\s)([^$\n]*?[^\s\\$])\$(?!\d)|\\\((.+?)\\\)|\*\*(?!\s)([^*\n]+?)\*\*`
+    + String.raw`|\{(${TAG_NAMES})\}([\s\S]+?)\{\/\5\}`,
+  'g',
+);
+
+/** The text with its format tags taken out, for places that show text plainly, such as a list of questions. */
+export const plainText = (text: string) => text.replace(new RegExp(String.raw`\{\/?(?:${TAG_NAMES})\}`, 'g'), '');
+
+function Formatted({ tag, children }: { tag: FormatTag; children: ReactNode }) {
+  switch (tag) {
+    case 'b': return <strong>{children}</strong>;
+    case 'i': return <em>{children}</em>;
+    case 'u': return <u className="tx-u">{children}</u>;
+    case 'mark': return <mark className="tx-mark">{children}</mark>;
+    default: return <span className={`tx-${tag}`}>{children}</span>;
+  }
+}
+
+/** Text with `code`, $equations$, **bold** and format tags inside it. For options and other one-line text, and paragraphs. */
 export function InlineText({ text }: { text: string }) {
   const parts: ReactNode[] = [];
   let at = 0;
@@ -240,8 +264,9 @@ export function InlineText({ text }: { text: string }) {
     if (m.index > at) parts.push(text.slice(at, m.index));
     if (m[1] !== undefined) parts.push(<code key={m.index} className="inline-code">{m[1]}</code>);
     else if (m[2] !== undefined || m[3] !== undefined) parts.push(<MathText key={m.index} tex={m[2] ?? m[3]} />);
-    // Bold text may hold `code` or an equation of its own.
-    else parts.push(<strong key={m.index}><InlineText text={m[4]} /></strong>);
+    // Bold and tagged text may hold `code`, an equation or another tag of its own.
+    else if (m[4] !== undefined) parts.push(<strong key={m.index}><InlineText text={m[4]} /></strong>);
+    else parts.push(<Formatted key={m.index} tag={m[5] as FormatTag}><InlineText text={m[6]} /></Formatted>);
     at = m.index + m[0].length;
   }
   if (at < text.length) parts.push(text.slice(at));

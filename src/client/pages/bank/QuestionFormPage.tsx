@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { FormatArea } from '../../formatBar';
 import { ImageTextArea } from '../../imageField';
 import type {
   AnswerOrigin,
@@ -196,6 +197,7 @@ export function QuestionForm({ classes, topics, sources: givenSources, initial, 
           </div>
         </fieldset>
 
+        <FormatArea>
         <div className="field">
           <span>{t('promptLabel')}</span>
           <ImageTextArea aria-label={t('promptLabel')} required rows={4} maxLength={5000} value={prompt} onChange={setPrompt} />
@@ -239,6 +241,7 @@ export function QuestionForm({ classes, topics, sources: givenSources, initial, 
           <ImageTextArea aria-label={t('explanation')} required rows={4} maxLength={5000} value={explanation} onChange={setExplanation} />
         </div>
         {markup.length > 0 && <MarkupWarning snippets={markup} />}
+        </FormatArea>
 
         <div className="row">
           <fieldset className="field">

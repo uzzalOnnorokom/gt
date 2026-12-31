@@ -6,6 +6,7 @@ import { LoadError, Loading, useLoad } from '../common';
 import { MultiSelect, Pagination, PlacementSelect, placementText, type Placement } from '../components';
 import { CONCEPT_AI_STEPS, CONCEPT_GUIDE, CONCEPT_SAMPLE, type ConceptPlace, parseConcepts, type ParsedConcept } from '../conceptMarkup';
 import { useConfirm } from '../confirm';
+import { FormatArea } from '../formatBar';
 import { useI18n } from '../i18n';
 import { findMarkup } from '../markup';
 import { brokenMath, InlineText, QuestionText } from '../questionText';
@@ -355,7 +356,9 @@ function ConceptForm({ classes, topics, initial, cancelHref }: {
       </label>
       <div className="field">
         <span>{t('conceptBody')}</span>
-        <ImageTextArea aria-label={t('conceptBody')} required rows={14} className="concept-textarea" value={body} onChange={setBody} />
+        <FormatArea>
+          <ImageTextArea aria-label={t('conceptBody')} required rows={14} className="concept-textarea" value={body} onChange={setBody} />
+        </FormatArea>
         <small className="muted">{t('conceptBodyHint')}</small>
       </div>
       <div className="field">
@@ -521,8 +524,10 @@ export function AddConceptsPage() {
         <pre>{CONCEPT_GUIDE}</pre>
       </details>
       <div className="markup-editor">
-        <textarea ref={area} rows={16} className="markup-input" spellCheck={false} value={text} placeholder={CONCEPT_SAMPLE}
-          onChange={(e) => { setText(e.target.value); setPreview(null); }} />
+        <FormatArea>
+          <textarea ref={area} rows={16} className="markup-input" spellCheck={false} value={text} placeholder={CONCEPT_SAMPLE}
+            onChange={(e) => { setText(e.target.value); setPreview(null); }} />
+        </FormatArea>
         <div className="actions">
           <button type="button" className="btn primary" disabled={!text.trim()} onClick={show}>{t('preview')}</button>
           <button type="button" className="btn ghost" onClick={copyGuide}>{copied ? t('guideCopiedShort') : t('markupCopyGuide')}</button>

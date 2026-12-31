@@ -16,6 +16,12 @@
   --mid: #b45309;
   --mark: #7c3aed;
   --mark-soft: #f0e9fe;
+  --tx-red: #b91c1c;
+  --tx-blue: #1d4ed8;
+  --tx-green: #15803d;
+  --tx-orange: #c2410c;
+  --tx-purple: #7e22ce;
+  --tx-mark: #fde68a;
   --shadow: 0 1px 2px rgb(16 24 20 / 6%), 0 4px 16px rgb(16 24 20 / 5%);
   --radius: 14px;
   --font: 'Inter', 'Hind Siliguri', system-ui, sans-serif;
@@ -45,6 +51,12 @@
     --mid: #fbbf24;
     --mark: #a78bfa;
     --mark-soft: #2a2140;
+    --tx-red: #f87171;
+    --tx-blue: #60a5fa;
+    --tx-green: #4ade80;
+    --tx-orange: #fb923c;
+    --tx-purple: #c084fc;
+    --tx-mark: rgb(250 204 21 / 32%);
     --shadow: none;
     color-scheme: dark;
   }
@@ -1150,6 +1162,9 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .print-controls .check { display: flex; align-items: center; gap: 0.45rem; }
 .print-controls-foot .btn { min-width: 12rem; }
 .print-hint { margin: 0; }
+/* Paper is always white, so the sheet uses the light colours even in dark mode. */
+.print-sheet { --tx-red: #b91c1c; --tx-blue: #1d4ed8; --tx-green: #15803d; --tx-orange: #c2410c; --tx-purple: #7e22ce; --tx-mark: #fde68a; }
+.print-sheet .tx-mark, .print-sheet [class^='tx-'] { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .print-spacing { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 0.75rem 1.25rem; align-items: end; }
 .print-spacing-field input[type='range'] { width: 100%; accent-color: var(--primary); }
 @media (max-width: 700px) { .print-spacing { grid-template-columns: minmax(0, 1fr); } }
@@ -1462,3 +1477,36 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .passage-form-answers { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
 .passage-form-answers li { display: flex; gap: 0.5rem; align-items: center; }
 .passage-form-answers li input[type=text] { flex: 1; min-width: 0; }
+
+/* Format tags in question and concept text (questionText.tsx). */
+.tx-red { color: var(--tx-red); }
+.tx-blue { color: var(--tx-blue); }
+.tx-green { color: var(--tx-green); }
+.tx-orange { color: var(--tx-orange); }
+.tx-purple { color: var(--tx-purple); }
+.tx-mark { background: var(--tx-mark); color: inherit; padding: 0 0.15em; border-radius: 3px; }
+.tx-u { text-underline-offset: 0.18em; }
+
+/* The format buttons over a form's fields (formatBar.tsx). */
+.format-area { display: grid; gap: 0.5rem; }
+.format-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; position: sticky; top: 0; z-index: 2;
+  padding: 0.35rem; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.format-button { min-width: 2.1rem; height: 2.1rem; padding: 0 0.5rem; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); color: var(--text); font: inherit; cursor: pointer; }
+.format-button:hover { border-color: var(--primary); }
+.format-swatch { font-weight: 800; }
+.format-sep { width: 1px; height: 1.4rem; background: var(--border); margin: 0 0.2rem; }
+.format-help { margin-left: auto; font-size: 0.85rem; }
+
+/* The Typography menu (TypographyPage.tsx). */
+.typography-rules ul { margin: 0.5rem 0 0; padding-left: 1.2rem; display: grid; gap: 0.35rem; }
+.typography-section { margin-top: 1.5rem; display: grid; gap: 0.75rem; }
+.typography-section > h2 { margin: 0; font-size: 1.1rem; }
+.typography-rule { display: grid; gap: 0.5rem; }
+.typography-rule h3 { margin: 0; font-size: 1rem; }
+.typography-rule p { margin: 0; }
+.typography-example { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.typography-source { margin: 0.25rem 0 0; padding: 0.6rem 0.75rem; background: var(--surface-2); border-radius: 8px;
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.88rem; }
+.typography-result { margin-top: 0.25rem; padding: 0.6rem 0.75rem; border: 1px dashed var(--border); border-radius: 8px; }
+@media (max-width: 700px) { .typography-example { grid-template-columns: minmax(0, 1fr); } }
