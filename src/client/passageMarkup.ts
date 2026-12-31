@@ -18,12 +18,13 @@ import type { ClassNode, PassageDetail, PassageInput, SubjectNode } from '../sha
 //   a) x
 //   b) an
 //   E:
-//   a) "Artificial Intelligence" is a general idea here, so no article.
-//   An goes before a vowel sound.
+//   a) "Artificial Intelligence" এখানে general sense-এ, তাই কোনো article লাগবে না।
+//   vowel sound-এর আগে an বসে।
 //
 // Q: is the instruction, P: the passage with blanks [a] [b] …, B: the words in the box (one per line, or
 // "@box: a | b | c"), A: the answers (gap) or the model answer (written), E: the explanation, optional: in a gap
-// passage a line "a) …" explains that blank, and the other lines explain the whole passage. A blank OCR left as
+// passage a line "a) …" explains that blank, and the other lines explain the whole passage. Explanations are in
+// Bangla with the English keywords kept, so students follow them easily. A blank OCR left as
 // "(a) -----" becomes [a].
 
 export type ParsedPassage = {
@@ -337,8 +338,8 @@ A:
 a) x
 b) an
 E:
-a) "Artificial Intelligence" is a general idea here, so no article.
-b) "integral" starts with a vowel sound, so an.
+a) "Artificial Intelligence" এখানে general sense-এ, তাই কোনো article লাগবে না।
+b) "integral" শুরু হয়েছে vowel sound দিয়ে, তাই an।
 
 === 3
 @topic: Appropriate words (box)
@@ -375,7 +376,7 @@ P:
 A:
 Ratan wished Akash good morning and asked him if he had finished reading the book he had given him the day before.
 E:
-A greeting becomes "wished … good morning"; a yes/no question becomes "asked if …"; "yesterday" becomes "the day before".
+Greeting হয়ে যায় "wished … good morning"; yes/no question হয় "asked if …"; "yesterday" হয় "the day before"।
 `;
 
 // Each topic's own rules and example, for the guide of one topic. Gap topics share the blank rules; written ones
@@ -392,9 +393,9 @@ a) x
 b) an
 c) a
 E:
-a) "Artificial Intelligence" is a general idea here, so no article.
-b) "integral" starts with a vowel sound, so an.
-c) "complex problem" is one of many, not a particular one, so a.`,
+a) "Artificial Intelligence" এখানে general sense-এ, তাই কোনো article লাগবে না।
+b) "integral" শুরু হয়েছে vowel sound দিয়ে, তাই an।
+c) "complex problem" অনেকগুলোর একটা, নির্দিষ্ট কোনোটা না, তাই a।`,
   },
   prepositions: {
     rules: `- One preposition per blank; give every one that is correct: "g) for | to".`,
@@ -513,7 +514,7 @@ P:
 A:
 Ratan wished Akash good morning and asked him if he had finished the book.
 E:
-A greeting becomes "wished … good morning"; a yes/no question becomes "asked if …", and "have finished" becomes "had finished".`,
+Greeting হয়ে যায় "wished … good morning"; yes/no question হয় "asked if …"; tense এক ধাপ পেছায়: "have finished" → "had finished"।`,
   },
   transformation: {
     rules: `- P: holds the text with each sentence's label and direction as printed: "(a) … (Positive)".
@@ -578,7 +579,7 @@ ${head}
 @type: ${kind}
 @marks: <total marks, e.g. ${kind === 'gap' ? '0.5x10=5' : '5'}>
 Q: <the instruction, exactly as printed>
-${kind === 'gap' ? (key === 'box' ? 'B:\n<one box item per line>\n' : '') + 'P:\n<the text; write each blank as [a], [b], [c] … with its letter from the paper>\nA:\na) <answer>\nb) <answer>\nE:\na) <why this answer is right, one short line>\nb) <why>' : 'P:\n<the text to work on, when there is one>\nA:\n<the full model answer>\nE:\n<the rules the answer follows, briefly>'}
+${kind === 'gap' ? (key === 'box' ? 'B:\n<one box item per line>\n' : '') + 'P:\n<the text; write each blank as [a], [b], [c] … with its letter from the paper>\nA:\na) <answer>\nb) <answer>\nE:\na) <এই উত্তর কেন ঠিক, এক লাইনে, বাংলায়>\nb) <কেন>' : 'P:\n<the text to work on, when there is one>\nA:\n<the full model answer>\nE:\n<উত্তরটা কোন নিয়মে লেখা, অল্প কথায়, বাংলায়>'}
 
 ## Rules for ${topic}
 ${kind === 'gap' ? `- Every blank in P is [a] [b] …; A: has one line per blank, "a) answer", for every blank.
@@ -587,9 +588,11 @@ ${kind === 'gap' ? `- Every blank in P is [a] [b] …; A: has one line per blank
 - When @marks is left out, each blank counts 0.5.
 - E: explains the answers to the student after the exam: one short line per blank, "a) why", saying which
   rule decides it. Explain every blank where a student could go wrong.
+- Write E: in Bangla, and keep the grammar terms, rules, answers and quoted words in English: "b) \"integral\" শুরু হয়েছে vowel sound দিয়ে, তাই an।"
 ` : `- The student writes the answer on paper and marks it against your model answer, so make it complete and
   correct for HSC level.
 - E: explains the answer to the student after the exam: the rules it follows, in a few short lines.
+- Write E: in Bangla, and keep the grammar terms, rules, answers and quoted words in English: "Tense এক ধাপ পেছায়: have finished → had finished।"
 `}${own.rules}
 - Copy the instruction and text exactly; fix only OCR spelling mistakes.
 ${LAYOUT}
@@ -640,7 +643,7 @@ P:
 A:
 <answers>
 E:
-<explanation: why the answers are right>
+<ব্যাখ্যা: উত্তর কেন ঠিক, বাংলায়, keyword English-এ>
 
 ## Blanks and answers (@type: gap)
 - Every blank in P is [a] [b] … with its letter from the paper. Keep hints after it as text: "[a] (take)".
@@ -659,9 +662,11 @@ composition. P: holds the text to change (leave out for composition). A: holds t
 
 ## Explanation (E:)
 Shown to the student with the answers after the exam, so they learn why.
-- Gap: one short line per blank, "a) why", naming the rule that decides it → "b) integral starts with a vowel sound, so an"
+- Write E: in Bangla, and keep the grammar terms, rules, answers and quoted words in English, so the student follows it easily.
+- Gap: one short line per blank, "a) why", naming the rule that decides it → "b) "integral" শুরু হয়েছে vowel sound দিয়ে, তাই an।"
 - Written: the rules the model answer follows, in a few short lines (narration's changes of tense and
   pronoun, a transformation's pattern). For e-mail, report, paragraph and composition, the points to cover.
+                                                  → "Yes/no question হয় "asked if/whether" + statement-এর word order।"
 - Lines in E: that do not start with a blank's letter explain the whole passage.
 
 ## Topics of ${subject?.name ?? 'the subject'}
