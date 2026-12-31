@@ -8,6 +8,7 @@ import type {
   PassageListPage,
   PassageSaveResult,
   PassagePaper,
+  PassageTopicCount,
   MediaUpload,
   ConceptSeriesDetail,
   ConceptsPrint,
@@ -181,6 +182,7 @@ export const api = {
   passages: {
     list: (query: URLSearchParams) => request<PassageListPage>('GET', `/api/passages?${query}`),
     papers: () => request<PassagePaper[]>('GET', '/api/passages/papers'),
+    topics: () => request<PassageTopicCount[]>('GET', '/api/passages/topics'),
     attempts: () => request<PassageAttemptSummary[]>('GET', '/api/passages/attempts'),
     start: (input: NewPassageAttempt) => request<{ id: number }>('POST', '/api/passages/attempts', input),
     attempt: (id: number) => request<PassageAttempt>('GET', `/api/passages/attempts/${id}`),

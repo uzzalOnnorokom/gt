@@ -4,6 +4,7 @@ import {
   type BlankResult,
   checkBlank,
   type PassageBlank,
+  MAX_PASSAGES_PER_ATTEMPT,
   passageHash,
   type PassageKind,
   passageScore,
@@ -20,6 +21,7 @@ import type {
   PassageListPage,
   PassageSaveResult,
   PassagePaper,
+  PassageTopicCount,
   PassageSummary,
   SelfMark,
 } from '../shared/types';
@@ -37,7 +39,7 @@ export const passages = new Hono<AppEnv>();
 passages.use('*', requireUser);
 
 const PAGE_SIZE = 20;
-const MAX_ATTEMPT_PASSAGES = 30;
+const MAX_ATTEMPT_PASSAGES = MAX_PASSAGES_PER_ATTEMPT;
 const SELF_MARKS: SelfMark[] = ['knew', 'partly', 'missed'];
 
 const str = (value: unknown, max: number) => (typeof value === 'string' && value.length <= max ? value : null);
@@ -296,6 +298,16 @@ passages.get('/papers', async (c) => {
   return c.json(results.map((r): PassagePaper => ({ subjectId: r.subject_id, chapterId: r.chapter_id, chapterName: r.name, count: r.n, marks: r.marks })));
 });
 
+// How many passages each subject topic has, so an exam by topic can offer up to that many from each.
+passages.get('/topics', async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT p.subject_id, p.subject_topic_id, count(*) AS n FROM passage AS p
+     WHERE p.archived_at IS NULL AND p.subject_topic_id IS NOT NULL AND ${inScope('p.class_id', '?1')}
+     GROUP BY p.subject_id, p.subject_topic_id`,
+  ).bind(await classScope(c)).all<any>();
+  return c.json(results.map((r): PassageTopicCount => ({ subjectId: r.subject_id, topicId: r.subject_topic_id, count: r.n })));
+});
+
 passages.get('/attempts', async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT a.id, a.title, a.status, a.started_at, a.ended_at, a.total, a.score,
@@ -332,20 +344,24 @@ passages.post('/attempts', async (c) => {
       .bind(scope, body.chapterId, MAX_ATTEMPT_PASSAGES).all<any>();
     rows = results;
     title = (await db.prepare('SELECT name FROM chapter WHERE id = ?1').bind(body.chapterId).first<{ name: string }>())?.name ?? '';
-  } else if ('topicIds' in body) {
-    const topicIds = Array.isArray(body.topicIds) && body.topicIds.length >= 1 && body.topicIds.length <= 30
-      && body.topicIds.every((x) => isInt(x, 1, Number.MAX_SAFE_INTEGER)) ? [...new Set(body.topicIds)] : null;
-    if (!topicIds || !isInt(body.subjectId, 1, Number.MAX_SAFE_INTEGER) || !isInt(body.perTopic, 1, 5)) return c.json({ error: 'invalid' }, 400);
-    // perTopic passages picked at random from each topic, in the topics' order on the subject.
+  } else if ('topics' in body) {
+    const topics = Array.isArray(body.topics) && body.topics.length >= 1 && body.topics.length <= MAX_ATTEMPT_PASSAGES
+      && body.topics.every((x) => isInt(x?.topicId, 1, Number.MAX_SAFE_INTEGER) && isInt(x?.count, 1, MAX_ATTEMPT_PASSAGES))
+      ? body.topics.map((x) => ({ topicId: x.topicId, count: x.count })) : null;
+    if (!topics || new Set(topics.map((x) => x.topicId)).size !== topics.length
+      || topics.reduce((sum, x) => sum + x.count, 0) > MAX_ATTEMPT_PASSAGES
+      || !isInt(body.subjectId, 1, Number.MAX_SAFE_INTEGER)) return c.json({ error: 'invalid' }, 400);
+    // Each topic's own number of passages, picked at random, in the topics' order on the subject.
+    // A topic with fewer passages than asked gives all it has.
     const { results } = await db.prepare(
       `SELECT id, marks, topic, instruction FROM (
-         SELECT p.id, p.marks, t.name AS topic, p.instruction, t.position AS place,
+         SELECT p.id, p.marks, t.name AS topic, p.instruction, t.position AS place, json_extract(j.value, '$.count') AS wanted,
                 row_number() OVER (PARTITION BY p.subject_topic_id ORDER BY random()) AS pick
          FROM passage AS p JOIN subject_topic AS t ON t.id = p.subject_topic_id
-         JOIN json_each(?3) AS j ON j.value = p.subject_topic_id
+         JOIN json_each(?3) AS j ON json_extract(j.value, '$.topicId') = p.subject_topic_id
          WHERE ${open} AND p.subject_id = ?2)
-       WHERE pick <= ?4 ORDER BY place, topic, pick LIMIT ?5`,
-    ).bind(scope, body.subjectId, JSON.stringify(topicIds), body.perTopic, MAX_ATTEMPT_PASSAGES).all<any>();
+       WHERE pick <= wanted ORDER BY place, topic, pick LIMIT ?4`,
+    ).bind(scope, body.subjectId, JSON.stringify(topics), MAX_ATTEMPT_PASSAGES).all<any>();
     rows = results;
   } else {
     return c.json({ error: 'invalid' }, 400);

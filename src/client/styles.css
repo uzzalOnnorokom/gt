@@ -1306,6 +1306,17 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .english-papers, .english-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
 .english-papers li, .english-history li { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
 .english-score { font-size: 2rem; }
+.topic-exam { display: grid; gap: 0.6rem; }
+.topic-exam h3, .topic-exam p { margin: 0; }
+.topic-exam select { max-width: 28rem; }
+.topic-exam-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.topic-exam-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; min-height: 2.9rem;
+  padding: 0.35rem 0.75rem; border: 1px solid var(--border); border-radius: 10px; }
+.topic-exam-list li.on { border-color: var(--primary); background: var(--primary-soft); }
+.topic-exam-list .check { flex: 1 1 12rem; }
+.topic-exam-count { display: flex; align-items: center; gap: 0.4rem; }
+.topic-exam-count input { width: 4.5rem; }
+.topic-exam-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
 .english-judge { margin-top: 0.6rem; display: grid; gap: 0.4rem; }
 .english-judge-row { display: flex; gap: 0.5rem; align-items: center; }
 .english-judge .on.mark-knew { background: var(--good); border-color: var(--good); color: #fff; }
@@ -1510,3 +1521,14 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
   white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.88rem; }
 .typography-result { margin-top: 0.25rem; padding: 0.6rem 0.75rem; border: 1px dashed var(--border); border-radius: 8px; }
 @media (max-width: 700px) { .typography-example { grid-template-columns: minmax(0, 1fr); } }
+
+/* The English pages and the Passages bank. Their cards are plain .card, which has no padding of its own, so they get
+   it here, with space between the parts of a page and the checkbox of a passage row beside its text. */
+:is(.english-page, .english-attempt, .english-result, .passages-bank, .passages-add, .passage-page) .card { padding: 1rem 1.25rem; }
+:is(.english-page, .english-attempt, .english-result, .passage-page) { display: grid; gap: 1rem; align-content: start; }
+:is(.english-page, .english-attempt, .english-result, .passage-page) > .page-head { margin-bottom: 0; }
+.english-page .card:not(.topic-exam) > h3 { margin: 0 0 0.75rem; font-size: 1rem; }
+.english-papers li .btn { min-width: 11rem; }
+.passage-row .check { display: flex; gap: 0.6rem; }
+.passage-row .check > span { display: grid; gap: 0.3rem; min-width: 0; }
+.passage-page .card .actions { margin-top: 0.75rem; }

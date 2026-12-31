@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { blanksIn, readAnswer } from '../../../shared/passage';
-import type { NewPassageAttempt, PassageAttempt, PassageAttemptItem, SelfMark } from '../../../shared/types';
+import { blanksIn, MAX_PASSAGES_PER_ATTEMPT, readAnswer } from '../../../shared/passage';
+import type { ClassNode, NewPassageAttempt, PassageAttempt, PassageAttemptItem, PassageTopicCount, SelfMark } from '../../../shared/types';
 import { api, ApiError } from '../../api';
 import { formatDuration, LoadError, Loading, useLoad } from '../../common';
 import { Pagination } from '../../components';
@@ -10,8 +10,8 @@ import { navigate } from '../../router';
 import { PassageFilters } from './PassagesBankPage';
 import { PassageText } from './PassageText';
 
-// Practice › English: sit English passages (src/shared/passage.ts). Pick a whole paper, one passage from each
-// topic, or single passages from the list; type each blank, submit, and see what was right. Sample answers
+// Practice › English: sit English passages (src/shared/passage.ts). Pick a whole paper, some topics with how many
+// passages from each, or single passages from the list; type each blank, submit, and see what was right. Sample answers
 // and written passages are marked by the student against the answer. Everything here is on the website only.
 
 const SELF_MARKS: SelfMark[] = ['knew', 'partly', 'missed'];
@@ -31,19 +31,102 @@ function Minutes({ value, onChange }: { value: number | null; onChange: (v: numb
   );
 }
 
+/**
+ * An exam by topic: one or more topics of a subject, each with how many of its passages to sit (picked at random),
+ * up to what the topic has and MAX_PASSAGES_PER_ATTEMPT in all. Only topics with passages are offered.
+ */
+function TopicExam({ classes, counts, subjectId, busy, onStart }: {
+  classes: ClassNode[];
+  counts: PassageTopicCount[];
+  /** The subject chosen in the list's filters, which this starts on. */
+  subjectId: number | null;
+  busy: boolean;
+  onStart: (subjectId: number, topics: { topicId: number; count: number }[]) => void;
+}) {
+  const { t, num } = useI18n();
+  const subjects = classes.flatMap((k) => k.subjects.map((s) => ({ ...s, className: k.name })))
+    .filter((s) => counts.some((x) => x.subjectId === s.id));
+  const [chosenSubject, setChosenSubject] = useState<number | null>(null);
+  // Each chosen topic and how many of its passages to sit.
+  const [chosen, setChosen] = useState<Map<number, number>>(new Map());
+  const subject = subjects.find((s) => s.id === (chosenSubject ?? subjectId)) ?? subjects[0];
+  if (!subject) return null;
+
+  const available = (topicId: number) => counts.find((x) => x.subjectId === subject.id && x.topicId === topicId)?.count ?? 0;
+  const topics = subject.topics.filter((x) => available(x.id) > 0);
+  const set = (topicId: number, count: number | null) => {
+    const next = new Map(chosen);
+    if (count === null) next.delete(topicId);
+    else next.set(topicId, Math.min(available(topicId), Math.max(1, Math.round(count) || 1)));
+    setChosen(next);
+  };
+  const total = [...chosen.values()].reduce((sum, n) => sum + n, 0);
+  const tooMany = total > MAX_PASSAGES_PER_ATTEMPT;
+
+  return (
+    <div className="card topic-exam">
+      <h3>{t('englishByTopic')}</h3>
+      <p className="muted small">{t('englishByTopicHint')}</p>
+      {subjects.length > 1 && (
+        <select aria-label={t('subjectName')} value={subject.id}
+          onChange={(e) => { setChosenSubject(Number(e.target.value)); setChosen(new Map()); }}>
+          {subjects.map((s) => <option key={s.id} value={s.id}>{s.className} › {s.name}</option>)}
+        </select>
+      )}
+      <ul className="topic-exam-list">
+        {topics.map((x) => {
+          const count = chosen.get(x.id);
+          return (
+            <li key={x.id} className={count === undefined ? '' : 'on'}>
+              <label className="check">
+                <input type="checkbox" checked={count !== undefined} onChange={() => set(x.id, count === undefined ? 1 : null)} />
+                <span>{x.name}</span>
+              </label>
+              <span className="muted small">{t('englishTopicAvailable', { n: num(available(x.id)) })}</span>
+              {count !== undefined && (
+                <label className="topic-exam-count">
+                  <span className="muted small">{t('englishTopicCount')}</span>
+                  <input type="number" min={1} max={available(x.id)} value={count} onChange={(e) => set(x.id, Number(e.target.value))} />
+                </label>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="actions topic-exam-foot">
+        <button type="button" className="btn ghost small"
+          onClick={() => setChosen(chosen.size === topics.length ? new Map() : new Map(topics.map((x) => [x.id, chosen.get(x.id) ?? 1])))}>
+          {chosen.size === topics.length ? t('englishTopicsNone') : t('englishTopicsAll')}
+        </button>
+        {total > 0 && (
+          <span className={tooMany ? 'issue bad small' : 'muted small'}>
+            {tooMany ? t('englishTopicsTooMany', { n: num(MAX_PASSAGES_PER_ATTEMPT) }) : t('englishTopicsTotal', { n: num(total), m: num(chosen.size) })}
+          </span>
+        )}
+        <span className="spacer" />
+        <button type="button" className="btn primary" disabled={!total || tooMany || busy}
+          onClick={() => onStart(subject.id, topics.filter((x) => chosen.has(x.id)).map((x) => ({ topicId: x.id, count: chosen.get(x.id)! })))}>
+          {t('englishStartTopics')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function EnglishPage({ query }: { query: URLSearchParams }) {
   const { t, num, date } = useI18n();
   const queryKey = query.toString();
-  const { data, error, reload } = useLoad(() => Promise.all([api.bank.classes(), api.passages.papers(), api.passages.attempts()]));
+  const { data, error, reload } = useLoad(() => Promise.all([
+    api.bank.classes(), api.passages.papers(), api.passages.attempts(), api.passages.topics(),
+  ]));
   const { data: page } = useLoad(() => api.passages.list(query), [queryKey]);
   const [minutes, setMinutes] = useState<number | null>(null);
-  const [topicIds, setTopicIds] = useState<number[]>([]);
   const [picked, setPicked] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   if (error) return <LoadError onRetry={reload} />;
   if (!data) return <Loading />;
-  const [classes, papers, attempts] = data;
+  const [classes, papers, attempts, topicCounts] = data;
   const klass = classes.find((k) => k.id === Number(query.get('class')));
   const subject = klass?.subjects.find((s) => s.id === Number(query.get('subject')));
   const subjectIds = new Set(papers.map((s) => s.subjectId));
@@ -91,29 +174,13 @@ export function EnglishPage({ query }: { query: URLSearchParams }) {
         </div>
       )}
 
-      <PassageFilters classes={classes.filter((k) => k.subjects.some((s) => subjectIds.has(s.id)) || !subjectIds.size)} query={query} path="/english" />
-
-      {subject && subject.topics.length > 0 && (
-        <div className="card">
-          <h3>{t('englishByTopic')}</h3>
-          <div className="chips">
-            {subject.topics.map((x) => (
-              <label key={x.id} className={topicIds.includes(x.id) ? 'chip on' : 'chip'}>
-                <input type="checkbox" hidden checked={topicIds.includes(x.id)}
-                  onChange={() => setTopicIds(topicIds.includes(x.id) ? topicIds.filter((y) => y !== x.id) : [...topicIds, x.id])} />
-                {x.name}
-              </label>
-            ))}
-          </div>
-          <div className="actions">
-            <button type="button" className="btn primary" disabled={!topicIds.length || busy}
-              onClick={() => start({ subjectId: subject.id, topicIds, perTopic: 1, minutes })}>{t('englishStartTopics', { n: num(topicIds.length) })}</button>
-          </div>
-        </div>
-      )}
+      <TopicExam classes={classes} counts={topicCounts} subjectId={subject?.id ?? null} busy={busy}
+        onStart={(subjectId, topics) => start({ subjectId, topics, minutes })} />
 
       <div className="card">
         <h3>{t('englishPassages')}</h3>
+        {/* The filters narrow this list (and choose the topic card's subject). */}
+        <PassageFilters classes={classes.filter((k) => k.subjects.some((s) => subjectIds.has(s.id)) || !subjectIds.size)} query={query} path="/english" />
         {!page ? <Loading /> : page.passages.length === 0 ? <p className="muted">{t('passageNone')}</p> : (
           <>
             <ul className="passage-list">

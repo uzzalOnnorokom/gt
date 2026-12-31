@@ -706,6 +706,9 @@ export type PassageListPage = { passages: PassageSummary[]; total: number; page:
 /** A paper the passages came from: a chapter of their subject. */
 export type PassagePaper = { subjectId: number; chapterId: number; chapterName: string; count: number; marks: number };
 
+/** How many passages a subject topic has to sit. */
+export type PassageTopicCount = { subjectId: number; topicId: number; count: number };
+
 /** What saving a passage would do: its problems, or the passage it repeats. */
 export type PassageCheck = { problems: string[]; duplicateOf: number | null };
 export type PassageSaveResult = { saved: { index: number; id: number }[]; skipped: { index: number; reason: 'problems' | 'duplicate'; duplicateOf?: number }[] };
@@ -714,7 +717,8 @@ export type PassageSaveResult = { saved: { index: number; id: number }[]; skippe
 export type NewPassageAttempt =
   | { passageIds: number[]; minutes: number | null }
   | { chapterId: number; minutes: number | null }
-  | { subjectId: number; topicIds: number[]; perTopic: number; minutes: number | null };
+  // Some topics of a subject, each with how many of its passages to pick at random.
+  | { subjectId: number; topics: { topicId: number; count: number }[]; minutes: number | null };
 
 export type PassageAttemptItem = {
   position: number;

@@ -7,6 +7,9 @@ export type PassageKind = 'gap' | 'written';
 export type PassageBlank = { label: string; answer: string };
 
 /** A blank in the text: [a] … [j], [k], or [1] … [99]. */
+/** The most passages one sitting may hold. */
+export const MAX_PASSAGES_PER_ATTEMPT = 30;
+
 export const BLANK = /\[([a-z]{1,2}|[1-9][0-9]?)\]/g;
 
 /** The blanks in the order they first appear, each with how many times it is written. */
