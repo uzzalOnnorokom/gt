@@ -93,7 +93,12 @@ type Building = {
   mode: 'prompt' | 'options' | 'answer' | 'explanation' | 'closed';
   // The field a ``` block is being written into.
   fence: 'prompt' | 'answer' | 'explanation' | null;
+  /** A written answer a blank line paused: a line that is not a new question, a setting or the explanation goes on with it. */
+  reopen: boolean;
 };
+
+// Points written with * or • (as AI tools often do) are points written with -.
+const bullet = (line: string) => line.replace(/^(\s*)[*•]\s+/u, '$1- ');
 
 const trimLines = (lines: string[]) => {
   let start = 0;
@@ -186,7 +191,12 @@ export function parseMarkup(text: string, options: { type?: 'written'; className
         strayLines.push(lineNo);
         return;
       }
-      // Code in a written answer (no options yet) stays in the answer.
+      // Code in a written answer (no options yet) stays in the answer, also after a blank line in it.
+      if (q.mode === 'closed' && q.reopen) {
+        q.answer.push('');
+        q.mode = 'answer';
+        q.reopen = false;
+      }
       q.fence = q.mode === 'explanation' ? 'explanation' : q.mode === 'answer' && !q.options.length ? 'answer' : 'prompt';
       if (q.fence === 'prompt') q.mode = 'prompt';
       q[q.fence].push(raw);
@@ -236,7 +246,7 @@ export function parseMarkup(text: string, options: { type?: 'written'; className
       finish();
       current = {
         line: lineNo, prompt: [start[1]], options: [], marked: -1, answer: [], explanation: [],
-        settings: {}, tags: [], mode: 'prompt', fence: null,
+        settings: {}, tags: [], mode: 'prompt', fence: null, reopen: false,
       };
       return;
     }
@@ -282,7 +292,19 @@ export function parseMarkup(text: string, options: { type?: 'written'; className
 
     if (!line.trim()) {
       if (q.mode === 'prompt') q.prompt.push('');
-      else if (q.mode === 'answer' || q.mode === 'explanation') q.mode = 'closed';
+      // A blank line right after "Answer:" or "Explanation:" comes before the text, not after it.
+      else if ((q.mode === 'answer' && !trimLines(q.answer)) || (q.mode === 'explanation' && !trimLines(q.explanation))) return;
+      else if (q.mode === 'answer' || q.mode === 'explanation') {
+        q.reopen = q.mode === 'answer' && q.options.length === 0;
+        q.mode = 'closed';
+      }
+      return;
+    }
+    // A written answer in parts (code, then points) goes on after a blank line between them.
+    if (q.mode === 'closed' && q.reopen) {
+      q.answer.push('', bullet(line));
+      q.mode = 'answer';
+      q.reopen = false;
       return;
     }
     switch (q.mode) {
@@ -295,10 +317,10 @@ export function parseMarkup(text: string, options: { type?: 'written'; className
         break;
       }
       case 'answer':
-        q.answer.push(line);
+        q.answer.push(bullet(line));
         break;
       case 'explanation':
-        q.explanation.push(line);
+        q.explanation.push(bullet(line));
         break;
       default:
         strayLines.push(lineNo);
