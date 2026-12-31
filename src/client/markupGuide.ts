@@ -49,8 +49,8 @@ ${govt
 }
 
 const SOURCE_RULE: Record<GuideProfile, string> = {
-  academic: '- প্রশ্নের উৎস থাকলে প্রশ্নের শেষে বন্ধনীতে লেখো, যেমন (ঢাকা বোর্ড ২০২৩)। বোর্ডের নাম থাকলে tag নিজে থেকে বসে।',
-  'govt-it': '- প্রশ্নটা কোনো নিয়োগ পরীক্ষায় এসেছিল জানা থাকলে প্রশ্নের প্রথম লাইনের পরে @source: লাইনে সেই পরীক্ষার key লেখো, শুধু নিচের "উৎস পরীক্ষার key" তালিকা থেকে। নিশ্চিত না হলে @source: লিখবে না; বানিয়ে লিখবে না।',
+  academic: '- আমার দেওয়া প্রশ্নে উৎস থাকলে প্রশ্নের শেষে বন্ধনীতে লেখো, যেমন (ঢাকা বোর্ড ২০২৩); বোর্ডের নাম থাকলে tag নিজে থেকে বসে। আমি উৎস না দিলে লিখবে না, নিজে থেকে যোগ করবে না।',
+  'govt-it': '- আমার দেওয়া প্রশ্নে কোন নিয়োগ পরীক্ষার, তা বলা থাকলে তবেই প্রশ্নের প্রথম লাইনের পরে @source: লাইনে সেই পরীক্ষার key লেখো, নিচের "উৎস পরীক্ষার key" উদাহরণের মতো। আমি না দিলে, বা সাইটের key নিশ্চিত জানা না থাকলে @source: লিখবে না; নিজে থেকে যোগ করবে না, বানিয়েও না।',
 };
 
 function mcqQuestions(profile: GuideProfile) {
@@ -238,8 +238,8 @@ ${code}
 
 ## ৬. Tag (ইচ্ছা করলে)
 
-প্রশ্নের ভেতরে একটা লাইন: @tags: ${govt ? 'computer-network, osi-model' : 'programming, data-structures-algorithms'}
-শুধু নিচের তালিকার slug ব্যবহার করবে।
+প্রশ্নের ভেতরে একটা লাইন: @tags: ${govt ? 'osi-model' : 'programming'}
+নিচে কয়েকটা slug-এর উদাহরণ আছে। আমি tag দিলে তবেই @tags: লিখবে, আর শুধু সাইটে থাকা slug নিশ্চিত জানা থাকলে; আমি না দিলে @tags: লিখবে না, নিজে থেকে যোগ করবে না। tag সাইটে পরে বসানো যায়।
 `;
 }
 
@@ -263,8 +263,11 @@ export function guideWithNames(classes: ClassNode[], topics: BankTopic[], kind: 
   return guideFor(kind, profile, placeOf(klass, profile)) + siteNames(klass ? [klass] : classes, topics, profile === 'govt-it' ? sources : []);
 }
 
-/** The site's classes, subjects, chapters, tag slugs and (when given) source exam keys, for the end of a guide. */
-export function siteNames(classes: ClassNode[], topics: BankTopic[], sources: BankSource[] = []) {
+/**
+ * The site's classes, subjects and chapters, for the end of a guide, with two examples each of tag slugs (the most used)
+ * and, when given, source exam keys (the newest): the full lists are long, and both are easy to set on the site later.
+ */
+export function siteNames(classes: ClassNode[], topics: BankTopic[] = [], sources: BankSource[] = []) {
   const lines = ['', '## সাইটে থাকা নাম (শুধু এগুলোই ব্যবহার করবে)', ''];
   for (const k of classes) {
     lines.push(`@class: ${k.name}`);
@@ -273,12 +276,12 @@ export function siteNames(classes: ClassNode[], topics: BankTopic[], sources: Ba
       for (const h of s.chapters) lines.push(`    @chapter: ${h.name}`);
     }
   }
-  lines.push('', 'Tag-এর slug:', topics.map((t) => t.slug).sort().join(', '));
-  if (sources.length) {
-    lines.push('', 'উৎস পরীক্ষার key (@source: লাইনে):');
-    for (const s of [...sources].sort((a, b) => b.year - a.year || a.examKey.localeCompare(b.examKey))) {
-      lines.push(`${s.examKey}: ${s.organization} ${s.year}, ${s.title}`);
-    }
+  const tags = [...topics].sort((a, b) => b.questionCount - a.questionCount).slice(0, 2);
+  if (tags.length) lines.push('', `Tag-এর slug (উদাহরণ): ${tags.map((t) => t.slug).join(', ')}`);
+  const exams = [...sources].sort((a, b) => b.year - a.year || a.examKey.localeCompare(b.examKey)).slice(0, 2);
+  if (exams.length) {
+    lines.push('', 'উৎস পরীক্ষার key (উদাহরণ, @source: লাইনে):');
+    for (const s of exams) lines.push(`${s.examKey}: ${s.organization} ${s.year}, ${s.title}`);
   }
   return lines.join('\n');
 }
