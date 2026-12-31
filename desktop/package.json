@@ -1,7 +1,7 @@
 {
   "name": "examghor-desktop",
   "productName": "ExamGhor",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "পরীক্ষাঘর: MCQ, written and English practice, with the question bank on this computer.",
   "author": "ExamGhor",
   "main": "main.cjs",
