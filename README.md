@@ -207,6 +207,23 @@ The Android app always runs in local mode. To try local mode in a browser, set `
 
 On the device, triggers that only the server needs are dropped: the change-feed triggers and the placement checks. Foreign keys are switched off while a feed page is applied, because a question can arrive before its renamed chapter.
 
+## Desktop app (Windows installer)
+
+`desktop/` is an Electron app that wraps the same React build, like the Android app: the question bank on the computer, synced from the site, results uploaded, offline codes. `npm run desktop:build` installs the desktop folder's own Electron tooling (kept out of the site's dependencies, so Cloudflare's builds never download it), builds the web app, copies it into `desktop/web` and makes `release/desktop/ExamGhor-Setup-<version>.exe` with electron-builder (`desktop/electron-builder.yml`; raise `version` in `desktop/package.json` for each release). The installer is not code-signed, so Windows SmartScreen warns on first run ("More info" → "Run anyway"). `npm run desktop:dev` runs it from source.
+
+- **Pages** are served from the app at `examghor-app://app` (a fixed, secure origin, so OPFS and stored data work), and requests go to the site with a bearer token. The Worker's CORS allows that origin.
+- **Install folder**: the installer asks for it. **Data folder**: on first start the app asks where to keep its data (default `Documents\ExamGhor Data`); everything it keeps (the local database in OPFS, localStorage, caches) is a browser profile in `<data folder>\profile` (`session.fromPath`). **Data folder** under the menu shows the folder and its size, opens it, or moves it: the app quits, copies the profile to the new folder on the next start, removes the old one and opens from the new place. The folder's location is kept in `%APPDATA%\ExamGhor\desktop.json`.
+- **Signing in**: Google does not sign in inside an app's own window, so the app opens `/auth/google/login?desktop=<challenge>` in the browser (the challenge is the SHA-256 of a secret the app keeps). After Google, the site stores a one-time code (migration `0022`, `desktop_sign_in`, five minutes) and opens `examghor://signed-in?code=…`; the installed app is that link's handler, and trades the code and its secret for a bearer token at `POST /auth/desktop/token`.
+- `EXAMGHOR_SERVER`, `EXAMGHOR_DATA_DIR`, `EXAMGHOR_CONFIG` and `EXAMGHOR_TEST_SIGN_IN` point the app at a local server, a data folder and a config file, and skip the browser, for tests. Running Electron from a VS Code terminal needs `ELECTRON_RUN_AS_NODE` unset.
+
+## Desktop app (installable web app)
+
+The site also installs as a desktop app from Chrome or Edge (the browser's install icon, or **Install the app** under the menu and on the sign-in page; `src/client/pwa.ts`). It opens in its own window and works like the Android app: an installed window always runs in local mode (`display-mode: standalone` in `src/client/local.ts`), so the bank lives on the computer (SQLite in the browser's OPFS), syncs from the change feed, uploads results, and signs in offline with an offline code.
+
+- `public/manifest.webmanifest` and `public/icon-192.png`, `icon-512.png` describe the app.
+- The service worker `src/pwa/sw.js` is emitted as `/sw.js` by `pwaWorker` in `vite.config.ts`, with the build's own files to keep (`PRECACHE`) and a version from their hash; a new build installs anew and drops the old cache. Pages go to the network first and fall back to the cached app offline; built files come from the cache; the OCR data (`/ocr/`), pictures (`/api/media/`) and Google Fonts are kept once fetched; the rest of `/api/` and `/auth/` always go to the network. It is registered only in production builds and never inside the Android app.
+- A browser tab without the `examghor.local` flag keeps working online as before; offline it shows the cached app.
+
 ## Android app
 
 `android/` is a Capacitor 8 project (`capacitor.config.ts`, package `com.examghor.app`) that wraps the same React build. Inside the app, `src/client/native.ts` sends server requests to https://examghor.govt-it-exam.workers.dev with the bearer token. The login button there uses the phone's Google account through `@capgo/capacitor-social-login`, which asks Google for an ID token for the web client ID.

@@ -34,6 +34,8 @@ import { ReportPage } from './pages/ReportPage';
 import { setUploadRule, startSync, startUpload, SyncDataPage } from './pages/SyncDataPage';
 import { UserPage } from './pages/UserPage';
 import { UsersPage } from './pages/UsersPage';
+import { DesktopDataButton } from './desktop';
+import { useInstall } from './pwa';
 import { type Route, useRoute } from './router';
 
 // menu: the bank menu that shows the item, when it is not the item's own key; anyOf: any of these menus shows it.
@@ -192,6 +194,7 @@ export function App() {
   const { t, lang, setLang } = useI18n();
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [menuOpen, setMenuOpen] = useState(false);
+  const install = useInstall();
   const [notAllowed, setNotAllowed] = useState(false);
   const route = useRoute();
 
@@ -275,6 +278,8 @@ export function App() {
             {languageToggle}
             <button type="button" className="btn ghost small" onClick={signOut}>{t('signOut')}</button>
           </div>
+          <DesktopDataButton />
+          {install && <button type="button" className="btn small install-app" title={t('installAppHint')} onClick={install}>⬇ {t('installApp')}</button>}
         </div>
       </aside>
       {menuOpen && <div className="sidebar-backdrop" onClick={() => setMenuOpen(false)} />}

@@ -11,9 +11,16 @@ const callbackUrl = (c: Context<AppEnv>) => `${new URL(c.req.url).origin}/auth/g
 
 export const auth = new Hono<AppEnv>();
 
+// The desktop app's challenge: the base64url SHA-256 of the secret it keeps (migration 0022).
+const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
+const base64url = (bytes: ArrayBuffer) =>
+  btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
 auth.get('/google/login', async (c) => {
+  // From the desktop app (?desktop=<challenge>): the challenge rides along in the state cookie.
+  const desktop = c.req.query('desktop') ?? '';
   const state = crypto.randomUUID();
-  await setSignedCookie(c, STATE_COOKIE, state, c.env.SESSION_SECRET, {
+  await setSignedCookie(c, STATE_COOKIE, CHALLENGE.test(desktop) ? `${state}|${desktop}` : state, c.env.SESSION_SECRET, {
     httpOnly: true,
     secure: isSecure(c),
     sameSite: 'Lax',
@@ -33,9 +40,11 @@ auth.get('/google/login', async (c) => {
 
 auth.get('/google/callback', async (c) => {
   const { code, state } = c.req.query();
-  const expected = await getSignedCookie(c, c.env.SESSION_SECRET, STATE_COOKIE);
+  const [expected, challenge] = ((await getSignedCookie(c, c.env.SESSION_SECRET, STATE_COOKIE)) || '').split('|');
   deleteCookie(c, STATE_COOKIE, { path: '/auth', secure: isSecure(c) });
-  if (!code || !state || state !== expected) return c.redirect('/?login=failed');
+  // A sign-in for the desktop app ends by handing the browser back to the app.
+  const failed = (reason: string) => (challenge ? toDesktop(c, `error=${reason}`) : c.redirect(`/?login=${reason}`));
+  if (!code || !state || state !== expected) return failed('failed');
 
   const response = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -50,7 +59,7 @@ auth.get('/google/callback', async (c) => {
   });
   if (!response.ok) {
     console.error('Google token exchange failed', response.status, await response.text());
-    return c.redirect('/?login=failed');
+    return failed('failed');
   }
 
   // The ID token came straight from Google's token endpoint over TLS, so its signature
@@ -58,12 +67,46 @@ auth.get('/google/callback', async (c) => {
   const { id_token } = await response.json<{ id_token: string }>();
   const claims = decode(id_token).payload as GoogleClaims;
   if (claims.aud !== c.env.GOOGLE_CLIENT_ID || !GOOGLE_ISSUERS.includes(claims.iss)) {
-    return c.redirect('/?login=failed');
+    return failed('failed');
   }
   const signedIn = await signIn(c.env, claims);
-  if ('error' in signedIn) return c.redirect('/?login=not_allowed');
+  if ('error' in signedIn) return failed('not_allowed');
+  if (challenge) {
+    const random = crypto.getRandomValues(new Uint8Array(32));
+    const oneTime = [...random].map((b) => b.toString(16).padStart(2, '0')).join('');
+    await c.env.DB.batch([
+      c.env.DB.prepare(`DELETE FROM desktop_sign_in WHERE created_at < datetime('now', '-10 minutes')`),
+      c.env.DB.prepare('INSERT INTO desktop_sign_in (code, challenge, user_id) VALUES (?1, ?2, ?3)').bind(oneTime, challenge, signedIn.id),
+    ]);
+    return toDesktop(c, `code=${oneTime}`);
+  }
   await startSession(c, signedIn.id);
   return c.redirect('/');
+});
+
+/** A page that opens the desktop app with the sign-in's outcome; the browser asks before it opens the app. */
+function toDesktop(c: Context<AppEnv>, query: string) {
+  const link = `examghor://signed-in?${query}`;
+  return c.html(`<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>পরীক্ষাঘর</title><style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;color:#1f2937;text-align:center}
+a{display:inline-block;margin-top:1rem;padding:.7rem 1.2rem;border-radius:10px;background:#0f766e;color:#fff;text-decoration:none;font-weight:600}</style></head>
+<body><div><h2>${query.startsWith('code=') ? 'সাইন ইন হয়েছে' : 'সাইন ইন হয়নি'}</h2><p>পরীক্ষাঘর app-এ ফিরে যাও। এই tab বন্ধ করতে পারো।</p>
+<a href="${link}">পরীক্ষাঘর খোলো</a></div><script>location.href = ${JSON.stringify(link)};</script></body></html>`);
+}
+
+// The desktop app trades the one-time code and its secret (whose SHA-256 is the challenge) for a bearer token.
+auth.post('/desktop/token', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const code = typeof body?.code === 'string' ? body.code : '';
+  const verifier = typeof body?.verifier === 'string' ? body.verifier : '';
+  if (!/^[0-9a-f]{64}$/.test(code) || verifier.length < 43 || verifier.length > 128) return c.json({ error: 'invalid' }, 400);
+  const row = await c.env.DB.prepare(
+    `DELETE FROM desktop_sign_in WHERE code = ?1 AND created_at >= datetime('now', '-5 minutes') RETURNING challenge, user_id`,
+  ).bind(code).first<{ challenge: string; user_id: number }>();
+  const challenge = base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  if (!row || row.challenge !== challenge) return c.json({ error: 'invalid_code' }, 401);
+  const { token, expiresAt } = await appToken(c.env, row.user_id);
+  return c.json({ token, expiresAt });
 });
 
 // Sign-in for the Android app. The app gets a Google ID token from the phone's Google sign-in,

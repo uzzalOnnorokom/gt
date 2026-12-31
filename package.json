@@ -12,7 +12,9 @@
     "db:migrate:local": "wrangler d1 migrations apply govt-it-exam --local",
     "db:migrate:remote": "wrangler d1 migrations apply govt-it-exam --remote",
     "db:sync:local": "node scripts/export-bank.mjs --local && wrangler d1 execute govt-it-exam --local --file build/bank-data.sql",
-    "db:sync:remote": "node scripts/export-bank.mjs --remote && wrangler d1 execute govt-it-exam --remote --file build/bank-data.sql"
+    "db:sync:remote": "node scripts/export-bank.mjs --remote && wrangler d1 execute govt-it-exam --remote --file build/bank-data.sql",
+    "desktop:build": "npm --prefix desktop install && vite build && node scripts/desktop-build.mjs",
+    "desktop:dev": "npm --prefix desktop install && vite build && node scripts/desktop-build.mjs --copy-only && npm --prefix desktop exec -- electron ."
   },
   "dependencies": {
     "@capacitor/android": "^8.3.8",

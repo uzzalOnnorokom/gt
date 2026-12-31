@@ -18,10 +18,10 @@ import { sync } from './sync';
 // only /api/* and /auth/* reach it (see run_worker_first in wrangler.jsonc).
 const app = new Hono<AppEnv>();
 
-// The Android app's WebView runs at https://localhost and signs requests with a bearer token,
+// The Android app's WebView runs at https://localhost (the desktop app at examghor-app://app) and signs requests with a bearer token,
 // so it needs CORS. No cookies are sent cross-origin, and other sites get no CORS headers.
 const appCors = cors({
-  origin: ['https://localhost', 'capacitor://localhost'],
+  origin: ['https://localhost', 'capacitor://localhost', 'examghor-app://app'],
   allowHeaders: ['Authorization', 'Content-Type'],
   allowMethods: ['GET', 'POST', 'PUT', 'DELETE'],
   maxAge: 86400,

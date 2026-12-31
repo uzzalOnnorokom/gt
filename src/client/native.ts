@@ -1,10 +1,12 @@
 import { Capacitor } from '@capacitor/core';
+import { desktop } from './desktop';
 
-// The Android app serves the React build from https://localhost, so it reaches the site by its full
-// address and signs requests with the bearer token from POST /auth/google/token instead of a cookie.
-export const isNative = Capacitor.isNativePlatform();
+// The Android app serves the React build from https://localhost, and the desktop app (src/client/desktop.tsx)
+// from examghor-app://app, so both reach the site by its full address and sign requests with a bearer token
+// (from POST /auth/google/token, or /auth/desktop/token) instead of a cookie.
+export const isNative = Capacitor.isNativePlatform() || desktop !== null;
 
-export const SERVER = 'https://examghor.govt-it-exam.workers.dev';
+export const SERVER = desktop?.server ?? 'https://examghor.govt-it-exam.workers.dev';
 // The site's web client (GOOGLE_CLIENT_ID in wrangler.jsonc). The phone's Google sign-in issues ID tokens
 // for it; the Android client in Google Cloud only vouches for the app's package name and signing key.
 const WEB_CLIENT_ID = '549351953862-8ago67ctiesihcl9bhgij3bobtmt3am8.apps.googleusercontent.com';
@@ -50,6 +52,13 @@ const socialLogin = () => (initialized ??= import('@capgo/capacitor-social-login
  * user closed Google's sheet, or the server's error code ('not_allowed' for an email not on the list).
  */
 export async function nativeSignIn(): Promise<string | null> {
+  // The desktop app signs in through the browser and hands back the token.
+  if (desktop) {
+    const result = await desktop.signIn().catch(() => ({ error: 'failed' }) as { token?: string; error?: string });
+    if (!result.token) return result.error ?? 'failed';
+    setToken(result.token);
+    return null;
+  }
   let idToken: string | null;
   try {
     const result = await (await socialLogin()).login({ provider: 'google', options: {} });
@@ -76,6 +85,7 @@ export async function nativeSignIn(): Promise<string | null> {
 
 export async function nativeSignOut() {
   setToken(null);
+  if (desktop) return;
   // Lets the next sign-in pick another Google account.
   await (await socialLogin()).logout({ provider: 'google' }).catch(() => {});
 }

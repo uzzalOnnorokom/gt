@@ -1,0 +1,36 @@
+# The Windows installer: `npm run desktop:build` (scripts/desktop-build.mjs) copies the web build into web/ and runs
+# electron-builder here. The installer asks where to install; the app asks where to keep its data.
+appId: com.examghor.desktop
+productName: ExamGhor
+executableName: ExamGhor
+electronVersion: 45.8.3
+directories:
+  app: .
+  output: ../release/desktop
+  buildResources: build
+files:
+  - main.cjs
+  - preload.cjs
+  - package.json
+  - build/icon.png
+  - web/**
+  # The app needs no packages at run time; its own folder holds only the build tools.
+  - '!**/node_modules/**'
+npmRebuild: false
+asar: true
+protocols:
+  - name: ExamGhor sign-in
+    schemes: [examghor]
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.ico
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: ExamGhor
+  artifactName: ExamGhor-Setup-${version}.exe

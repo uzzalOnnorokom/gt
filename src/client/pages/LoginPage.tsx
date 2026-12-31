@@ -1,7 +1,9 @@
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { useI18n } from '../i18n';
 import { localMode, offlineSignIn, wipeLocal } from '../local';
+import { desktop } from '../desktop';
 import { isNative, nativeSignIn } from '../native';
+import { useInstall } from '../pwa';
 
 export function LoginPage({ languageToggle, notAllowed, onSignedIn }: {
   languageToggle: ReactNode;
@@ -13,6 +15,7 @@ export function LoginPage({ languageToggle, notAllowed, onSignedIn }: {
   // The app signs in with the phone's Google account and reports the outcome here, not in the URL.
   const [appError, setAppError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const install = useInstall();
   const [offline, setOffline] = useState(false);
   const error = appError ?? login;
   const failed = error !== null && error !== 'not_allowed' && error !== 'offline';
@@ -61,10 +64,19 @@ export function LoginPage({ languageToggle, notAllowed, onSignedIn }: {
                 {t('signInGoogle')}
               </a>
             )}
+            {busy && desktop && (
+              <div className="notice info small">
+                {t('desktopSigningIn')}{' '}
+                <button type="button" className="btn ghost small" onClick={() => desktop?.cancelSignIn()}>{t('cancel')}</button>
+              </div>
+            )}
             {localMode && (
               <button type="button" className="btn ghost offline-button" onClick={() => setOffline(true)}>
                 {t('offlineMode')}
               </button>
+            )}
+            {install && (
+              <button type="button" className="btn ghost install-app" title={t('installAppHint')} onClick={install}>⬇ {t('installApp')}</button>
             )}
           </>
         )}

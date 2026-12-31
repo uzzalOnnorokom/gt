@@ -1,0 +1,16 @@
+{
+  "name": "examghor-desktop",
+  "productName": "ExamGhor",
+  "version": "1.0.0",
+  "description": "পরীক্ষাঘর: MCQ, written and English practice, with the question bank on this computer.",
+  "author": "ExamGhor",
+  "main": "main.cjs",
+  "private": true,
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "examghor": "file:.."
+  }
+}

@@ -3,13 +3,17 @@ import type { OfflineLogin, ResultUpload, SyncPage, UploadRule, UploadResult, Us
 
 // Local mode keeps the question bank on the device and answers exams, attempts, reports and bank
 // reading from it, through the Worker's own routes running in a Web Worker (src/local).
-// The Android app always runs this way; a browser tries it when localStorage has 'examghor.local' = '1'.
+// The Android app, the desktop app (src/client/desktop.tsx) and the installed web app (src/client/pwa.ts) always
+// run this way; a browser tab tries it
+// when localStorage has 'examghor.local' = '1'.
 const FLAG = 'examghor.local';
 
 export const localMode = (() => {
   try {
     const capacitor = (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
-    return capacitor?.isNativePlatform?.() === true || localStorage.getItem(FLAG) === '1';
+    const installed = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches;
+    const desktopApp = 'examghorDesktop' in window;
+    return capacitor?.isNativePlatform?.() === true || desktopApp || installed || localStorage.getItem(FLAG) === '1';
   } catch {
     return false;
   }
