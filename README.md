@@ -89,7 +89,9 @@ Both tabs turn questions into rows of named cells, like Excel rows. `src/client/
 
 The question form (prompt, written answer, explanation), the Add questions form, and the concept form have an **Add picture** button under each text box. It takes a picture from a file, a drop, or a copied image (Ctrl+V or **Paste**); a box dragged over it keeps only that part, and the size is Small, Medium, Large or Full width, with an optional caption. The page crops, shrinks (at most 1600 px) and encodes it (WebP, else JPEG) before uploading (`POST /api/bank/media`, for the Questions, Add questions and Concept menus), and puts a line `![caption](img:KEY){size}` where the cursor was. The pictures in a text are listed under its box, where their size can be changed or they can be taken out.
 
-Pictures are kept in the R2 bucket `examghor-media` (binding `MEDIA`), with a row each in `media` (migration `0019`), and served at `/api/media/<key>` to anyone with the key, cached for a year, so they show in the app too (from the site, so not offline). `QuestionText` draws the line as a figure at its size, wherever questions and concepts appear.
+Pictures are kept in the R2 bucket `examghor-media` (binding `MEDIA`), with a row each in `media` (migration `0019`), and served at `/api/media/<key>` to anyone with the key, cached for a year, so they show in the app too (from the site, so not offline). `QuestionText` draws the line as a figure at its size, wherever questions and concepts appear. The picture dialog is rendered in the page's body (a portal), outside the form around the text box.
+
+A picture taken out with ✕ is deleted from R2 and `media` (`DELETE /api/bank/media/<key>`), unless a saved question (archived ones too), concept or passage still shows it (409); such a picture goes when that text is saved without it, or when a concept or an unsat passage is deleted (`dropUnusedMedia` in `src/worker/media.ts`). A deleted picture is answered 404 from the table, without asking R2.
 
 ## OCR of question papers
 

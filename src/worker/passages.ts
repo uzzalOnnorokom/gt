@@ -24,6 +24,7 @@ import type {
   SelfMark,
 } from '../shared/types';
 import { constraintError, isInt, routeId } from './bank';
+import { dropUnusedMedia, mediaKeysIn, removedMedia } from './media';
 import { type AppEnv, classScope, inScope, isoTime, mayUseClass, requireUser } from './session';
 
 // English passages (migration 0020). The Passages bank menu adds and edits them (passageAdmin, under
@@ -236,7 +237,8 @@ passageAdmin.post('/save', async (c) => {
 passageAdmin.put('/:id', async (c) => {
   const id = routeId(c.req.param('id'));
   if (id === null) return c.json({ error: 'not_found' }, 404);
-  const old = await c.env.DB.prepare('SELECT class_id FROM passage WHERE id = ?1').bind(id).first<{ class_id: number }>();
+  const old = await c.env.DB.prepare('SELECT class_id, instruction, body, answer FROM passage WHERE id = ?1').bind(id)
+    .first<{ class_id: number; instruction: string; body: string; answer: string | null }>();
   if (!old || !await mayUseClass(c, old.class_id)) return c.json({ error: 'not_found' }, 404);
   const { input, problems } = await readInput(c, await c.req.json().catch(() => null));
   if (!input) return c.json({ error: 'invalid', problems }, 400);
@@ -253,6 +255,7 @@ passageAdmin.put('/:id', async (c) => {
     const failure = constraintError(error);
     return c.json({ error: failure.error }, failure.status);
   }
+  await dropUnusedMedia(c.env, removedMedia(mediaKeysIn(old.instruction, old.body, old.answer), mediaKeysIn(input.instruction, input.body, input.answer)));
   return c.body(null, 204);
 });
 
@@ -260,11 +263,13 @@ passageAdmin.put('/:id', async (c) => {
 passageAdmin.delete('/:id', async (c) => {
   const id = routeId(c.req.param('id'));
   const row = id === null ? null : await c.env.DB.prepare(
-    `SELECT class_id, EXISTS (SELECT 1 FROM passage_attempt_item WHERE passage_id = ?1) AS used FROM passage WHERE id = ?1`,
-  ).bind(id).first<{ class_id: number; used: number }>();
+    `SELECT class_id, instruction, body, answer, EXISTS (SELECT 1 FROM passage_attempt_item WHERE passage_id = ?1) AS used
+     FROM passage WHERE id = ?1`,
+  ).bind(id).first<{ class_id: number; instruction: string; body: string; answer: string | null; used: number }>();
   if (!row || !await mayUseClass(c, row.class_id)) return c.json({ error: 'not_found' }, 404);
   await c.env.DB.prepare(row.used ? `UPDATE passage SET archived_at = datetime('now') WHERE id = ?1` : 'DELETE FROM passage WHERE id = ?1')
     .bind(id).run();
+  if (!row.used) await dropUnusedMedia(c.env, mediaKeysIn(row.instruction, row.body, row.answer));
   return c.json({ archived: !!row.used });
 });
 

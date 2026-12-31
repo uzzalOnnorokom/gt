@@ -3,7 +3,7 @@ import { blanksIn, type PassageKind } from '../../../shared/passage';
 import type { ClassNode, PassageCheck, PassageInput } from '../../../shared/types';
 import { api } from '../../api';
 import { useI18n } from '../../i18n';
-import { convertBlanks, marksOf, topicHasBox, topicKindOf } from '../../passageMarkup';
+import { convertBlanks, joinLines, marksOf, topicHasBox, topicKindOf } from '../../passageMarkup';
 import { PassageText } from './PassageText';
 
 // The Form tab of Add passages: one passage at a time, field by field. The blanks are found in the text as it is
@@ -76,7 +76,8 @@ export function PassageForm({ classes, classId, subjectId, onProblem }: {
   const topic = subject?.topics.find((x) => x.id === form.topicId);
   const kind: PassageKind = form.kind ?? (topic ? topicKindOf(topic.name) : null) ?? 'gap';
   const showBox = form.withBox || (!!topic && topicHasBox(topic.name));
-  const body = convertBlanks(form.body);
+  // The text as paragraphs, with OCR's or the paper's blanks as [a] [b] ….
+  const body = joinLines(convertBlanks(form.body));
   const labels = blanksIn(body);
   const answerOf = (label: string) => {
     const a = (form.answers[label] ?? '').trim();
@@ -89,7 +90,7 @@ export function PassageForm({ classes, classId, subjectId, onProblem }: {
     chapterId: subject?.chapters.some((h) => h.id === form.chapterId) ? form.chapterId : null,
     topicId: topic?.id ?? null,
     instruction: form.instruction.trim(),
-    body: kind === 'gap' ? body.trim() : form.body.trim(),
+    body: kind === 'gap' ? body : joinLines(form.body),
     box: showBox && form.box.trim() ? form.box.trim() : null,
     blanks: kind === 'gap' ? labels.map(({ label }) => ({ label, answer: answerOf(label) })) : [],
     answer: kind === 'written' ? form.answer.trim() || null : null,

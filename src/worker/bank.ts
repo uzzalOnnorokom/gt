@@ -10,6 +10,7 @@ import type {
   SourceInput,
 } from '../shared/types';
 import { BANK_MENUS, type BankMenu, TOPIC_CATEGORIES, type TopicCategory } from '../shared/types';
+import { dropUnusedMedia, mediaKeysIn, removedMedia } from './media';
 import { type AppEnv, classScope, hasMenu, inScope, mayUseClass, requireUser } from './session';
 
 // The bank shows answers, so only admins, and users an admin gave a bank menu, may read or change it.
@@ -657,11 +658,11 @@ bank.put('/questions/:id', async (c) => {
   const db = c.env.DB;
 
   const current = await db.prepare(
-    `SELECT question_type, options_json, class_id,
+    `SELECT question_type, options_json, class_id, prompt, answer, explanation,
             EXISTS (SELECT 1 FROM attempt_question WHERE question_id = ?1)
             OR EXISTS (SELECT 1 FROM exam_question WHERE question_id = ?1) AS in_use
      FROM question WHERE id = ?1`,
-  ).bind(id).first<{ question_type: string; options_json: string | null; class_id: number; in_use: number }>();
+  ).bind(id).first<{ question_type: string; options_json: string | null; class_id: number; prompt: string; answer: string; explanation: string; in_use: number }>();
   if (!current || !await mayUseClass(c, current.class_id)) return c.json({ error: 'not_found' }, 404);
   if (!await mayUseClass(c, q.classId)) return c.json({ error: 'class_scope' }, 403);
   // Attempts store the options they showed, so a used question keeps its type and options.
@@ -686,6 +687,9 @@ bank.put('/questions/:id', async (c) => {
     const failure = constraintError(error);
     return c.json({ error: failure.error }, failure.status);
   }
+  // Pictures the edit took out go, unless another text shows them.
+  await dropUnusedMedia(c.env, removedMedia(mediaKeysIn(current.prompt, current.answer, current.explanation),
+    mediaKeysIn(q.prompt, q.answer, q.explanation)));
   return c.body(null, 204);
 });
 

@@ -33,9 +33,54 @@ mediaAdmin.post('/', async (c) => {
   return c.json({ key, width, height } satisfies MediaUpload, 201);
 });
 
+/** The picture keys a text points at. */
+export const mediaKeysIn = (...texts: (string | null | undefined)[]) =>
+  [...new Set([...texts.join('\n').matchAll(/img:([a-z0-9]{16,64}\.(?:webp|jpg|png))/g)].map((m) => m[1]))];
+
+/** Whether any saved question (archived ones too), concept or passage still shows the picture. */
+async function mediaInUse(db: D1Database, key: string) {
+  const row = await db.prepare(
+    `SELECT EXISTS (SELECT 1 FROM question WHERE instr(prompt, ?1) OR instr(answer, ?1) OR instr(explanation, ?1)
+                    OR instr(coalesce(options_json, ''), ?1))
+         OR EXISTS (SELECT 1 FROM concept WHERE instr(body, ?1))
+         OR EXISTS (SELECT 1 FROM passage WHERE instr(instruction, ?1) OR instr(body, ?1) OR instr(coalesce(answer, ''), ?1)) AS used`,
+  ).bind(key).first<{ used: number }>();
+  return !!row?.used;
+}
+
+/**
+ * Deletes, from R2 and the media table, the pictures among keys that nothing saved shows any more. Called with
+ * the pictures a text had before it was changed or deleted; a picture another text uses stays.
+ */
+export async function dropUnusedMedia(env: Env, keys: string[]) {
+  let dropped = 0;
+  for (const key of keys) {
+    if (!KEY.test(key) || await mediaInUse(env.DB, key)) continue;
+    await env.MEDIA.delete(key);
+    await env.DB.prepare('DELETE FROM media WHERE key = ?1').bind(key).run();
+    dropped++;
+  }
+  return dropped;
+}
+
+/** The pictures a text had and no longer has, after an edit. */
+export const removedMedia = (before: string[], after: string[]) => before.filter((k) => !after.includes(k));
+
+// Taking a picture out of a text in a form (✕): it goes from R2 and the table too, unless a saved text still
+// shows it; that one goes when the text is saved without it.
+mediaAdmin.delete('/:key', async (c) => {
+  const key = c.req.param('key');
+  if (!KEY.test(key)) return c.json({ error: 'not_found' }, 404);
+  if (await mediaInUse(c.env.DB, key)) return c.json({ error: 'in_use' }, 409);
+  await dropUnusedMedia(c.env, [key]);
+  return c.body(null, 204);
+});
+
 mediaPublic.get('/:key', async (c) => {
   const key = c.req.param('key');
   if (!KEY.test(key)) return c.json({ error: 'not_found' }, 404);
+  // A deleted picture is gone from the table first of all; R2 is not asked for it.
+  if (!await c.env.DB.prepare('SELECT 1 FROM media WHERE key = ?1').bind(key).first()) return c.json({ error: 'not_found' }, 404);
   const object = await c.env.MEDIA.get(key);
   if (!object) return c.json({ error: 'not_found' }, 404);
   const headers = new Headers();

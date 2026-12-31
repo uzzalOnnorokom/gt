@@ -225,6 +225,8 @@ export const api = {
       if (!response.ok) throw new ApiError(response.status, data.error ?? 'server_error', data);
       return data as MediaUpload;
     },
+    // Taking a picture out of a text: the site deletes it unless a saved text still shows it (409, kept).
+    deleteMedia: (key: string) => request<void>('DELETE', `/api/bank/media/${key}`),
     saveDrafts: (rows: DraftRow[]) => request<DraftSaveResult>('POST', '/api/bank/drafts/save', { rows }),
     classes: () => request<ClassNode[]>('GET', '/api/bank/classes'),
     createClass: (name: string) => request<{ id: number }>('POST', '/api/bank/classes', { name }),

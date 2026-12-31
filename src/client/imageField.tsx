@@ -1,4 +1,5 @@
 import { type TextareaHTMLAttributes, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from './api';
 import { useI18n } from './i18n';
 import { encodeImage, IMAGE_SIZES, imageLine, imagesIn, type ImageSize, mediaUrl } from './media';
@@ -6,7 +7,8 @@ import { encodeImage, IMAGE_SIZES, imageLine, imagesIn, type ImageSize, mediaUrl
 // A text box for a question or concept text that can take pictures: "Add picture" picks a picture (a file, a copied
 // image pasted, or dropped), lets you drag a box over the part to keep and choose its size, uploads that part and
 // puts an ![…](img:KEY){size} line where the cursor was. The pictures in the text are listed under the box, where
-// their size can be changed or they can be taken out.
+// their size can be changed or they can be taken out; a picture taken out is deleted from the site too, unless a
+// saved text still shows it (then it goes when that text is saved without it).
 
 type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> & {
   value: string;
@@ -53,12 +55,17 @@ export function ImageTextArea({ value, onChange, ...rest }: Props) {
                 {IMAGE_SIZES.map((s) => <option key={s} value={s}>{t(`imageSize_${s}`)}</option>)}
               </select>
               <button type="button" className="btn ghost small danger" aria-label={t('remove')}
-                onClick={() => replaceLine(img.line, '')}>✕</button>
+                onClick={() => {
+                  replaceLine(img.line, '');
+                  // The same picture may stand twice in the text; only the last one out deletes it.
+                  if (images.filter((x) => x.key === img.key).length === 1) api.bank.deleteMedia(img.key).catch(() => {});
+                }}>✕</button>
             </li>
           ))}
         </ul>
       )}
-      {adding && <ImageAddDialog onClose={() => setAdding(false)} onAdded={(line) => { insert(line); setAdding(false); }} />}
+      {/* In the page's body, not the form: Enter in the dialog must not submit the form around the text box. */}
+      {adding && createPortal(<ImageAddDialog onClose={() => setAdding(false)} onAdded={(line) => { insert(line); setAdding(false); }} />, document.body)}
     </div>
   );
 }

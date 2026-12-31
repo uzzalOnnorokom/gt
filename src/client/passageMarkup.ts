@@ -48,17 +48,48 @@ export function marksOf(text: string): number | null {
   return value > 0 && value <= 100 ? value : null;
 }
 
+// A line that starts on its own even inside a passage: a numbered sentence ("(a) …", "b) …") or a speaker
+// ("Father : …", "Mom: …").
+const OWN_LINE = /^\s*(?:\(?[a-z]{1,2}\)|\(?[ivx]{1,4}\)|[A-Z][A-Za-z .']{0,24}\s:|[A-Z][a-z]{1,15}:\s)/;
+
+/**
+ * A passage as paragraphs: printed (or OCR) line breaks inside a sentence are joined, so the text flows as it
+ * would on paper. A blank line still starts a new paragraph, and numbered sentences and speakers keep their own
+ * lines. A word or a blank's dashes broken at a line's end ("self-" / "control") join without a space.
+ */
+export function joinLines(body: string) {
+  const out: string[] = [];
+  for (const raw of body.replace(/\r\n?/g, '\n').split('\n')) {
+    const line = raw.trim();
+    const last = out.length - 1;
+    if (!line) {
+      if (out.length && out[last] !== '') out.push('');
+    } else if (last < 0 || out[last] === '' || OWN_LINE.test(line)) {
+      out.push(line);
+    } else {
+      out[last] = /[A-Za-z-]-$/.test(out[last]) ? out[last] + line : `${out[last]} ${line}`;
+    }
+  }
+  return out.join('\n').trim();
+}
+
 /** OCR's blanks ("(a) --------", "-------- (a)", or dashes on a line that starts "(c)") as [a] [b] …. */
 export function convertBlanks(body: string) {
   // A run of dashes; OCR may put a dot or a stray letter inside ("----=-r---"). Dots alone ("...") are not a blank.
   const DASHES = '[-_—–‒~=](?:[-_—–‒~=.…]|[a-z0-9|](?=[-_—–‒~=])){2,}';
-  const labelled = body.split('\n').map((line) => {
+  // A blank's dashes broken over two printed lines ("(d) ----" / "----, it") are one blank.
+  const whole = body.replace(/([-_—–]{2,})[ \t]*\n[ \t]*(?=[-_—–])/g, '$1');
+  // Sentences "(c) The family … a day, -------- buy a …": the label starts the line and the blank is later, on
+  // that line or on the sentence's next printed line.
+  let lead: string | null = null;
+  const labelled = whole.split('\n').map((line) => {
     let out = line
       .replace(new RegExp(`\\(([a-z])\\)\\s*${DASHES}`, 'g'), '[$1]')
       .replace(new RegExp(`${DASHES}\\s*\\(([a-z])\\)`, 'g'), '[$1]');
-    // Sentences "(c) The family … a day, -------- buy a …": the label starts the line and the blank is later.
-    const lead = /^\s*\(([a-z])\)\s/.exec(out);
-    if (lead) out = out.replace(new RegExp(DASHES, 'g'), `[${lead[1]}]`);
+    const starts = /^\s*\(([a-z])\)\s/.exec(out);
+    if (starts) lead = starts[1];
+    else if (!out.trim() || /^\s*\[[a-z]\]/.test(out)) lead = null;
+    if (lead) out = out.replace(new RegExp(DASHES, 'g'), `[${lead}]`);
     return out;
   }).join('\n');
   // Blanks whose label OCR garbled ("(@) ------", "{)------") take the next letter after the blank before them.
@@ -178,7 +209,7 @@ export function parsePassages(text: string, classes: ClassNode[],
     const topic = topicLabel ? subject?.topics.find((t) => same(t.name, topicLabel)) : undefined;
     if (subject && topicLabel && !topic) problems.push(`unknown_topic:${topicLabel}`);
 
-    const body = convertBlanks(section('P'));
+    const body = joinLines(convertBlanks(section('P')));
     const typeText = value('type').toLowerCase();
     const kind: PassageKind = /written|লিখিত|self/.test(typeText) ? 'written'
       : /gap|blank|শূন্যস্থান/.test(typeText) ? 'gap'
@@ -252,7 +283,7 @@ export function ocrToPassageMarkup(className: string, subject: SubjectNode | und
   questions.forEach((q, i) => {
     const [instruction = '', ...rest] = q.text.trim().split('\n');
     const guess = guessTopic(instruction, subject);
-    const body = convertBlanks(rest.join('\n').trim());
+    const body = joinLines(convertBlanks(rest.join('\n').trim()));
     const labels = blanksIn(body);
     const kind = labels.length ? 'gap' : guess?.kind ?? 'written';
     lines.push(`=== ${/^\d+$/.test(q.number) ? q.number : i + 1}`);
@@ -487,6 +518,11 @@ Father : It's a very good step. Where did you get them?`,
   composition: { rules: `- No P:. A: holds a complete model composition of the asked length, with a title.`, example: `Q: Are Social Network Services expanding relationship among world people? Give reasons for your answer.\nA:\nSocial Network Services: Bringing the World Closer\n\nIn my opinion …` },
 };
 
+// How P: is laid out, the same for every topic.
+const LAYOUT = `- Layout of P: a passage is written as one paragraph, as in the book; do not break its lines at the end of a
+  printed line or after a blank (a blank line starts a new paragraph). Sentences numbered (a), (b) … each go on
+  their own line, starting with the label; in a dialogue each speaker ("Father :") starts a new line.`;
+
 /** The guide for one topic: its own format, rules and example, nothing about the other topics. */
 function topicGuide(klass: string, subject: string, chapter: string | undefined, topic: string) {
   const key = keyOf(topic)?.key ?? '';
@@ -520,6 +556,7 @@ ${kind === 'gap' ? `- Every blank in P is [a] [b] …; A: has one line per blank
   correct for HSC level.
 `}${own.rules}
 - Copy the instruction and text exactly; fix only OCR spelling mistakes.
+${LAYOUT}
 - Do not add explanations outside the code block.
 
 ## Example
@@ -587,6 +624,7 @@ ${subject?.topics.length ? subject.topics.map((t) => `- ${t.name}`).join('\n') :
 
 ## Rules
 - Copy the instruction and passage exactly; fix only OCR spelling mistakes.
+${LAYOUT}
 - Give an answer for every blank. Answers must be correct English for HSC level.
 - Do not add explanations outside the code block.
 

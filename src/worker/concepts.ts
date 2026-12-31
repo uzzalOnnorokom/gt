@@ -19,6 +19,7 @@ import type {
 import { errorText, isInt, routeId, text } from './bank';
 import { closest } from './drafts';
 import { lookupStatements } from './imports';
+import { dropUnusedMedia, mediaKeysIn, removedMedia } from './media';
 import { type AppEnv, classScope, hasMenu, inScope, isoTime, mayUseClass, requireUser } from './session';
 
 // Concepts (migration 0014). `concepts` lets everyone signed in read the concepts of their classes, at
@@ -475,6 +476,7 @@ conceptAdmin.put('/:id', async (c) => {
   if (!input) return c.json({ error: 'invalid' }, 400);
   if (!await mayUseClass(c, input.classId)) return c.json({ error: 'class_scope' }, 403);
   const db = c.env.DB;
+  const before = await db.prepare('SELECT body FROM concept WHERE id = ?1').bind(id).first<{ body: string }>();
   try {
     await db.batch([
       db.prepare(`UPDATE concept SET title = ?2, body = ?3, class_id = ?4, subject_id = ?5, chapter_id = ?6 WHERE id = ?1`)
@@ -484,6 +486,7 @@ conceptAdmin.put('/:id', async (c) => {
   } catch (error) {
     return writeError(c, error);
   }
+  await dropUnusedMedia(c.env, removedMedia(mediaKeysIn(before?.body), mediaKeysIn(input.body)));
   return c.body(null, 204);
 });
 
@@ -503,6 +506,7 @@ conceptAdmin.delete('/:id', async (c) => {
   const id = routeId(c.req.param('id'));
   if (id === null || await ownClass(c, id) === null) return c.json({ error: 'not_found' }, 404);
   const db = c.env.DB;
+  const before = await db.prepare('SELECT body FROM concept WHERE id = ?1').bind(id).first<{ body: string }>();
   // Links first, so the feed's last word on the concept is its delete.
   await db.batch([
     db.prepare('DELETE FROM concept_topic WHERE concept_id = ?1').bind(id),
@@ -511,6 +515,7 @@ conceptAdmin.delete('/:id', async (c) => {
     db.prepare('DELETE FROM concept_read WHERE concept_id = ?1').bind(id),
     db.prepare('DELETE FROM concept WHERE id = ?1').bind(id),
   ]);
+  await dropUnusedMedia(c.env, mediaKeysIn(before?.body));
   return c.body(null, 204);
 });
 
