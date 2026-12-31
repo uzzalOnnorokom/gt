@@ -1362,6 +1362,8 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .ocr-editor-frame canvas { display: block; max-width: 100%; height: auto; cursor: crosshair; touch-action: none; user-select: none; }
 .ocr-crop { position: absolute; border: 2px solid var(--primary); box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.45); pointer-events: none; }
 /* The four corners to drag onto the paper (OcrPhotoEditor). */
+.ocr-preview-stage { display: grid; place-items: start center; background: #e9e9e9; border-radius: 8px; }
+.ocr-preview-image { display: block; max-width: 100%; height: auto; background: #fff; }
 .ocr-quad { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .ocr-quad-shade { fill: rgb(0 0 0 / 0.45); }
 .ocr-quad-edge { fill: none; stroke: var(--primary); stroke-width: 2; vector-effect: non-scaling-stroke; }

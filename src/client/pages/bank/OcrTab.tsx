@@ -8,6 +8,7 @@ import { ocrLayoutFor, ocrToPassageMarkup, tidyOcrText } from '../../ocr/english
 import { extract, extractEnglishByBold, type OcrExamInfo, ocrProfileOf, type OcrQuestion, toMarkup } from '../../ocr/extract';
 import { guessTopic, passageGuide } from '../../passageMarkup';
 import { OcrPhotoEditor } from './OcrPhotoEditor';
+import { OcrPreview } from './OcrPreview';
 
 // The OCR tab of Add questions: photos of a question paper go through Tesseract in the browser, and the questions
 // are split out by the chosen class's rules (src/client/ocr). Nothing reaches the question bank from here: each set
@@ -77,6 +78,8 @@ export function OcrTab({ classes, topics, sources, onToMarkup, mode = 'questions
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  // The photo whose prepared image (what Tesseract will read) is shown.
+  const [previewing, setPreviewing] = useState<string | null>(null);
   const [pasteNote, setPasteNote] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   // Where the cursor last stood in each question's text, for splitting it there.
@@ -122,6 +125,7 @@ export function OcrTab({ classes, topics, sources, onToMarkup, mode = 'questions
   };
   const setPhoto = (id: string, change: Partial<Photo>) => setPhotos((all) => all.map((x) => (x.id === id ? { ...x, ...change } : x)));
   const editingPhoto = photos.find((p) => p.id === editing);
+  const previewPhoto = photos.find((p) => p.id === previewing);
 
   const klass = classes.find((k) => k.id === classId);
   const profile = passages ? 'english' : ocrProfileOf(klass?.name);
@@ -274,6 +278,9 @@ export function OcrTab({ classes, topics, sources, onToMarkup, mode = 'questions
                   </button>
                   <button type="button" className="btn ghost small" aria-label={t('ocrRotate')} title={t('ocrRotate')}
                     onClick={() => setPhoto(p.id, { rotate: ((p.rotate + 90) % 360) as Photo['rotate'], corners: null, preview: null })}>↻</button>
+                  <button type="button" className="btn ghost small" title={t('ocrPreviewTitle')} onClick={() => setPreviewing(p.id)}>
+                    👁 {t('ocrPreview')}
+                  </button>
                   <button type="button" className="btn ghost small" title={t('ocrAnotherPart')}
                     onClick={() => setPhotos(photos.flatMap((x) => (x.id === p.id
                       ? [x, { ...x, id: newId(), url: URL.createObjectURL(x.file), corners: null, preview: null }] : [x])))}>⧉</button>
@@ -302,6 +309,11 @@ export function OcrTab({ classes, topics, sources, onToMarkup, mode = 'questions
         </div>
         {error && <div className="notice error">{error}</div>}
       </div>
+      {previewPhoto && (
+        <OcrPreview file={previewPhoto.file} onClose={() => setPreviewing(null)}
+          options={{ rotate: previewPhoto.rotate, enhance: previewPhoto.enhance, corners: previewPhoto.corners }}
+          onEnhance={(enhance) => setPhoto(previewPhoto.id, { enhance })} />
+      )}
       {editingPhoto && (
         <OcrPhotoEditor file={editingPhoto.file} rotate={editingPhoto.rotate} corners={editingPhoto.corners}
           onCancel={() => setEditing(null)}

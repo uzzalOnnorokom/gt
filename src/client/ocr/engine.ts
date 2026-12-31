@@ -221,8 +221,9 @@ export function findCorners(source: HTMLCanvasElement): Quad {
   }
   const share = count / (w * h);
   if (share < 0.15 || share > 0.97) return wholePhoto();
-  // The mask reached a few steps past the paper's edge; step the corners back in by as much.
-  const inset = reach / Math.max(w, h);
+  // The mask reached a few steps past the paper's edge; step the corners back in by as much, and a little more so the
+  // table's edge does not come in as a dark line.
+  const inset = (reach + 2) / Math.max(w, h);
   const at = (i: number, dx: number, dy: number): Point => ({
     x: Math.min(1, Math.max(0, (i % w) / w + dx * inset)),
     y: Math.min(1, Math.max(0, Math.floor(i / w) / h + dy * inset)),
