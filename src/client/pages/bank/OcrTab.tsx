@@ -3,9 +3,10 @@ import type { BankSource, BankTopic, ClassNode } from '../../../shared/types';
 import { useConfirm } from '../../confirm';
 import { useI18n } from '../../i18n';
 import { guideWithNames } from '../../markupGuide';
-import { type Crop, prepare, recognize } from '../../ocr/engine';
+import { prepare, type Quad, recognize } from '../../ocr/engine';
+import { ocrLayoutFor, ocrToPassageMarkup, tidyOcrText } from '../../ocr/english';
 import { extract, extractEnglishByBold, type OcrExamInfo, ocrProfileOf, type OcrQuestion, toMarkup } from '../../ocr/extract';
-import { guessTopic, ocrToPassageMarkup, passageGuide } from '../../passageMarkup';
+import { guessTopic, passageGuide } from '../../passageMarkup';
 import { OcrPhotoEditor } from './OcrPhotoEditor';
 
 // The OCR tab of Add questions: photos of a question paper go through Tesseract in the browser, and the questions
@@ -27,9 +28,9 @@ type Batch = {
   raw: string;
 };
 
-// crop: the part to read (null: the whole photo); preview: a picture of that part for the thumbnail.
+// corners: the part to read, pulled straight (null: the whole photo); preview: a picture of that part for the thumbnail.
 type Photo = {
-  id: string; file: Blob; url: string; rotate: 0 | 90 | 180 | 270; enhance: boolean; crop: Crop | null; preview: string | null;
+  id: string; file: Blob; url: string; rotate: 0 | 90 | 180 | 270; enhance: boolean; corners: Quad | null; preview: string | null;
 };
 
 const BATCHES_KEY = 'examghor.ocr.batches';
@@ -85,7 +86,7 @@ export function OcrTab({ classes, topics, sources, onToMarkup, mode = 'questions
   const addFiles = (files: Iterable<Blob>) => {
     const added = [...files].filter((f) => f.type.startsWith('image/'))
       // English photos are enhanced from the start: black text on white reads best.
-      .map((file): Photo => ({ id: newId(), file, url: URL.createObjectURL(file), rotate: 0, enhance: passages, crop: null, preview: null }));
+      .map((file): Photo => ({ id: newId(), file, url: URL.createObjectURL(file), rotate: 0, enhance: passages, corners: null, preview: null }));
     if (added.length) setPhotos((current) => [...current, ...added]);
     return added.length;
   };
@@ -135,6 +136,7 @@ export function OcrTab({ classes, topics, sources, onToMarkup, mode = 'questions
     if (!profile || !klass) return;
     setError(null);
     try {
+      const chosen = subject?.topics.find((x) => x.id === topicId)?.name;
       const pages = [];
       for (const [i, photo] of photos.entries()) {
         setProgress(t('ocrPreparing', { n: num(i + 1), m: num(photos.length) }));
@@ -143,12 +145,14 @@ export function OcrTab({ classes, topics, sources, onToMarkup, mode = 'questions
           status.startsWith('recognizing')
             ? t('ocrReading', { n: num(i + 1), m: num(photos.length), p: num(Math.round(p * 100)) })
             : t('ocrLoading'),
-        ), passages ? 'eng' : 'ben+eng'));
+        // A chosen topic means a question or two of one kind: read as one block of text unless it holds a table.
+        ), passages ? 'eng' : 'ben+eng', passages ? ocrLayoutFor(chosen) : 'auto'));
       }
-      const chosen = subject?.topics.find((x) => x.id === topicId)?.name;
       const result = passages
         ? extractEnglishByBold(pages, (instruction) => chosen ?? guessTopic(instruction, subject)?.name ?? '')
         : extract(profile, pages);
+      // Each English question's text tidied by its topic's shape (see ocr/english.ts).
+      if (passages) result.questions = result.questions.map((q) => ({ ...q, text: tidyOcrText(q.topic, q.text) }));
       const next: Batch = {
         id: newId(),
         title: [result.info.title, result.info.post].filter(Boolean).join(' · ') || t('ocrUntitled'),
@@ -262,17 +266,17 @@ export function OcrTab({ classes, topics, sources, onToMarkup, mode = 'questions
                 <button type="button" className="ocr-thumb" title={t('ocrSelectPart')} onClick={() => setEditing(p.id)}>
                   <img src={p.preview ?? p.url} alt={t('ocrPhotoN', { n: num(i + 1) })}
                     style={p.preview ? undefined : { transform: `rotate(${p.rotate}deg)` }} />
-                  {p.crop && <span className="badge ocr-part-badge">{t('ocrPartChosen')}</span>}
+                  {p.corners && <span className="badge ocr-part-badge">{t('ocrPartChosen')}</span>}
                 </button>
                 <div className="ocr-photo-tools">
                   <button type="button" className="btn small ocr-part-button" onClick={() => setEditing(p.id)}>
-                    ✂ {p.crop ? t('ocrChangePart') : t('ocrChoosePart')}
+                    ✂ {p.corners ? t('ocrChangePart') : t('ocrChoosePart')}
                   </button>
                   <button type="button" className="btn ghost small" aria-label={t('ocrRotate')} title={t('ocrRotate')}
-                    onClick={() => setPhoto(p.id, { rotate: ((p.rotate + 90) % 360) as Photo['rotate'], crop: null, preview: null })}>↻</button>
+                    onClick={() => setPhoto(p.id, { rotate: ((p.rotate + 90) % 360) as Photo['rotate'], corners: null, preview: null })}>↻</button>
                   <button type="button" className="btn ghost small" title={t('ocrAnotherPart')}
                     onClick={() => setPhotos(photos.flatMap((x) => (x.id === p.id
-                      ? [x, { ...x, id: newId(), url: URL.createObjectURL(x.file), crop: null, preview: null }] : [x])))}>⧉</button>
+                      ? [x, { ...x, id: newId(), url: URL.createObjectURL(x.file), corners: null, preview: null }] : [x])))}>⧉</button>
                   <label className="check small">
                     <input type="checkbox" checked={p.enhance}
                       onChange={() => setPhoto(p.id, { enhance: !p.enhance })} />
@@ -299,9 +303,9 @@ export function OcrTab({ classes, topics, sources, onToMarkup, mode = 'questions
         {error && <div className="notice error">{error}</div>}
       </div>
       {editingPhoto && (
-        <OcrPhotoEditor file={editingPhoto.file} rotate={editingPhoto.rotate} crop={editingPhoto.crop}
+        <OcrPhotoEditor file={editingPhoto.file} rotate={editingPhoto.rotate} corners={editingPhoto.corners}
           onCancel={() => setEditing(null)}
-          onDone={(crop, preview) => { setPhoto(editingPhoto.id, { crop, preview }); setEditing(null); }} />
+          onDone={(corners, preview) => { setPhoto(editingPhoto.id, { corners, preview }); setEditing(null); }} />
       )}
 
       {batches.length > 0 && (

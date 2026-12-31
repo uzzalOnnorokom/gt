@@ -140,6 +140,8 @@ const TOPIC_KEYS: TopicKey[] = [
 // paragraph" is about pronouns, not a paragraph to write).
 const keyOf = (text: string) => TOPIC_KEYS.find((k) => k.test.test(text)) ?? null;
 
+/** The kind of question a topic's name is about ('articles', 'box', 'narration' …), or null. */
+export const topicKeyOf = (name: string) => keyOf(name)?.key ?? null;
 /** Whether a topic's passages are blanks or written ones, by its name; null when the name says nothing. */
 export const topicKindOf = (name: string) => keyOf(name)?.kind ?? null;
 /** Whether a topic's passages have a box of words to place. */
@@ -296,32 +298,6 @@ export function passageToMarkup(p: Pick<PassageDetail, 'kind' | 'instruction' | 
     for (const b of whys) lines.push(`${b.label}) ${b.why}`);
     if (p.explanation) lines.push(p.explanation);
   }
-  return lines.join('\n');
-}
-
-/** Passages split out of OCR as markup, each with its topic and kind guessed from the instruction; answers to fill. */
-export function ocrToPassageMarkup(className: string, subject: SubjectNode | undefined,
-  questions: { number: string; text: string; marks: string; section: string; topic?: string }[]) {
-  const lines = [`@class: ${className}`, `@subject: ${subject?.name ?? ''}`, ''];
-  questions.forEach((q, i) => {
-    const [instruction = '', ...rest] = q.text.trim().split('\n');
-    // The topic chosen or found on the OCR tab, else the one the instruction names.
-    const guess = q.topic ? { name: q.topic, kind: topicKindOf(q.topic) ?? 'written' } : guessTopic(instruction, subject);
-    const body = joinLines(convertBlanks(rest.join('\n').trim()));
-    const labels = blanksIn(body);
-    const kind = labels.length ? 'gap' : guess?.kind ?? 'written';
-    lines.push(`=== ${/^\d+$/.test(q.number) ? q.number : i + 1}`);
-    if (q.section) lines.push(`@chapter: ${q.section}`);
-    if (guess) lines.push(`@topic: ${guess.name}`);
-    lines.push(`@type: ${kind}`);
-    const marks = marksOf(q.marks);
-    if (marks) lines.push(`@marks: ${marks}`);
-    lines.push(`Q: ${instruction}`);
-    if (body) lines.push('P:', body);
-    lines.push('A:');
-    if (kind === 'gap') for (const b of labels) lines.push(`${b.label}) `);
-    lines.push('');
-  });
   return lines.join('\n');
 }
 
