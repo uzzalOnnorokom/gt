@@ -666,6 +666,8 @@ export type PassageInput = {
   box: string | null;
   blanks: PassageBlank[];
   answer: string | null;
+  /** Why the answers are right, for the whole passage (each blank may have its own "why" too). */
+  explanation: string | null;
   marks: number;
   number: number | null;
 };
@@ -704,6 +706,9 @@ export type PassageSummary = {
 export type PassageListPage = { passages: PassageSummary[]; total: number; page: number; pageSize: number };
 
 /** A paper the passages came from: a chapter of their subject. */
+/** A page of one's English sittings, newest first. */
+export type PassageAttemptPage = { attempts: PassageAttemptSummary[]; total: number; page: number; pageSize: number };
+
 export type PassagePaper = { subjectId: number; chapterId: number; chapterName: string; count: number; marks: number };
 
 /** How many passages a subject topic has to sit. */
@@ -734,6 +739,7 @@ export type PassageAttemptItem = {
   blanks: PassageBlank[] | null;
   judged: Record<string, BlankResult> | null;
   answer: string | null;
+  explanation: string | null;
   selfMark: SelfMark | null;
   score: number;
 };

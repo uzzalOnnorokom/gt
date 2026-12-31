@@ -17,10 +17,14 @@ import type { ClassNode, PassageDetail, PassageInput, SubjectNode } from '../sha
 //   A:
 //   a) x
 //   b) an
+//   E:
+//   a) "Artificial Intelligence" is a general idea here, so no article.
+//   An goes before a vowel sound.
 //
 // Q: is the instruction, P: the passage with blanks [a] [b] …, B: the words in the box (one per line, or
-// "@box: a | b | c"), A: the answers (gap) or the model answer (written). A blank OCR left as "(a) -----"
-// becomes [a].
+// "@box: a | b | c"), A: the answers (gap) or the model answer (written), E: the explanation, optional: in a gap
+// passage a line "a) …" explains that blank, and the other lines explain the whole passage. A blank OCR left as
+// "(a) -----" becomes [a].
 
 export type ParsedPassage = {
   /** The line its "===" stands on, 1-based, for jumping there. */
@@ -35,7 +39,7 @@ export type ParsedPassage = {
 };
 
 const DIRECTIVE = /^@([a-z]+)\s*:\s*(.*)$/i;
-const SECTION = /^(Q|P|B|A)\s*:\s*(.*)$/;
+const SECTION = /^(Q|P|B|A|E)\s*:\s*(.*)$/;
 const START = /^===\s*(\d{1,3})?\s*[.)]?\s*(.*)$/;
 const ANSWER_LINE = /^\(?([a-z]{1,2}|[1-9][0-9]?)\s*[).:\]]\s*(.*)$/;
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -217,14 +221,25 @@ export function parsePassages(text: string, classes: ClassNode[],
     const answerText = section('A');
     const blanks: PassageInput['blanks'] = [];
     let answer: string | null = null;
+    // E: lines "a) …" explain a gap passage's blank; every other line explains the whole passage.
+    const whys = new Map<string, string>();
+    const general: string[] = [];
+    const labelsInText = new Set(blanksIn(body).map((x) => x.label));
+    for (const l of section('E').split('\n')) {
+      const m = kind === 'gap' ? ANSWER_LINE.exec(l.trim()) : null;
+      if (m && labelsInText.has(m[1]) && m[2].trim()) whys.set(m[1], m[2].trim());
+      else general.push(l);
+    }
+    const explanation = general.join('\n').trim() || null;
     if (kind === 'gap') {
       const given = new Map<string, string>();
       for (const l of answerText.split('\n')) {
         const m = ANSWER_LINE.exec(l.trim());
         if (m && m[2].trim()) given.set(m[1], m[2].trim());
       }
-      for (const { label } of blanksIn(body)) blanks.push({ label, answer: given.get(label) ?? '' });
-      for (const label of given.keys()) if (!blanks.some((x) => x.label === label)) blanks.push({ label, answer: given.get(label)! });
+      const blankOf = (label: string, text: string) => ({ label, answer: text, ...(whys.has(label) ? { why: whys.get(label)! } : {}) });
+      for (const { label } of blanksIn(body)) blanks.push(blankOf(label, given.get(label) ?? ''));
+      for (const label of given.keys()) if (!blanks.some((x) => x.label === label)) blanks.push(blankOf(label, given.get(label)!));
     } else {
       answer = answerText || null;
     }
@@ -251,6 +266,7 @@ export function parsePassages(text: string, classes: ClassNode[],
         box: boxText || null,
         blanks,
         answer,
+        explanation,
         marks: marks ?? 0,
         number: /^\d{1,3}$/.test(numberText) ? Number(numberText) : null,
       },
@@ -260,7 +276,7 @@ export function parsePassages(text: string, classes: ClassNode[],
 }
 
 /** One passage back as markup, for editing it. */
-export function passageToMarkup(p: Pick<PassageDetail, 'kind' | 'instruction' | 'body' | 'box' | 'blanks' | 'answer' | 'marks' | 'number'>
+export function passageToMarkup(p: Pick<PassageDetail, 'kind' | 'instruction' | 'body' | 'box' | 'blanks' | 'answer' | 'explanation' | 'marks' | 'number'>
   & { className: string; subjectName: string; chapterName: string | null; topicName: string | null }, withHead = true) {
   const lines: string[] = [];
   if (withHead) lines.push(`@class: ${p.className}`, `@subject: ${p.subjectName}`, '');
@@ -273,6 +289,12 @@ export function passageToMarkup(p: Pick<PassageDetail, 'kind' | 'instruction' | 
   lines.push('A:');
   if (p.kind === 'gap') for (const b of p.blanks) lines.push(`${b.label}) ${b.answer}`);
   else lines.push(p.answer ?? '');
+  const whys = p.blanks.filter((b) => b.why);
+  if (whys.length || p.explanation) {
+    lines.push('E:');
+    for (const b of whys) lines.push(`${b.label}) ${b.why}`);
+    if (p.explanation) lines.push(p.explanation);
+  }
   return lines.join('\n');
 }
 
@@ -314,6 +336,9 @@ P:
 A:
 a) x
 b) an
+E:
+a) "Artificial Intelligence" is a general idea here, so no article.
+b) "integral" starts with a vowel sound, so an.
 
 === 3
 @topic: Appropriate words (box)
@@ -349,6 +374,8 @@ P:
 "Good morning, Akash. Have you finished reading the book I gave you yesterday?" said Ratan.
 A:
 Ratan wished Akash good morning and asked him if he had finished reading the book he had given him the day before.
+E:
+A greeting becomes "wished … good morning"; a yes/no question becomes "asked if …"; "yesterday" becomes "the day before".
 `;
 
 // Each topic's own rules and example, for the guide of one topic. Gap topics share the blank rules; written ones
@@ -363,7 +390,11 @@ P:
 A:
 a) x
 b) an
-c) a`,
+c) a
+E:
+a) "Artificial Intelligence" is a general idea here, so no article.
+b) "integral" starts with a vowel sound, so an.
+c) "complex problem" is one of many, not a particular one, so a.`,
   },
   prepositions: {
     rules: `- One preposition per blank; give every one that is correct: "g) for | to".`,
@@ -480,7 +511,9 @@ const WRITTEN_GUIDES: Record<string, { rules: string; example: string }> = {
 P:
 "Good morning, Akash. Have you finished the book?" said Ratan.
 A:
-Ratan wished Akash good morning and asked him if he had finished the book.`,
+Ratan wished Akash good morning and asked him if he had finished the book.
+E:
+A greeting becomes "wished … good morning"; a yes/no question becomes "asked if …", and "have finished" becomes "had finished".`,
   },
   transformation: {
     rules: `- P: holds the text with each sentence's label and direction as printed: "(a) … (Positive)".
@@ -545,19 +578,22 @@ ${head}
 @type: ${kind}
 @marks: <total marks, e.g. ${kind === 'gap' ? '0.5x10=5' : '5'}>
 Q: <the instruction, exactly as printed>
-${kind === 'gap' ? (key === 'box' ? 'B:\n<one box item per line>\n' : '') + 'P:\n<the text; write each blank as [a], [b], [c] … with its letter from the paper>\nA:\na) <answer>\nb) <answer>' : 'P:\n<the text to work on, when there is one>\nA:\n<the full model answer>'}
+${kind === 'gap' ? (key === 'box' ? 'B:\n<one box item per line>\n' : '') + 'P:\n<the text; write each blank as [a], [b], [c] … with its letter from the paper>\nA:\na) <answer>\nb) <answer>\nE:\na) <why this answer is right, one short line>\nb) <why>' : 'P:\n<the text to work on, when there is one>\nA:\n<the full model answer>\nE:\n<the rules the answer follows, briefly>'}
 
 ## Rules for ${topic}
 ${kind === 'gap' ? `- Every blank in P is [a] [b] …; A: has one line per blank, "a) answer", for every blank.
 - More than one correct answer: separate them with |.
 - An answer the student writes in their own words: start it with ~ and give a good sample answer.
 - When @marks is left out, each blank counts 0.5.
+- E: explains the answers to the student after the exam: one short line per blank, "a) why", saying which
+  rule decides it. Explain every blank where a student could go wrong.
 ` : `- The student writes the answer on paper and marks it against your model answer, so make it complete and
   correct for HSC level.
+- E: explains the answer to the student after the exam: the rules it follows, in a few short lines.
 `}${own.rules}
 - Copy the instruction and text exactly; fix only OCR spelling mistakes.
 ${LAYOUT}
-- Do not add explanations outside the code block.
+- Do not add anything outside the code block.
 
 ## Example
 \`\`\`
@@ -603,6 +639,8 @@ P:
 <the passage or sentences; write each blank as [a], [b], [c] …>
 A:
 <answers>
+E:
+<explanation: why the answers are right>
 
 ## Blanks and answers (@type: gap)
 - Every blank in P is [a] [b] … with its letter from the paper. Keep hints after it as text: "[a] (take)".
@@ -619,6 +657,13 @@ A:
 For narration, transformation, pronoun reference, punctuation, e-mail/letter, report, paragraph and
 composition. P: holds the text to change (leave out for composition). A: holds the full model answer.
 
+## Explanation (E:)
+Shown to the student with the answers after the exam, so they learn why.
+- Gap: one short line per blank, "a) why", naming the rule that decides it → "b) integral starts with a vowel sound, so an"
+- Written: the rules the model answer follows, in a few short lines (narration's changes of tense and
+  pronoun, a transformation's pattern). For e-mail, report, paragraph and composition, the points to cover.
+- Lines in E: that do not start with a blank's letter explain the whole passage.
+
 ## Topics of ${subject?.name ?? 'the subject'}
 ${subject?.topics.length ? subject.topics.map((t) => `- ${t.name}`).join('\n') : '- (none yet; use: Articles, Prepositions, Appropriate words (box), Completing sentences, Right form of verbs, Transformation of sentences, Narration, Pronoun reference, Modifiers, Sentence connectors, Synonyms and antonyms, Punctuation, Letter and e-mail, Report writing, Paragraph, Composition)'}
 
@@ -626,7 +671,7 @@ ${subject?.topics.length ? subject.topics.map((t) => `- ${t.name}`).join('\n') :
 - Copy the instruction and passage exactly; fix only OCR spelling mistakes.
 ${LAYOUT}
 - Give an answer for every blank. Answers must be correct English for HSC level.
-- Do not add explanations outside the code block.
+- Do not add anything outside the code block.
 
 ## Example
 \`\`\`

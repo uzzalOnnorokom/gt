@@ -1,7 +1,7 @@
 import type {
   NewPassageAttempt,
   PassageAttempt,
-  PassageAttemptSummary,
+  PassageAttemptPage,
   PassageCheck,
   PassageDetail,
   PassageInput,
@@ -183,7 +183,7 @@ export const api = {
     list: (query: URLSearchParams) => request<PassageListPage>('GET', `/api/passages?${query}`),
     papers: () => request<PassagePaper[]>('GET', '/api/passages/papers'),
     topics: () => request<PassageTopicCount[]>('GET', '/api/passages/topics'),
-    attempts: () => request<PassageAttemptSummary[]>('GET', '/api/passages/attempts'),
+    attempts: (page = 1) => request<PassageAttemptPage>('GET', `/api/passages/attempts?page=${page}`),
     start: (input: NewPassageAttempt) => request<{ id: number }>('POST', '/api/passages/attempts', input),
     attempt: (id: number) => request<PassageAttempt>('GET', `/api/passages/attempts/${id}`),
     save: (id: number, items: { position: number; responses: Record<string, string[]> }[], keepalive = false) =>

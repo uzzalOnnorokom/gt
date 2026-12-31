@@ -4,12 +4,13 @@ import type { SelfMark } from './types';
 // Worker (which scores) and the app (which shows the text with a box in each blank).
 
 export type PassageKind = 'gap' | 'written';
-export type PassageBlank = { label: string; answer: string };
+/** why: an optional note on why the answer is right, shown with it once a sitting ends. */
+export type PassageBlank = { label: string; answer: string; why?: string };
 
-/** A blank in the text: [a] … [j], [k], or [1] … [99]. */
 /** The most passages one sitting may hold. */
 export const MAX_PASSAGES_PER_ATTEMPT = 30;
 
+/** A blank in the text: [a] … [j], [k], or [1] … [99]. */
 export const BLANK = /\[([a-z]{1,2}|[1-9][0-9]?)\]/g;
 
 /** The blanks in the order they first appear, each with how many times it is written. */

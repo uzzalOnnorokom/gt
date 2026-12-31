@@ -4,7 +4,8 @@ import type { ClassNode, PassageCheck, PassageInput } from '../../../shared/type
 import { api } from '../../api';
 import { useI18n } from '../../i18n';
 import { convertBlanks, joinLines, marksOf, topicHasBox, topicKindOf } from '../../passageMarkup';
-import { PassageText } from './PassageText';
+import { FormatArea } from '../../formatBar';
+import { PassageExplanation, PassageText } from './PassageText';
 
 // The Form tab of Add passages: one passage at a time, field by field. The blanks are found in the text as it is
 // typed ([a], or "(a) -----" as on paper), each with a box for its answer; written passages take a model answer.
@@ -22,13 +23,16 @@ type FormState = {
   body: string;
   answers: Record<string, string>;
   samples: Record<string, boolean>;
+  /** Each blank's reason, optional. */
+  whys: Record<string, string>;
   answer: string;
+  explanation: string;
 };
 
 const FORM_KEY = 'examghor.passages.form';
 const emptyForm = (): FormState => ({
   chapterId: null, topicId: null, number: '', kind: null, marks: '', instruction: '', withBox: false, box: '', body: '',
-  answers: {}, samples: {}, answer: '',
+  answers: {}, samples: {}, whys: {}, answer: '', explanation: '',
 });
 
 function storedForm(): FormState {
@@ -92,8 +96,11 @@ export function PassageForm({ classes, classId, subjectId, onProblem }: {
     instruction: form.instruction.trim(),
     body: kind === 'gap' ? body : joinLines(form.body),
     box: showBox && form.box.trim() ? form.box.trim() : null,
-    blanks: kind === 'gap' ? labels.map(({ label }) => ({ label, answer: answerOf(label) })) : [],
+    blanks: kind === 'gap'
+      ? labels.map(({ label }) => ({ label, answer: answerOf(label), ...(form.whys[label]?.trim() ? { why: form.whys[label].trim() } : {}) }))
+      : [],
     answer: kind === 'written' ? form.answer.trim() || null : null,
+    explanation: form.explanation.trim() || null,
     marks: marksOf(form.marks) ?? (kind === 'gap' ? labels.length * 0.5 : 0),
     number: /^\d{1,3}$/.test(form.number.trim()) ? Number(form.number) : null,
   };
@@ -214,6 +221,8 @@ export function PassageForm({ classes, classId, subjectId, onProblem }: {
                       onChange={() => set({ samples: { ...form.samples, [label]: !form.samples[label] } })} />
                     {t('passageSample')}
                   </label>
+                  <input type="text" className="passage-form-why" value={form.whys[label] ?? ''} aria-label={t('passageWhyN', { v: label })}
+                    placeholder={t('passageWhy')} onChange={(e) => set({ whys: { ...form.whys, [label]: e.target.value } })} />
                 </li>
               ))}
             </ul>
@@ -226,11 +235,20 @@ export function PassageForm({ classes, classId, subjectId, onProblem }: {
           <textarea rows={8} value={form.answer} onChange={(e) => set({ answer: e.target.value })} />
         </label>
       )}
+      <div className="field">
+        <span>{t('passageExplanation')}</span>
+        <FormatArea>
+          <textarea rows={4} value={form.explanation} aria-label={t('passageExplanation')}
+            placeholder={t(kind === 'gap' ? 'passageExplanationGapHint' : 'passageExplanationWrittenHint')}
+            onChange={(e) => set({ explanation: e.target.value })} />
+        </FormatArea>
+      </div>
       {(input.body || input.box) && (
         <details className="passage-model" open>
           <summary>{t('preview')}</summary>
           <p className="passage-instruction">{input.instruction}</p>
           <PassageText body={input.body} box={input.box} mode="answers" blanks={input.blanks} />
+          <PassageExplanation blanks={input.blanks} explanation={input.explanation} />
         </details>
       )}
       {checks?.problems.map((x) => <div key={x} className="notice error small">{onProblem(x)}</div>)}

@@ -1,6 +1,7 @@
 import { type BlankResult, type PassageBlank, readAnswer, showAnswer, splitBody } from '../../../shared/passage';
 import { useState } from 'react';
 import { useI18n } from '../../i18n';
+import { InlineText, QuestionText } from '../../questionText';
 
 // A passage's text with its blanks: a box to type in while sitting it, what was typed with the answer after,
 // or the answers alone in the bank. A blank written twice ("what does [a] look [a]") gets a box for each part.
@@ -137,6 +138,29 @@ export function PassageText({ body, box, mode, responses = {}, onType, blanks, j
           })}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Why the answers are right: each blank's own reason, then the passage's explanation. Nothing when it has neither. */
+export function PassageExplanation({ blanks, explanation }: { blanks: PassageBlank[] | null | undefined; explanation: string | null | undefined }) {
+  const { t } = useI18n();
+  const reasons = (blanks ?? []).filter((b) => b.why);
+  if (!reasons.length && !explanation) return null;
+  return (
+    <div className="passage-explanation">
+      <h4>{t('explanation')}</h4>
+      {reasons.length > 0 && (
+        <ul className="passage-reasons">
+          {reasons.map((b) => (
+            <li key={b.label}>
+              <strong>({b.label}) {showAnswer(b.answer)}</strong>
+              <span><InlineText text={b.why!} /></span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {explanation && <QuestionText text={explanation} />}
     </div>
   );
 }

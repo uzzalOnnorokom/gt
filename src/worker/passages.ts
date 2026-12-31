@@ -14,6 +14,7 @@ import type {
   NewPassageAttempt,
   PassageAttempt,
   PassageAttemptItem,
+  PassageAttemptPage,
   PassageAttemptSummary,
   PassageCheck,
   PassageDetail,
@@ -39,6 +40,7 @@ export const passages = new Hono<AppEnv>();
 passages.use('*', requireUser);
 
 const PAGE_SIZE = 20;
+const ATTEMPTS_PAGE_SIZE = 10;
 const MAX_ATTEMPT_PASSAGES = MAX_PASSAGES_PER_ATTEMPT;
 const SELF_MARKS: SelfMark[] = ['knew', 'partly', 'missed'];
 
@@ -70,6 +72,8 @@ async function readInput(c: Context<AppEnv>, raw: any): Promise<{ input: Passage
   if (marks === null) problems.push('marks');
   const number = raw?.number == null ? null : isInt(raw.number, 1, 999) ? raw.number : -1;
   if (number === -1) problems.push('number');
+  const explanation = raw?.explanation == null ? null : str(raw.explanation, 10000) === null ? undefined : trimmed(raw.explanation, 10000);
+  if (explanation === undefined) problems.push('explanation');
 
   let blanks: PassageBlank[] = [];
   let answer: string | null = null;
@@ -78,10 +82,13 @@ async function readInput(c: Context<AppEnv>, raw: any): Promise<{ input: Passage
     const inText = blanksIn(body ?? '');
     if (!inText.length) problems.push('no_blanks');
     const byLabel = new Map<string, string>();
+    const whyOf = new Map<string, string>();
     for (const b of given) {
       const label = str(b?.label, 4);
       const text = trimmed(b?.answer, 500);
       if (label && text) byLabel.set(label, text);
+      const why = b?.why == null ? null : trimmed(b.why, 1000);
+      if (label && why) whyOf.set(label, why);
     }
     for (const { label, count } of inText) {
       const text = byLabel.get(label);
@@ -93,7 +100,7 @@ async function readInput(c: Context<AppEnv>, raw: any): Promise<{ input: Passage
       if (!accepted.length) problems.push(`answer_missing:${label}`);
       // An answer in parts needs as many parts as the blank is written.
       else if (!sample && accepted.some((a) => a.length > 1 && a.length !== count)) problems.push(`answer_parts:${label}`);
-      blanks.push({ label, answer: text });
+      blanks.push({ label, answer: text, ...(whyOf.has(label) ? { why: whyOf.get(label)! } : {}) });
     }
     for (const label of byLabel.keys()) if (!inText.some((b) => b.label === label)) problems.push(`answer_extra:${label}`);
   } else if (kind === 'written') {
@@ -116,7 +123,10 @@ async function readInput(c: Context<AppEnv>, raw: any): Promise<{ input: Passage
   }
   if (problems.length) return { input: null, problems: [...new Set(problems)] };
   return {
-    input: { kind: kind!, classId, subjectId, chapterId, topicId, instruction: instruction!, body: body!, box, blanks, answer, marks: marks!, number },
+    input: {
+      kind: kind!, classId, subjectId, chapterId, topicId, instruction: instruction!, body: body!, box, blanks, answer,
+      explanation: explanation ?? null, marks: marks!, number,
+    },
     problems: [],
   };
 }
@@ -172,7 +182,7 @@ passageAdmin.get('/', async (c) => c.json(await listPage(c, true)));
 passageAdmin.get('/:id', async (c) => {
   const id = routeId(c.req.param('id'));
   const r = id === null ? null : await c.env.DB.prepare(
-    `SELECT ${SUMMARY_COLUMNS}, p.body, p.box, p.blanks_json, p.answer, p.updated_at,
+    `SELECT ${SUMMARY_COLUMNS}, p.body, p.box, p.blanks_json, p.answer, p.explanation, p.updated_at,
             (SELECT count(*) FROM passage_attempt_item WHERE passage_id = p.id) AS attempt_count
      ${SUMMARY_FROM} WHERE p.id = ?1 AND ${inScope('p.class_id', '?2')}`,
   ).bind(id, await classScope(c)).first<any>();
@@ -181,7 +191,7 @@ passageAdmin.get('/:id', async (c) => {
     id: r.id, kind: r.kind, classId: r.class_id, className: r.class_name, subjectId: r.subject_id, subjectName: r.subject_name,
     chapterId: r.chapter_id, chapterName: r.chapter_name, topicId: r.subject_topic_id, topicName: r.topic_name,
     instruction: r.instruction, body: r.body, box: r.box,
-    blanks: JSON.parse(r.blanks_json), answer: r.answer, marks: r.marks, number: r.number,
+    blanks: JSON.parse(r.blanks_json), answer: r.answer, explanation: r.explanation, marks: r.marks, number: r.number,
     archived: r.archived_at !== null, attemptCount: r.attempt_count, updatedAt: isoTime(r.updated_at),
   };
   return c.json(detail);
@@ -201,10 +211,11 @@ passageAdmin.post('/check', async (c) => {
 });
 
 const insertSql = `INSERT INTO passage (passage_hash, kind, class_id, subject_id, subject_topic_id, instruction, body, box,
-  blanks_json, answer, marks, chapter_id, number, created_by_user_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-  RETURNING id`;
+  blanks_json, answer, marks, chapter_id, number, explanation, created_by_user_id)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) RETURNING id`;
 const bindInput = (p: PassageInput, hash: string) =>
-  [hash, p.kind, p.classId, p.subjectId, p.topicId, p.instruction, p.body, p.box, JSON.stringify(p.blanks), p.answer, p.marks, p.chapterId, p.number];
+  [hash, p.kind, p.classId, p.subjectId, p.topicId, p.instruction, p.body, p.box, JSON.stringify(p.blanks), p.answer, p.marks, p.chapterId, p.number,
+    p.explanation];
 
 // Saves the passages that have no problems and repeat none already in the bank (or earlier in the list).
 passageAdmin.post('/save', async (c) => {
@@ -239,8 +250,8 @@ passageAdmin.post('/save', async (c) => {
 passageAdmin.put('/:id', async (c) => {
   const id = routeId(c.req.param('id'));
   if (id === null) return c.json({ error: 'not_found' }, 404);
-  const old = await c.env.DB.prepare('SELECT class_id, instruction, body, answer FROM passage WHERE id = ?1').bind(id)
-    .first<{ class_id: number; instruction: string; body: string; answer: string | null }>();
+  const old = await c.env.DB.prepare('SELECT class_id, instruction, body, answer, explanation FROM passage WHERE id = ?1').bind(id)
+    .first<{ class_id: number; instruction: string; body: string; answer: string | null; explanation: string | null }>();
   if (!old || !await mayUseClass(c, old.class_id)) return c.json({ error: 'not_found' }, 404);
   const { input, problems } = await readInput(c, await c.req.json().catch(() => null));
   if (!input) return c.json({ error: 'invalid', problems }, 400);
@@ -250,14 +261,16 @@ passageAdmin.put('/:id', async (c) => {
   try {
     await c.env.DB.prepare(
       `UPDATE passage SET passage_hash = ?1, kind = ?2, class_id = ?3, subject_id = ?4, subject_topic_id = ?5, instruction = ?6,
-         body = ?7, box = ?8, blanks_json = ?9, answer = ?10, marks = ?11, chapter_id = ?12, number = ?13, updated_at = datetime('now')
-       WHERE id = ?14`,
+         body = ?7, box = ?8, blanks_json = ?9, answer = ?10, marks = ?11, chapter_id = ?12, number = ?13, explanation = ?14,
+         updated_at = datetime('now')
+       WHERE id = ?15`,
     ).bind(...bindInput(input, hash), id).run();
   } catch (error) {
     const failure = constraintError(error);
     return c.json({ error: failure.error }, failure.status);
   }
-  await dropUnusedMedia(c.env, removedMedia(mediaKeysIn(old.instruction, old.body, old.answer), mediaKeysIn(input.instruction, input.body, input.answer)));
+  await dropUnusedMedia(c.env, removedMedia(mediaKeysIn(old.instruction, old.body, old.answer, old.explanation),
+    mediaKeysIn(input.instruction, input.body, input.answer, input.explanation)));
   return c.body(null, 204);
 });
 
@@ -265,13 +278,13 @@ passageAdmin.put('/:id', async (c) => {
 passageAdmin.delete('/:id', async (c) => {
   const id = routeId(c.req.param('id'));
   const row = id === null ? null : await c.env.DB.prepare(
-    `SELECT class_id, instruction, body, answer, EXISTS (SELECT 1 FROM passage_attempt_item WHERE passage_id = ?1) AS used
+    `SELECT class_id, instruction, body, answer, explanation, EXISTS (SELECT 1 FROM passage_attempt_item WHERE passage_id = ?1) AS used
      FROM passage WHERE id = ?1`,
-  ).bind(id).first<{ class_id: number; instruction: string; body: string; answer: string | null; used: number }>();
+  ).bind(id).first<{ class_id: number; instruction: string; body: string; answer: string | null; explanation: string | null; used: number }>();
   if (!row || !await mayUseClass(c, row.class_id)) return c.json({ error: 'not_found' }, 404);
   await c.env.DB.prepare(row.used ? `UPDATE passage SET archived_at = datetime('now') WHERE id = ?1` : 'DELETE FROM passage WHERE id = ?1')
     .bind(id).run();
-  if (!row.used) await dropUnusedMedia(c.env, mediaKeysIn(row.instruction, row.body, row.answer));
+  if (!row.used) await dropUnusedMedia(c.env, mediaKeysIn(row.instruction, row.body, row.answer, row.explanation));
   return c.json({ archived: !!row.used });
 });
 
@@ -308,16 +321,26 @@ passages.get('/topics', async (c) => {
   return c.json(results.map((r): PassageTopicCount => ({ subjectId: r.subject_id, topicId: r.subject_topic_id, count: r.n })));
 });
 
+// One's sittings, newest first, ?page= at a time.
 passages.get('/attempts', async (c) => {
-  const { results } = await c.env.DB.prepare(
-    `SELECT a.id, a.title, a.status, a.started_at, a.ended_at, a.total, a.score,
-            (SELECT count(*) FROM passage_attempt_item WHERE attempt_id = a.id) AS n
-     FROM passage_attempt AS a WHERE a.user_id = ?1 ORDER BY a.started_at DESC, a.id DESC LIMIT 100`,
-  ).bind(c.get('userId')).all<any>();
-  return c.json(results.map((r): PassageAttemptSummary => ({
-    id: r.id, title: r.title, status: r.status, startedAt: isoTime(r.started_at), endedAt: r.ended_at && isoTime(r.ended_at),
-    total: r.total, score: r.score, passageCount: r.n,
-  })));
+  const page = Math.max(1, Number.parseInt(c.req.query('page') ?? '1', 10) || 1);
+  const db = c.env.DB;
+  const [rows, count] = await db.batch<any>([
+    db.prepare(
+      `SELECT a.id, a.title, a.status, a.started_at, a.ended_at, a.total, a.score,
+              (SELECT count(*) FROM passage_attempt_item WHERE attempt_id = a.id) AS n
+       FROM passage_attempt AS a WHERE a.user_id = ?1 ORDER BY a.started_at DESC, a.id DESC LIMIT ?2 OFFSET ?3`,
+    ).bind(c.get('userId'), ATTEMPTS_PAGE_SIZE, (page - 1) * ATTEMPTS_PAGE_SIZE),
+    db.prepare('SELECT count(*) AS n FROM passage_attempt WHERE user_id = ?1').bind(c.get('userId')),
+  ]);
+  const body: PassageAttemptPage = {
+    attempts: rows.results.map((r): PassageAttemptSummary => ({
+      id: r.id, title: r.title, status: r.status, startedAt: isoTime(r.started_at), endedAt: r.ended_at && isoTime(r.ended_at),
+      total: r.total, score: r.score, passageCount: r.n,
+    })),
+    total: count.results[0].n, page, pageSize: ATTEMPTS_PAGE_SIZE,
+  };
+  return c.json(body);
 });
 
 passages.post('/attempts', async (c) => {
@@ -381,7 +404,7 @@ passages.post('/attempts', async (c) => {
 type ItemRow = {
   position: number; passage_id: number; responses_json: string; judged_json: string; self_mark: SelfMark | null; score: number;
   kind: PassageKind; topic: string | null; instruction: string; body: string; box: string | null; blanks_json: string;
-  answer: string | null; marks: number;
+  answer: string | null; explanation: string | null; marks: number;
 };
 
 /** The attempt if it is this user's (or any, for admins), ending it first when its time ran out. */
@@ -394,7 +417,7 @@ async function loadAttempt(c: Context<AppEnv>, id: number | null) {
   if (!attempt) return null;
   const { results: items } = await db.prepare(
     `SELECT i.position, i.passage_id, i.responses_json, i.judged_json, i.self_mark, i.score,
-            p.kind, t.name AS topic, p.instruction, p.body, p.box, p.blanks_json, p.answer, p.marks
+            p.kind, t.name AS topic, p.instruction, p.body, p.box, p.blanks_json, p.answer, p.explanation, p.marks
      FROM passage_attempt_item AS i JOIN passage AS p ON p.id = i.passage_id
      LEFT JOIN subject_topic AS t ON t.id = p.subject_topic_id
      WHERE i.attempt_id = ?1 ORDER BY i.position`,
@@ -444,6 +467,7 @@ function attemptView(attempt: any, items: ItemRow[]): PassageAttempt {
       position: item.position, passageId: item.passage_id, kind: item.kind, topicName: item.topic, instruction: item.instruction,
       body: item.body, box: item.box, marks: item.marks, responses: JSON.parse(item.responses_json),
       blanks: ended ? JSON.parse(item.blanks_json) : null, judged: ended ? judged : null, answer: ended ? item.answer : null,
+      explanation: ended ? item.explanation : null,
       selfMark: item.self_mark, score: item.score,
     };
   });

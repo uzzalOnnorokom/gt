@@ -9,7 +9,7 @@ import { PASSAGE_SAMPLE, type ParsedPassage, parsePassages, passageGuide, passag
 import { href, navigate } from '../../router';
 import { OcrTab } from '../bank/OcrTab';
 import { PassageForm } from './PassageForm';
-import { PassageText } from './PassageText';
+import { PassageExplanation, PassageText } from './PassageText';
 
 // The Passages bank menu: English passages (src/shared/passage.ts) listed by class, subject and topic, added as
 // markup (typed, from an AI tool, or from the OCR tab), and each opened to see, edit as markup, or remove.
@@ -143,6 +143,7 @@ function problemText(t: ReturnType<typeof useI18n>['t'], code: string) {
     case 'answer': return t('passageProblemModel');
     case 'instruction': return t('passageProblemInstruction');
     case 'marks': return t('passageProblemMarks');
+    case 'explanation': return t('passageProblemExplanation');
     case 'class': return t('passageProblemNoClass');
     case 'subject': return t('passageProblemNoSubject');
     default: return code;
@@ -170,6 +171,7 @@ function PassagePreview({ p, check, onGoTo }: { p: ParsedPassage; check?: Passag
       {p.input.kind === 'written' && p.input.answer && (
         <details className="passage-model"><summary>{t('passageModelAnswer')}</summary><div className="passage-body">{p.input.answer}</div></details>
       )}
+      <PassageExplanation blanks={p.input.blanks} explanation={p.input.explanation} />
       {problems.map((x) => <div key={x} className="notice error small">{problemText(t, x)}</div>)}
       {check?.duplicateOf && (
         <div className="notice info small">
@@ -428,6 +430,7 @@ export function PassageBankPage({ passageId }: { passageId: number }) {
           <p className="passage-instruction">{p.instruction}</p>
           <PassageText body={p.body} box={p.box} mode="answers" blanks={p.blanks} />
           {p.kind === 'written' && <><h3>{t('passageModelAnswer')}</h3><div className="passage-body">{p.answer}</div></>}
+          <PassageExplanation blanks={p.blanks} explanation={p.explanation} />
           <div className="actions">
             <button type="button" className="btn" onClick={() => setEditing(passageToMarkup(p))}>{t('edit')}</button>
             <a className="btn ghost" href={`#/english/new?passage=${p.id}`}>{t('passagePractise')}</a>

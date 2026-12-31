@@ -8,7 +8,7 @@ import { useConfirm } from '../../confirm';
 import { useI18n } from '../../i18n';
 import { navigate } from '../../router';
 import { PassageFilters } from './PassagesBankPage';
-import { PassageText } from './PassageText';
+import { PassageExplanation, PassageText } from './PassageText';
 
 // Practice › English: sit English passages (src/shared/passage.ts). Pick a whole paper, some topics with how many
 // passages from each, or single passages from the list; type each blank, submit, and see what was right. Sample answers
@@ -116,9 +116,10 @@ function TopicExam({ classes, counts, subjectId, busy, onStart }: {
 export function EnglishPage({ query }: { query: URLSearchParams }) {
   const { t, num, date } = useI18n();
   const queryKey = query.toString();
-  const { data, error, reload } = useLoad(() => Promise.all([
-    api.bank.classes(), api.passages.papers(), api.passages.attempts(), api.passages.topics(),
-  ]));
+  const { data, error, reload } = useLoad(() => Promise.all([api.bank.classes(), api.passages.papers(), api.passages.topics()]));
+  // The history has its own page number, apart from the passage list's ?page= in the address.
+  const [historyPage, setHistoryPage] = useState(1);
+  const { data: history } = useLoad(() => api.passages.attempts(historyPage), [historyPage]);
   const { data: page } = useLoad(() => api.passages.list(query), [queryKey]);
   const [minutes, setMinutes] = useState<number | null>(null);
   const [picked, setPicked] = useState<number[]>([]);
@@ -126,7 +127,7 @@ export function EnglishPage({ query }: { query: URLSearchParams }) {
   const [note, setNote] = useState<string | null>(null);
   if (error) return <LoadError onRetry={reload} />;
   if (!data) return <Loading />;
-  const [classes, papers, attempts, topicCounts] = data;
+  const [classes, papers, topicCounts] = data;
   const klass = classes.find((k) => k.id === Number(query.get('class')));
   const subject = klass?.subjects.find((s) => s.id === Number(query.get('subject')));
   const subjectIds = new Set(papers.map((s) => s.subjectId));
@@ -216,11 +217,11 @@ export function EnglishPage({ query }: { query: URLSearchParams }) {
         )}
       </div>
 
-      {attempts.length > 0 && (
+      {history && history.total > 0 && (
         <div className="card">
           <h3>{t('englishHistory')}</h3>
           <ul className="english-history">
-            {attempts.map((a) => (
+            {history.attempts.map((a) => (
               <li key={a.id}>
                 <a href={`#/english/${a.id}`}>{a.title}</a>
                 <span className="muted small">
@@ -229,6 +230,7 @@ export function EnglishPage({ query }: { query: URLSearchParams }) {
               </li>
             ))}
           </ul>
+          <Pagination page={history.page} pageSize={history.pageSize} total={history.total} onPage={setHistoryPage} />
         </div>
       )}
     </section>
@@ -406,6 +408,7 @@ function ResultView({ attempt, onChange }: { attempt: PassageAttempt; onChange: 
             <li key={item.position} className="card english-item">
               <ItemHead item={item} />
               <PassageText body={item.body} box={item.box} mode="result" responses={item.responses} blanks={item.blanks} judged={item.judged} />
+              {item.kind === 'gap' && <PassageExplanation blanks={item.blanks} explanation={item.explanation} />}
               {samples.length > 0 && (
                 <div className="english-judge">
                   <p className="muted small">{t('englishJudgeHint')}</p>
@@ -429,6 +432,7 @@ function ResultView({ attempt, onChange }: { attempt: PassageAttempt; onChange: 
                 <>
                   <h4>{t('passageModelAnswer')}</h4>
                   <div className="passage-body passage-model-answer">{item.answer}</div>
+                  <PassageExplanation blanks={null} explanation={item.explanation} />
                   <fieldset className="self-mark">
                     <legend>{t('selfMarkPrompt')}</legend>
                     <div className="segmented">
