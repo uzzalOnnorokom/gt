@@ -15,6 +15,7 @@ import { LoadError, Loading, OPTION_LABELS, useLoad } from '../../common';
 import { Picker, PlacementSelect, type Placement } from '../../components';
 import { useI18n } from '../../i18n';
 import { findMarkup } from '../../markup';
+import { InlineText, QuestionText } from '../../questionText';
 import { navigate } from '../../router';
 import { SourceForm, sourceName } from './SourcesPage';
 
@@ -125,6 +126,8 @@ export function QuestionForm({ classes, topics, sources: givenSources, initial, 
 
   // Formulas left as LaTeX or Markdown show as raw symbols; warn, but still allow saving.
   const markup = findMarkup([prompt, explanation, ...(type === 'mcq' ? options : [writtenAnswer])]);
+  // Shows the question as the site will, as it is typed.
+  const [previewing, setPreviewing] = useState(false);
   const setOption = (i: number, value: string) => setOptions(options.map((o, j) => (j === i ? value : o)));
   const removeOption = (i: number) => {
     setOptions(options.filter((_, j) => j !== i));
@@ -200,7 +203,8 @@ export function QuestionForm({ classes, topics, sources: givenSources, initial, 
         <FormatArea>
         <div className="field">
           <span>{t('promptLabel')}</span>
-          <ImageTextArea aria-label={t('promptLabel')} required rows={4} maxLength={5000} value={prompt} onChange={setPrompt} />
+          {/* A written question and its answer run longer than an MCQ's, so their boxes start taller. */}
+          <ImageTextArea aria-label={t('promptLabel')} required rows={type === 'written' ? 6 : 4} maxLength={5000} value={prompt} onChange={setPrompt} />
         </div>
 
         {type === 'mcq' ? (
@@ -232,7 +236,7 @@ export function QuestionForm({ classes, topics, sources: givenSources, initial, 
         ) : (
           <div className="field">
             <span>{t('answer')}</span>
-            <ImageTextArea aria-label={t('answer')} required rows={5} maxLength={5000} value={writtenAnswer} onChange={setWrittenAnswer} />
+            <ImageTextArea aria-label={t('answer')} required rows={12} maxLength={5000} value={writtenAnswer} onChange={setWrittenAnswer} />
           </div>
         )}
 
@@ -318,6 +322,11 @@ export function QuestionForm({ classes, topics, sources: givenSources, initial, 
         <button type="button" className="link" onClick={() => setCreatingSource(true)}>+ {t('newSource')}</button>
       </div>
 
+      {previewing && (
+        <QuestionPreview type={type} prompt={prompt} options={options} answerIndex={answerIndex} writtenAnswer={writtenAnswer}
+          explanation={explanation} />
+      )}
+
       <div className="form-footer">
         <span>
           {message && (
@@ -328,6 +337,9 @@ export function QuestionForm({ classes, topics, sources: givenSources, initial, 
           )}
         </span>
         <div className="actions">
+          <button type="button" className="btn ghost" aria-pressed={previewing} onClick={() => setPreviewing(!previewing)}>
+            👁 {previewing ? t('previewHide') : t('preview')}
+          </button>
           {onCancel
             ? <button type="button" className="btn ghost" onClick={onCancel}>{t('cancel')}</button>
             : <a className="btn ghost" href={cancelHref}>{t('cancel')}</a>}
@@ -345,5 +357,44 @@ export function QuestionForm({ classes, topics, sources: givenSources, initial, 
         }} />
     )}
     </>
+  );
+}
+
+/** The question as the site shows it (as on its own page), from what the form holds now. */
+function QuestionPreview({ type, prompt, options, answerIndex, writtenAnswer, explanation }: {
+  type: QuestionType;
+  prompt: string;
+  options: string[];
+  answerIndex: number;
+  writtenAnswer: string;
+  explanation: string;
+}) {
+  const { t, lang } = useI18n();
+  return (
+    <article className="card detail-card question-preview">
+      <p className="muted small question-preview-title">{t('previewTitle')}</p>
+      {prompt.trim() ? <QuestionText className="prompt" text={prompt} /> : <p className="muted">{t('previewEmpty')}</p>}
+      {type === 'mcq' ? (
+        <ul className="options static">
+          {options.map((option, i) => (
+            <li key={i} className={i === answerIndex ? 'option right' : 'option'}>
+              <span className="option-label">{OPTION_LABELS[lang][i] ?? i + 1}</span>
+              <span className="option-text"><InlineText text={option} /></span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="answer-block">
+          <strong>{t('answer')}</strong>
+          <QuestionText text={writtenAnswer} />
+        </div>
+      )}
+      {explanation.trim() && (
+        <div className="explanation">
+          <strong>{t('explanation')}</strong>
+          <QuestionText text={explanation} />
+        </div>
+      )}
+    </article>
   );
 }

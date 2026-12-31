@@ -478,7 +478,7 @@ function FormTab({ form, onForm, classes, topics, onToMarkup, markupEmpty }: {
             </div>
             <div className="field">
               <span>{t('formPrompt')}</span>
-              <ImageTextArea id={`prompt-${card.id}`} aria-label={t('formPrompt')} rows={3} value={card.prompt}
+              <ImageTextArea id={`prompt-${card.id}`} aria-label={t('formPrompt')} rows={card.type === 'written' ? 5 : 3} value={card.prompt}
                 onChange={(v) => setCard(card.id, { prompt: v })} />
             </div>
             {card.type === 'mcq' ? (
@@ -513,7 +513,7 @@ function FormTab({ form, onForm, classes, topics, onToMarkup, markupEmpty }: {
             ) : (
               <div className="field">
                 <span>{t('answer')}</span>
-                <ImageTextArea aria-label={t('answer')} rows={2} value={card.answer} onChange={(v) => setCard(card.id, { answer: v })} />
+                <ImageTextArea aria-label={t('answer')} rows={8} value={card.answer} onChange={(v) => setCard(card.id, { answer: v })} />
               </div>
             )}
             <div className="field">
